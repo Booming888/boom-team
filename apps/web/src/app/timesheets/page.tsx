@@ -6,6 +6,7 @@ import { Download, Printer, Plus, Check, X } from "lucide-react";
 import { ManualTimeRequest, Project } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
+import { SectionTabs } from "@/components/SectionTabs";
 import { ManualTimeModal } from "@/components/ManualTimeModal";
 import {
   buildTimesheetRows,
@@ -107,7 +108,8 @@ export default function TimesheetsPage() {
   return (
     <AppShell>
       <AnalyticsGate>
-      <div className="space-y-6">
+      <div className="space-y-5">
+        <SectionTabs group="activity" />
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
             <h1 className="text-xl font-bold text-slate-900">
@@ -205,7 +207,9 @@ export default function TimesheetsPage() {
                     <th className="px-4 py-3 font-semibold">{tx("Employee", "员工", "員工")}</th>
                     <th className="px-4 py-3 font-semibold">{tx("Clock In", "上线", "上線")}</th>
                     <th className="px-4 py-3 font-semibold">{tx("Clock Out", "下线", "下線")}</th>
-                    <th className="px-4 py-3 font-semibold">{tx("Total Worked", "总工时", "總工時")}</th>
+                    <th className="px-4 py-3 font-semibold">{tx("Shift Span", "首末跨度", "首末跨度")}</th>
+                    <th className="px-4 py-3 font-semibold">{tx("Computer Tracked", "实际开机追踪", "實際開機追蹤")}</th>
+                    <th className="px-4 py-3 font-semibold">{tx("Away / Offline", "离线/休眠间隙", "離線/休眠間隙")}</th>
                     <th className="px-4 py-3 font-semibold">{tx("Productive", "高效", "高效")}</th>
                     <th className="px-4 py-3 font-semibold">{tx("Meeting", "会议", "會議")}</th>
                     <th className="px-4 py-3 font-semibold">{tx("Idle", "无操作", "無操作")}</th>
@@ -226,7 +230,9 @@ export default function TimesheetsPage() {
                       </td>
                       <td className="px-4 py-3 text-slate-700">{r.clockIn}</td>
                       <td className="px-4 py-3 text-slate-700">{r.clockOut}</td>
+                      <td className="px-4 py-3 text-slate-500">{formatHms(r.spanSec)}</td>
                       <td className="px-4 py-3 font-semibold text-slate-900">{formatHms(r.totalSec)}</td>
+                      <td className="px-4 py-3 text-slate-500">{formatHms(r.offlineGapSec)}</td>
                       <td className="px-4 py-3 text-emerald-600">{formatHms(r.productiveSec)}</td>
                       <td className="px-4 py-3 text-sky-600">{formatHms(r.meetingSec)}</td>
                       <td className="px-4 py-3 text-amber-600">{formatHms(r.idleSec)}</td>

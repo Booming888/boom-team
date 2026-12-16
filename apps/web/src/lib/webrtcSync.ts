@@ -91,23 +91,19 @@ export class WebRTCSyncManager {
       let committedAny = false;
       let hasMore = true;
 
-      while (hasMore && loops < 12) {
+      const wms = await db.watermarks.toArray();
+      const ivTimestamps = wms.map((w) => w.lastSyncedIntervalAt).filter((n) => n > 0);
+      // Wait for at least 1 active watermark; re-poll last 3 minutes so active minute updates flow live
+      let cursorSince =
+        ivTimestamps.length > 0 ? Math.max(0, Math.min(...ivTimestamps) - 180) : 0;
+      let cursorShotTs = wms.reduce((acc, w) => Math.max(acc, w.lastSyncedScreenshotAt), 0);
+
+      while (hasMore && loops < 25) {
         loops += 1;
         hasMore = false;
-        const [wms, memberCount] = await Promise.all([
-          db.watermarks.toArray(),
-          db.members.count(),
-        ]);
-        const ivTimestamps = wms.map((w) => w.lastSyncedIntervalAt).filter((n) => n > 0);
-        const minIvTs =
-          wms.length >= Math.max(1, memberCount) && ivTimestamps.length > 0
-            ? Math.min(...ivTimestamps)
-            : 0;
-        const since = Math.max(0, minIvTs - 120);
-        const maxShotTs = wms.reduce((acc, w) => Math.max(acc, w.lastSyncedScreenshotAt), 0);
 
         const res = await fetch(
-          `${baseUrl}/api/org/live-sync?since=${since}&sinceShot=${maxShotTs}`,
+          `${baseUrl}/api/org/live-sync?since=${cursorSince}&sinceShot=${cursorShotTs}`,
           { headers: { Authorization: `Bearer ${token}` } }
         );
         if (!res.ok) break;
@@ -140,8 +136,14 @@ export class WebRTCSyncManager {
           return bucket;
         };
 
-        for (const iv of json.intervals ?? []) ensure(iv.employeeId).ivs.push(iv);
-        for (const s of json.screenshots ?? []) ensure(s.employeeId).shots.push(s);
+        for (const iv of json.intervals ?? []) {
+          ensure(iv.employeeId).ivs.push(iv);
+          if (iv.startedAt > cursorSince) cursorSince = iv.startedAt;
+        }
+        for (const s of json.screenshots ?? []) {
+          ensure(s.employeeId).shots.push(s);
+          if (s.capturedAt > cursorShotTs) cursorShotTs = s.capturedAt;
+        }
         for (const m of json.manualRequests ?? []) ensure(m.employeeId).reqs.push(m);
 
         for (const [empId, b] of byEmp.entries()) {

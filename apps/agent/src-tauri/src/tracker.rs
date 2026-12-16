@@ -337,7 +337,7 @@ pub fn spawn_tracker_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTracker
         let mut last_tick = Instant::now();
         loop {
             tokio::time::sleep(Duration::from_secs(5)).await;
-            let elapsed_sec = last_tick.elapsed().as_secs().clamp(1, 60) as i64;
+            let elapsed_sec = (last_tick.elapsed().as_secs_f64().round() as i64).clamp(1, 60);
             last_tick = Instant::now();
 
             let (paused, locked, manual_proj, manual_task) = {

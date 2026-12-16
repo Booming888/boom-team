@@ -21,6 +21,7 @@ import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { AddEmployeeModal } from "@/components/AddEmployeeModal";
 import { HelpTip } from "@/components/HelpTip";
+import { SectionTabs } from "@/components/SectionTabs";
 import { db } from "@/lib/db";
 import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
 import { useI18n } from "@/lib/i18n";
@@ -126,7 +127,7 @@ export default function TeamAndAccountPage() {
 
   function copyInstallMessage(m: OrgMember) {
     const winUrl =
-      "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.2/BOOM-TEAM_1.1.2_x64-setup.exe";
+      "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.3/BOOM-TEAM_1.1.3_x64-setup.exe";
     const empCode = m.employeeCode || m.email || m.id;
     const deepLink = `boomteam://pair?company=${encodeURIComponent(companyId)}&emp=${encodeURIComponent(empCode)}`;
     const txt = [
@@ -181,7 +182,8 @@ export default function TeamAndAccountPage() {
   return (
     <AppShell>
       <AnalyticsGate requireSetup={false}>
-        <div className="space-y-6">
+        <div className="space-y-5">
+          <SectionTabs group="workspace" />
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div>
               <h1 className="text-xl font-bold text-[#09090B]">Team &amp; Employees</h1>

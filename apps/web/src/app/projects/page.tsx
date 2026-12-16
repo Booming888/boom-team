@@ -5,6 +5,7 @@ import { Plus, Trash2, Tag } from "lucide-react";
 import { Project, TaskItem } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
+import { SectionTabs } from "@/components/SectionTabs";
 import { db } from "@/lib/db";
 import { webrtcSync } from "@/lib/webrtcSync";
 import { useI18n } from "@/lib/i18n";
@@ -72,7 +73,8 @@ export default function ProjectsPage() {
   return (
     <AppShell>
       <AnalyticsGate>
-      <div className="space-y-6">
+      <div className="space-y-5">
+        <SectionTabs group="workspace" />
         <div>
           <h1 className="text-xl font-bold text-slate-900">
             {tx("Projects, Tasks & Auto-Tagging", "项目、任务与自动归类规则", "專案、任務與自動歸類規則")}

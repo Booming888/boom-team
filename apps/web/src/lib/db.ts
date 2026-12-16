@@ -205,6 +205,8 @@ export interface TimesheetRow {
   meetingSec: number;
   idleSec: number;
   manualSec: number;
+  spanSec: number;
+  offlineGapSec: number;
   productivityPct: number;
 }
 
@@ -254,6 +256,24 @@ export function buildTimesheetRows(
       }
     }
 
+    const byDay = new Map<string, { first: number; last: number }>();
+    for (const iv of list) {
+      const d = new Date(iv.startedAt * 1000);
+      const key = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+      const cur = byDay.get(key);
+      const end = iv.startedAt + iv.durationSec;
+      if (!cur) byDay.set(key, { first: iv.startedAt, last: end });
+      else {
+        cur.first = Math.min(cur.first, iv.startedAt);
+        cur.last = Math.max(cur.last, end);
+      }
+    }
+    let spanSec = 0;
+    for (const day of byDay.values()) {
+      spanSec += Math.max(0, day.last - day.first);
+    }
+    const offlineGapSec = Math.max(0, spanSec - totalSec);
+
     const workTotal = productiveSec + meetingSec + manualSec;
     const productivityPct =
       totalSec > 0 ? Math.min(100, Math.round((workTotal / totalSec) * 100)) : 0;
@@ -271,6 +291,8 @@ export function buildTimesheetRows(
       meetingSec,
       idleSec,
       manualSec,
+      spanSec,
+      offlineGapSec,
       productivityPct,
     };
   });

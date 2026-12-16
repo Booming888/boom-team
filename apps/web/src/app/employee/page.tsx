@@ -762,17 +762,20 @@ ${JSON.stringify(payload, null, 2)}`;
               <thead className="bg-[#FAFAFA] text-[11px] uppercase text-zinc-500 border-b border-[#E4E4E7]">
                 <tr>
                   <th className="px-4 py-2.5">{tx("Date", "日期", "日期")}</th>
-                  <th className="px-4 py-2.5">{tx("First → Last", "首末时间", "首末時間")}</th>
-                  <th className="px-4 py-2.5">{tx("Total", "总时长", "總時長")}</th>
+                  <th className="px-4 py-2.5">{tx("Shift Span (First → Last)", "首末跨度 (上班→下班)", "首末跨度 (上班→下班)")}</th>
+                  <th className="px-4 py-2.5">{tx("Computer Tracked", "实际开机追踪", "實際開機追蹤")}</th>
+                  <th className="px-4 py-2.5">{tx("Offline / Sleep / Pre-Install", "关机 / 离开 / 安装前间隙", "關機 / 離開 / 安裝前間隙")}</th>
                   <th className="px-4 py-2.5">{tx("Productive", "高效", "高效")}</th>
                   <th className="px-4 py-2.5">{tx("Idle", "无操作", "無操作")}</th>
                   <th className="px-4 py-2.5">{tx("Distraction", "分心", "分心")}</th>
-                  <th className="px-4 py-2.5 w-48">{tx("Activity Mix", "活动分布", "活動分佈")}</th>
+                  <th className="px-4 py-2.5 w-44">{tx("Activity Mix", "活动分布", "活動分佈")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E4E4E7] font-mono tabular-nums">
                 {dailyBreakdown.map((d) => {
                   const tot = Math.max(1, d.totalSec);
+                  const shiftSpanSec = Math.max(d.totalSec, d.lastTs - d.firstTs);
+                  const offlineGapSec = Math.max(0, shiftSpanSec - d.totalSec);
                   const isSelected = timelineDay === d.date;
                   return (
                     <tr
@@ -791,9 +794,20 @@ ${JSON.stringify(payload, null, 2)}`;
                         )}
                       </td>
                       <td className="px-4 py-2.5 text-zinc-600">
-                        {formatHm(d.firstTs)} – {formatHm(d.lastTs)}
+                        {formatHm(d.firstTs)} – {formatHm(d.lastTs)}{" "}
+                        <span className="text-[10px] text-zinc-400">({formatHms(shiftSpanSec)})</span>
                       </td>
                       <td className="px-4 py-2.5 font-bold text-[#09090B]">{formatHms(d.totalSec)}</td>
+                      <td
+                        className="px-4 py-2.5 text-zinc-500"
+                        title={tx(
+                          "Time between first and last event where computer was asleep, locked, off, or before desktop agent was installed.",
+                          "首末时间跨度内电脑锁屏、休眠、离开或安装客户端前未持续采集的间隙时间。",
+                          "首末時間跨度內電腦鎖屏、休眠、離開或安裝客戶端前未持續採集的間隙時間。"
+                        )}
+                      >
+                        {formatHms(offlineGapSec)}
+                      </td>
                       <td className="px-4 py-2.5 text-emerald-600">{formatHms(d.productiveSec + d.meetingSec)}</td>
                       <td className="px-4 py-2.5 text-amber-600">{formatHms(d.idleSec)}</td>
                       <td className="px-4 py-2.5 text-rose-600">{formatHms(d.unproductiveSec)}</td>
@@ -834,6 +848,13 @@ ${JSON.stringify(payload, null, 2)}`;
               {tx("24-Hour Chronological Activity Strip", "24 小时连续活动时间轴", "24 小時連續活動時間軸")} —{" "}
               <span className="font-mono text-[#FF6600]">{timelineDay}</span>
             </h2>
+            <p className="text-[11px] text-zinc-500 mt-0.5">
+              {tx(
+                "Note: Colored bars show exact recorded minutes. White spaces show PC sleep, locked screen, or pre-install intervals.",
+                "说明：彩色块为电脑实际开机追踪时段；空白处表示休眠、锁屏离开，或安装本软件前仅采集网页/文件打开时间点的间隙。",
+                "說明：彩色塊為電腦實際開機追蹤時段；空白處表示休眠、鎖屏離開，或安裝本軟體前僅採集網頁/檔案開啟時間點的間隙。"
+              )}
+            </p>
           </div>
           {dailyBreakdown.length > 1 && (
             <div className="flex items-center gap-1 flex-wrap">

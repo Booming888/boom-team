@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { HelpTip } from "@/components/HelpTip";
+import { SectionTabs } from "@/components/SectionTabs";
 import { ActivityTimelineChart } from "@/components/ActivityTimelineChart";
 import { db, formatHms, isInDateRange, StoredInterval } from "@/lib/db";
 import { useI18n } from "@/lib/i18n";
@@ -61,7 +62,8 @@ export default function TimelinePage() {
   return (
     <AppShell>
       <AnalyticsGate>
-      <div className="space-y-6">
+      <div className="space-y-5">
+        <SectionTabs group="activity" />
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
             <div className="flex items-center gap-2">

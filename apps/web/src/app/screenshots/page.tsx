@@ -5,6 +5,7 @@ import { Camera, ShieldCheck } from "lucide-react";
 import { ScreenshotMeta } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
+import { SectionTabs } from "@/components/SectionTabs";
 import { ScreenshotLightbox } from "@/components/ScreenshotLightbox";
 import { db, isInDateRange } from "@/lib/db";
 import { listOpfsCaptureCount } from "@/lib/opfs";
@@ -53,7 +54,8 @@ export default function ScreenshotsPage() {
   return (
     <AppShell>
       <AnalyticsGate>
-      <div className="space-y-6">
+      <div className="space-y-5">
+        <SectionTabs group="activity" />
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
             <h1 className="text-xl font-bold text-slate-900">

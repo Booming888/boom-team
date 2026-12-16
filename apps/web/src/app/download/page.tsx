@@ -4,18 +4,19 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Download, Link2, CheckCircle2, Copy } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { SectionTabs } from "@/components/SectionTabs";
 import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 type OsTarget = "windows" | "macos" | "linux";
 
 const WINDOWS_EXE_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.2/BOOM-TEAM_1.1.2_x64-setup.exe";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.3/BOOM-TEAM_1.1.3_x64-setup.exe";
 const MAC_DMG_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.2/BOOM-TEAM_1.1.2_universal.dmg";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.3/BOOM-TEAM_1.1.3_universal.dmg";
 const RELEASES_BASE =
   process.env.NEXT_PUBLIC_AGENT_RELEASES_BASE_URL ||
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.2";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.3";
 
 export default function DownloadPage() {
   const { tx } = useI18n();
@@ -34,8 +35,8 @@ export default function DownloadPage() {
   const INSTALLERS: Record<OsTarget, { label: string; file: string; dlName: string; url: string; note: string }> = {
     windows: {
       label: "Windows 10 / 11 (x64)",
-      file: "BOOM-TEAM_1.1.2_x64-setup.exe",
-      dlName: "BOOM-TEAM_1.1.2_x64-setup.exe",
+      file: "BOOM-TEAM_1.1.3_x64-setup.exe",
+      dlName: "BOOM-TEAM_1.1.3_x64-setup.exe",
       url: WINDOWS_EXE_URL,
       note: tx(
         "Includes EN / 简中 / 繁中 tray app, Company ID + Employee ID pairing, and active window tracking.",
@@ -82,7 +83,8 @@ export default function DownloadPage() {
 
   return (
     <AppShell>
-      <div className="space-y-6 max-w-4xl">
+      <div className="space-y-5 max-w-4xl">
+        <SectionTabs group="workspace" />
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
             <h1 className="text-xl font-bold text-[#09090B]">
