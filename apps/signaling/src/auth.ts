@@ -55,9 +55,11 @@ async function importHmacKey(secret: string): Promise<CryptoKey> {
 }
 
 function getSecret(env: Env): string {
-  return env.JWT_SECRET && env.JWT_SECRET.length >= 16
-    ? env.JWT_SECRET
-    : "pulselite-dev-ephemeral-secret-change-in-prod";
+  const secret = env.JWT_SECRET?.trim() || "";
+  if (secret.length < 16) {
+    throw new Error("Server misconfiguration: JWT_SECRET (>= 16 chars) must be configured.");
+  }
+  return secret;
 }
 
 export async function signJwt(

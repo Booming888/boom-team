@@ -413,3 +413,42 @@ test("V3 Super Admin ADMIN_EMAILS JWT, org-action overrides, legacy login grandf
   assert.equal(legacyLogin.res.status, 200);
   assert.equal(legacyLogin.json.ok, true);
 });
+
+test("Admin auth fails closed when ADMIN_SECRET is unset/short and enforces 5-strike brute-force lockout", async () => {
+  // 1. Fail-closed when ADMIN_SECRET is missing (no hardcoded fallback accepted)
+  const unconfiguredEnv = createMemoryEnv({ ADMIN_SECRET: undefined });
+  const fallbackTry = await callApi(unconfiguredEnv, "GET", "/api/admin/overview", undefined, {
+    "X-Admin-Secret": "boomteam-master-admin-2026",
+  });
+  assert.equal(fallbackTry.res.status, 403);
+
+  // 2. Fail-closed when ADMIN_SECRET is too short (<16 chars)
+  const weakEnv = createMemoryEnv({ ADMIN_SECRET: "short-key" });
+  const weakTry = await callApi(weakEnv, "GET", "/api/admin/overview", undefined, {
+    "X-Admin-Secret": "short-key",
+  });
+  assert.equal(weakTry.res.status, 403);
+
+  // 3. 5 wrong attempts trigger 15-minute IP lockout (HTTP 429)
+  const env = createMemoryEnv({ ADMIN_SECRET: "super-strong-random-32byte-admin-secret!!" });
+  for (let i = 0; i < 5; i += 1) {
+    const bad = await callApi(env, "GET", "/api/admin/overview", undefined, {
+      "X-Admin-Secret": `wrong-attempt-${i}`,
+      "CF-Connecting-IP": "203.0.113.55",
+    });
+    assert.equal(bad.res.status, 403);
+  }
+  const locked = await callApi(env, "GET", "/api/admin/overview", undefined, {
+    "X-Admin-Secret": "super-strong-random-32byte-admin-secret!!",
+    "CF-Connecting-IP": "203.0.113.55",
+  });
+  assert.equal(locked.res.status, 429);
+
+  // 4. Legitimate IP with valid secret succeeds
+  const valid = await callApi(env, "GET", "/api/admin/overview", undefined, {
+    "X-Admin-Secret": "super-strong-random-32byte-admin-secret!!",
+    "CF-Connecting-IP": "198.51.100.10",
+  });
+  assert.equal(valid.res.status, 200);
+  assert.equal(valid.json.ok, true);
+});

@@ -124,17 +124,31 @@ function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-function isMasterAdmin(req: Request, env: Env): boolean {
-  const expected = env.ADMIN_SECRET || "boomteam-master-admin-2026";
-  const provided = req.headers.get("X-Admin-Secret") || "";
-  return constantTimeEqual(provided, expected);
+const ADMIN_SECRET_MIN_LEN = 16;
+const ADMIN_FAIL_LIMIT = 5;
+const ADMIN_FAIL_WINDOW_SEC = 900; // 15-minute brute-force lockout
+
+async function isMasterAdmin(req: Request, env: Env): Promise<boolean> {
+  const expected = env.ADMIN_SECRET?.trim() || "";
+  if (expected.length < ADMIN_SECRET_MIN_LEN) {
+    // Fail closed: never allow a hardcoded or weak fallback secret.
+    return false;
+  }
+  const provided = req.headers.get("X-Admin-Secret")?.trim() || "";
+  if (!provided) return false;
+  // Compare fixed-length SHA-256 digests in constant time to prevent length/timing leaks.
+  const [providedHash, expectedHash] = await Promise.all([
+    sha256Hex(`admin-secret:${provided}`),
+    sha256Hex(`admin-secret:${expected}`),
+  ]);
+  return constantTimeEqual(providedHash, expectedHash);
 }
 
 async function authorizeSuperAdmin(
   req: Request,
   env: Env
 ): Promise<{ authorized: boolean; actor: string }> {
-  if (isMasterAdmin(req, env)) {
+  if (await isMasterAdmin(req, env)) {
     return { authorized: true, actor: "master_secret" };
   }
   const claims = await authenticateRequest(req, env);
@@ -867,12 +881,21 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     const claims = await authenticateRequest(req, env);
     if (!claims) return respond({ ok: false, error: "Unauthorized" }, 401);
 
-    const since = url.searchParams.get("since") || "0";
-    const sinceShot = url.searchParams.get("sinceShot") || "0";
+    const doParams = new URLSearchParams({
+      since: url.searchParams.get("since") || "0",
+      sinceShot: url.searchParams.get("sinceShot") || "0",
+      sub: claims.sub,
+      role: claims.role,
+      teamId: claims.teamId,
+    });
+    for (const key of ["ivSeq", "shotSeq", "manualSeq", "v"]) {
+      const val = url.searchParams.get(key);
+      if (val !== null) doParams.set(key, val);
+    }
+
     const roomId = env.SIGNALING_ROOM.idFromName(claims.orgId);
     const stub = env.SIGNALING_ROOM.get(roomId);
-    const doUrl = `https://do/do/live-sync?since=${encodeURIComponent(since)}&sinceShot=${encodeURIComponent(sinceShot)}&sub=${encodeURIComponent(claims.sub)}&role=${encodeURIComponent(claims.role)}&teamId=${encodeURIComponent(claims.teamId)}`;
-    const doResp = await stub.fetch(doUrl);
+    const doResp = await stub.fetch(`https://do/do/live-sync?${doParams.toString()}`);
     const doJson = await doResp.json();
     return respond(doJson);
   }
@@ -1273,15 +1296,41 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     });
   }
 
-  // Super Admin Control Panel Routes (Dual-gated: X-Admin-Secret OR ADMIN_EMAILS/isSuperAdmin JWT)
+  // Super Admin Control Panel Routes (Dual-gated: Cloudflare ADMIN_SECRET OR ADMIN_EMAILS/isSuperAdmin JWT)
   if (path.startsWith("/api/admin/")) {
     const allowed = await checkRateLimit(env, "admin", ip, 60, 600);
     if (!allowed) {
       return respond({ ok: false, error: "Too many admin requests." }, 429);
     }
+    const failBucket = `rl:admin_fail:${ip}`;
+    const rawFail = await env.ORG_CONFIG_KV.get(failBucket);
+    const nowFailCheck = Math.floor(Date.now() / 1000);
+    if (rawFail) {
+      try {
+        const parsedFail = JSON.parse(rawFail) as { count: number; resetAt: number };
+        if (parsedFail.resetAt > nowFailCheck && parsedFail.count >= ADMIN_FAIL_LIMIT) {
+          return respond(
+            { ok: false, error: "Too many failed admin login attempts. Temporarily locked for 15 minutes." },
+            429
+          );
+        }
+      } catch {
+        // ignore corrupted lockout record
+      }
+    }
+
     const adminAuth = await authorizeSuperAdmin(req, env);
     if (!adminAuth.authorized) {
+      await checkRateLimit(env, "admin_fail", ip, ADMIN_FAIL_LIMIT, ADMIN_FAIL_WINDOW_SEC);
+      await appendAuditEvent(env, {
+        category: "admin",
+        event: "admin_auth_failed",
+        summary: `Rejected unauthorized /api/admin request from IP ${ip}`,
+      });
       return respond({ ok: false, error: "Super Admin access required." }, 403);
+    }
+    if (rawFail) {
+      await env.ORG_CONFIG_KV.delete(failBucket);
     }
 
     if (path === "/api/admin/overview" && req.method === "GET") {

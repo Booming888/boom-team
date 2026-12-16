@@ -201,6 +201,18 @@ export default function SuperAdminPortalPage() {
     void loadOverview({ mode: "jwt", silent: true });
   }, [session?.token, unlocked, loadOverview]);
 
+  function handleLockConsole() {
+    setAdminSecret("");
+    setAuthMode("none");
+    setActorLabel("");
+    setUnlocked(false);
+    setOrgs([]);
+    setLicenses([]);
+    setAuditLogs([]);
+    setStatusMsg("");
+    setError("");
+  }
+
   async function handleUnlock(e: React.FormEvent) {
     e.preventDefault();
     await loadOverview({ secret: adminSecret.trim(), mode: "secret" });
@@ -390,6 +402,16 @@ export default function SuperAdminPortalPage() {
         </div>
         <div className="flex items-center gap-3 shrink-0">
           <LanguageSwitcher dark />
+          {unlocked && (
+            <button
+              type="button"
+              onClick={handleLockConsole}
+              data-testid="admin-lock-btn"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-rose-600 text-white text-xs font-bold transition-colors"
+            >
+              <Lock className="w-3 h-3" /> {tx("Lock", "锁定退出", "鎖定登出")}
+            </button>
+          )}
           <Link href="/dashboard" className="text-xs text-zinc-300 hover:text-white">
             {tx("Dashboard", "控制台", "控制台")}
           </Link>
@@ -427,13 +449,21 @@ export default function SuperAdminPortalPage() {
                 </label>
                 <input
                   type="password"
+                  autoComplete="off"
                   value={adminSecret}
                   onChange={(e) => setAdminSecret(e.target.value)}
                   data-testid="admin-secret-input"
-                  placeholder="Enter ADMIN_SECRET"
+                  placeholder="Enter your Cloudflare ADMIN_SECRET"
                   className="w-full min-h-[42px] px-3 py-2 border border-[#E5E7EB] rounded-lg text-sm font-mono focus:border-[#FF6600] outline-none"
                   required
                 />
+                <p className="text-[11px] text-zinc-400 mt-1">
+                  {tx(
+                    "Held in browser memory only (never saved to localStorage/cookies). 5 wrong attempts trigger a 15-minute IP lockout.",
+                    "密钥仅暂存于当前标签页内存中（绝不写入本地存储或 Cookie）。连续 5 次输错将自动锁定 15 分钟。",
+                    "密鑰僅暫存於目前分頁記憶體中（絕不寫入本地儲存或 Cookie）。連續 5 次輸錯將自動鎖定 15 分鐘。"
+                  )}
+                </p>
               </div>
               {error && (
                 <div
