@@ -8,9 +8,13 @@ import { useWorkspace } from "@/lib/workspaceContext";
 
 type OsTarget = "windows" | "macos" | "linux";
 
+const WINDOWS_EXE_URL =
+  "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.6/PulseLite_1.0.0_x64-setup.exe";
+const MAC_DMG_URL =
+  "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.4/PulseLite_1.0.0_universal.dmg";
 const RELEASES_BASE =
   process.env.NEXT_PUBLIC_AGENT_RELEASES_BASE_URL ||
-  "https://github.com/Booming888/pulselite/releases/latest/download";
+  "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.6";
 
 export default function DownloadPage() {
   const { tx } = useI18n();
@@ -26,11 +30,12 @@ export default function DownloadPage() {
     else setOs("windows");
   }, []);
 
-  const INSTALLERS: Record<OsTarget, { label: string; file: string; dlName: string; note: string }> = {
+  const INSTALLERS: Record<OsTarget, { label: string; file: string; dlName: string; url: string; note: string }> = {
     windows: {
       label: "Windows 10 / 11 (x64)",
       file: "PulseLite_1.0.0_x64-setup.exe",
       dlName: "PulseLite_1.0.0_x64-setup.exe",
+      url: WINDOWS_EXE_URL,
       note: tx(
         "Includes EN / 简中 / 繁中 tray app, Company ID + Employee ID pairing, and active window tracking.",
         "内置 英文 / 简中 / 繁中 三语托盘程序，支持公司 ID + 员工编号连接及高效窗口统计。",
@@ -41,6 +46,7 @@ export default function DownloadPage() {
       label: "macOS Universal (Apple Silicon & Intel)",
       file: "PulseLite_1.0.0_universal.dmg",
       dlName: "PulseLite_1.0.0_universal.dmg",
+      url: MAC_DMG_URL,
       note: tx(
         "Grant Accessibility + Screen Recording permissions in System Settings after opening.",
         "安装后请在 macOS 系统设置中授权“辅助功能”与“屏幕录制”权限。",
@@ -51,6 +57,7 @@ export default function DownloadPage() {
       label: "Linux (Ubuntu / Debian / AppImage)",
       file: "PulseLite_1.0.0_amd64.AppImage",
       dlName: "PulseLite_1.0.0_amd64.AppImage",
+      url: `${RELEASES_BASE}/PulseLite_1.0.0_amd64.AppImage`,
       note: tx(
         "Supports X11, Wayland, and PulseAudio/PipeWire active call detection.",
         "支持 X11/Wayland 桌面与音频通话状态识别。",
@@ -111,7 +118,7 @@ export default function DownloadPage() {
                 <div className="font-mono text-xs text-[#FF6600] font-semibold mt-3">{info.file}</div>
                 <p className="text-xs text-zinc-500 mt-2">{info.note}</p>
                 <a
-                  href={`${RELEASES_BASE}/${info.dlName}`}
+                  href={info.url}
                   download={info.dlName}
                   className="mt-4 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
                 >

@@ -76,7 +76,7 @@ export default function TeamAndAccountPage() {
 
   function copyInstallMessage(m: OrgMember) {
     const winUrl =
-      "https://github.com/Booming888/pulselite/releases/latest/download/PulseLite_1.0.0_x64-setup.exe";
+      "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.6/PulseLite_1.0.0_x64-setup.exe";
     const empCode = m.employeeCode || m.email || m.id;
     const deepLink = `pulselite://pair?company=${encodeURIComponent(companyId)}&emp=${encodeURIComponent(empCode)}`;
     const txt = [

@@ -6,9 +6,8 @@ import { OrgMember, Role } from "@pulselite/protocol";
 import { db } from "@/lib/db";
 import { pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
 
-const RELEASES_BASE =
-  process.env.NEXT_PUBLIC_AGENT_RELEASES_BASE_URL ||
-  "https://github.com/Booming888/pulselite/releases/latest/download";
+const WINDOWS_EXE_URL =
+  "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.6/PulseLite_1.0.0_x64-setup.exe";
 
 interface Props {
   open: boolean;
@@ -106,7 +105,7 @@ export function AddEmployeeModal({
     onClose();
   }
 
-  const winUrl = `${RELEASES_BASE}/PulseLite_1.0.0_x64-setup.exe`;
+  const winUrl = WINDOWS_EXE_URL;
   const empIdentifier = addedMember?.employeeCode || addedMember?.email || addedMember?.id || "";
   const deepLink = addedMember
     ? `pulselite://pair?company=${encodeURIComponent(inviteCode)}&emp=${encodeURIComponent(empIdentifier)}`

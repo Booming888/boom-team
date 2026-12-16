@@ -20,9 +20,10 @@ import { db } from "@/lib/db";
 import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
 import { useWorkspace } from "@/lib/workspaceContext";
 
-const RELEASES_BASE =
-  process.env.NEXT_PUBLIC_AGENT_RELEASES_BASE_URL ||
-  "https://github.com/Booming888/pulselite/releases/latest/download";
+const WINDOWS_EXE_URL =
+  "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.6/PulseLite_1.0.0_x64-setup.exe";
+const MAC_DMG_URL =
+  "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.4/PulseLite_1.0.0_universal.dmg";
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -206,8 +207,8 @@ export default function OnboardingPage() {
   }
 
   function copyEmployeeInvite(m: OrgMember) {
-    const winUrl = `${RELEASES_BASE}/PulseLite_1.0.0_x64-setup.exe`;
-    const macUrl = `${RELEASES_BASE}/PulseLite_1.0.0_universal.dmg`;
+    const winUrl = WINDOWS_EXE_URL;
+    const macUrl = MAC_DMG_URL;
     const empCode = m.employeeCode || m.email || m.id;
     const deepLink = `pulselite://pair?company=${encodeURIComponent(companyId)}&emp=${encodeURIComponent(empCode)}`;
     const txt = [
@@ -531,13 +532,13 @@ export default function OnboardingPage() {
                 </div>
                 <div className="flex gap-2">
                   <a
-                    href={`${RELEASES_BASE}/PulseLite_1.0.0_x64-setup.exe`}
+                    href={WINDOWS_EXE_URL}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
                   >
                     <Download className="w-3.5 h-3.5" /> Windows .EXE
                   </a>
                   <a
-                    href={`${RELEASES_BASE}/PulseLite_1.0.0_universal.dmg`}
+                    href={MAC_DMG_URL}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E4E4E7] text-xs font-semibold hover:bg-zinc-50"
                   >
                     <Download className="w-3.5 h-3.5" /> macOS .DMG
