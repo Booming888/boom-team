@@ -1,40 +1,56 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { OrgMember, PeerPresence } from "@pulselite/protocol";
-import { db, scopedMembersForViewer, WorkspaceSession } from "./db";
+import { db, getPreviousDateRange, scopedMembersForViewer, WorkspaceSession } from "./db";
 import {
-  disableVirtualSimulator,
-  getSimulatedLivePeers,
-  isSimulatorEnabled,
-  seedVirtualPeersIntoVault,
-} from "./peerSimulator";
+  buildDemoSandbox,
+  DemoSandboxData,
+  isDemoSandboxPersisted,
+  resetDemoSandbox,
+  setDemoSandboxPersisted,
+} from "./demoSandbox";
+import { resolveApiBaseUrl } from "./orgApi";
 import { webrtcSync } from "./webrtcSync";
 
 export type DatePreset = "today" | "week" | "month" | "custom";
 
+const SIDEBAR_COLLAPSED_KEY = "boomteam_sidebar_collapsed";
+
 interface WorkspaceContextValue {
   session: WorkspaceSession | null;
+  realSession: WorkspaceSession | null;
   members: OrgMember[];
   scopedMembers: OrgMember[];
   livePeers: PeerPresence[];
   syncStatus: "disconnected" | "connecting" | "connected" | "simulator";
   simulatorActive: boolean;
+  demoSandbox: DemoSandboxData | null;
   analyticsUnlocked: boolean;
+  hydrated: boolean;
   selectedDate: string;
   dateFrom: string;
   dateTo: string;
   datePreset: DatePreset;
+  compareEnabled: boolean;
+  previousDateRange: { from: string; to: string; daySpan: number } | null;
   selectedEmployeeId: string;
+  sidebarCollapsed: boolean;
+  commandPaletteOpen: boolean;
   setSelectedDate: (d: string) => void;
   setDatePreset: (p: DatePreset) => void;
   setDateRange: (from: string, to: string) => void;
+  setCompareEnabled: (v: boolean) => void;
   setSelectedEmployeeId: (id: string) => void;
+  toggleSidebarCollapsed: () => void;
+  setCommandPaletteOpen: (v: boolean) => void;
   toggleSimulator: () => Promise<void>;
   enterDemoMode: () => Promise<void>;
+  exitDemoMode: () => Promise<void>;
   completeWorkspaceSetup: () => Promise<void>;
   signOutWorkspace: () => Promise<void>;
   refreshVault: () => Promise<void>;
+  bumpDemoVersion: () => void;
   vaultVersion: number;
 }
 
@@ -51,17 +67,35 @@ function todayIso(): string {
 }
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
-  const [session, setSession] = useState<WorkspaceSession | null>(null);
-  const [members, setMembers] = useState<OrgMember[]>([]);
-  const [livePeers, setLivePeers] = useState<PeerPresence[]>([]);
-  const [syncStatus, setSyncStatus] = useState<WorkspaceContextValue["syncStatus"]>("disconnected");
+  const [realSession, setRealSession] = useState<WorkspaceSession | null>(null);
+  const [realMembers, setRealMembers] = useState<OrgMember[]>([]);
+  const [realPeers, setRealPeers] = useState<PeerPresence[]>([]);
+  const [realSyncStatus, setRealSyncStatus] = useState<"disconnected" | "connecting" | "connected">("disconnected");
+
   const [simulatorActive, setSimulatorActive] = useState<boolean>(false);
+  const [demoPeers, setDemoPeers] = useState<PeerPresence[]>([]);
+  const [demoVersion, setDemoVersion] = useState<number>(0);
+  const [hydrated, setHydrated] = useState<boolean>(false);
+
   const [selectedDate, setSelectedDateState] = useState<string>(todayIso);
   const [dateFrom, setDateFrom] = useState<string>(todayIso);
   const [dateTo, setDateTo] = useState<string>(todayIso);
   const [datePreset, setDatePresetState] = useState<DatePreset>("today");
+  const [compareEnabled, setCompareEnabled] = useState<boolean>(false);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>("ALL");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
   const [vaultVersion, setVaultVersion] = useState<number>(0);
+
+  const demoSandbox = useMemo<DemoSandboxData | null>(
+    () => (simulatorActive ? buildDemoSandbox() : null),
+    [simulatorActive, demoVersion]
+  );
+
+  const bumpDemoVersion = useCallback(() => {
+    setDemoVersion((v) => v + 1);
+    setVaultVersion((v) => v + 1);
+  }, []);
 
   const setSelectedDate = useCallback((d: string) => {
     setSelectedDateState(d);
@@ -95,57 +129,107 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const toggleSidebarCollapsed = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_COLLAPSED_KEY, next ? "1" : "0");
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
+  }, []);
+
   const refreshVault = useCallback(async () => {
     const [sess, mems] = await Promise.all([db.sessions.get("active"), db.members.toArray()]);
-    setSession(sess ?? null);
-    setMembers(mems);
+    // Defensively ignore any legacy sim-jwt-token left from v1.1.4 or earlier
+    if (sess && sess.token === "sim-jwt-token") {
+      setRealSession(null);
+      setRealMembers([]);
+    } else {
+      setRealSession(sess ?? null);
+      setRealMembers(mems);
+    }
     setVaultVersion((v) => v + 1);
   }, []);
 
+  // Hydrate initial state + persisted preferences
   useEffect(() => {
+    try {
+      if (localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1") {
+        setSidebarCollapsed(true);
+      }
+    } catch {
+      // Ignore storage error
+    }
+
     void (async () => {
       const existingSess = await db.sessions.get("active");
-      const hasRealSession = Boolean(existingSess && existingSess.token !== "sim-jwt-token");
-      if (isSimulatorEnabled() && !hasRealSession) {
+      const hasLegacySimSession = existingSess?.token === "sim-jwt-token";
+      if (isDemoSandboxPersisted() || hasLegacySimSession) {
+        const sb = buildDemoSandbox();
         setSimulatorActive(true);
-        setSyncStatus("simulator");
-        const peers = await seedVirtualPeersIntoVault();
-        setLivePeers(peers);
-      } else if (hasRealSession && isSimulatorEnabled()) {
-        await disableVirtualSimulator();
+        setDemoPeers(sb.peers);
+        setDemoSandboxPersisted(true);
       }
       await refreshVault();
+      setHydrated(true);
     })();
   }, [refreshVault]);
 
+  // Global Cmd+K / Ctrl+K shortcut for Command Palette
   useEffect(() => {
-    if (simulatorActive || !session?.signalingUrl || !session?.orgId || !session?.token || session.token === "sim-jwt-token") {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandPaletteOpen((v) => !v);
+      } else if (e.key === "Escape") {
+        setCommandPaletteOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // Live WebRTC / Edge sync for real production workspace (never runs in demo mode)
+  useEffect(() => {
+    if (
+      simulatorActive ||
+      !realSession?.signalingUrl ||
+      !realSession?.orgId ||
+      !realSession?.token ||
+      realSession.token === "sim-jwt-token"
+    ) {
       return;
     }
-    const effectiveSigUrl = session.signalingUrl.includes(".workers.dev")
-      ? "https://pulselite-web.pages.dev"
-      : session.signalingUrl;
-    if (effectiveSigUrl !== session.signalingUrl) {
+    const effectiveSigUrl = resolveApiBaseUrl(realSession.signalingUrl);
+    if (effectiveSigUrl !== realSession.signalingUrl) {
       void db.sessions.update("active", { signalingUrl: effectiveSigUrl });
     }
     webrtcSync.setListeners({
-      onPeers: (peers) => setLivePeers(peers),
-      onSyncStatus: (st) => setSyncStatus(st),
+      onPeers: (peers) => setRealPeers(peers),
+      onSyncStatus: (st) => {
+        if (st === "connected" || st === "connecting" || st === "disconnected") {
+          setRealSyncStatus(st);
+        }
+      },
       onDataCommitted: () => {
         void refreshVault();
       },
     });
-    webrtcSync.connect(effectiveSigUrl, session.orgId, session.token);
+    webrtcSync.connect(effectiveSigUrl, realSession.orgId, realSession.token);
     return () => {
       webrtcSync.disconnect();
     };
-  }, [simulatorActive, session?.signalingUrl, session?.orgId, session?.token, refreshVault]);
+  }, [simulatorActive, realSession?.signalingUrl, realSession?.orgId, realSession?.token, refreshVault]);
 
+  // Live ticking timers while in Isolated Sample Demo Mode
   useEffect(() => {
     if (!simulatorActive) return;
     const timer = setInterval(() => {
-      setLivePeers((prev) =>
-        (prev.length ? prev : getSimulatedLivePeers()).map((p) => ({
+      setDemoPeers((prev) =>
+        (prev.length ? prev : buildDemoSandbox().peers).map((p) => ({
           ...p,
           todayActiveSec: p.state === "idle" ? p.todayActiveSec : p.todayActiveSec + 1,
           lastSeenAt: Math.floor(Date.now() / 1000),
@@ -155,31 +239,40 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(timer);
   }, [simulatorActive]);
 
+  // Non-destructive Isolated Demo Mode: NEVER mutates real production IndexedDB!
   const enterDemoMode = useCallback(async () => {
-    const existingSess = await db.sessions.get("active");
-    if (existingSess && existingSess.token !== "sim-jwt-token") {
-      // Preserve real company account data; never overwrite a signed-in workspace with sample demo data
-      await refreshVault();
-      return;
-    }
     webrtcSync.disconnect();
-    const peers = await seedVirtualPeersIntoVault();
+    setDemoSandboxPersisted(true);
+    const sb = buildDemoSandbox();
     setSimulatorActive(true);
-    setLivePeers(peers);
-    setSyncStatus("simulator");
+    setDemoPeers(sb.peers);
+    setSelectedEmployeeId("ALL");
+    setDemoVersion((v) => v + 1);
+    setVaultVersion((v) => v + 1);
+  }, []);
+
+  // Exits Demo Mode cleanly without deleting real customer production data!
+  const exitDemoMode = useCallback(async () => {
+    setDemoSandboxPersisted(false);
+    resetDemoSandbox();
+    setSimulatorActive(false);
+    setDemoPeers([]);
+    setSelectedEmployeeId("ALL");
     await refreshVault();
   }, [refreshVault]);
 
   const completeWorkspaceSetup = useCallback(async () => {
+    if (simulatorActive) return;
     const cur = await db.sessions.get("active");
     if (!cur) return;
     await db.sessions.update("active", { setupCompleted: true });
     await refreshVault();
-  }, [refreshVault]);
+  }, [simulatorActive, refreshVault]);
 
   const signOutWorkspace = useCallback(async () => {
     webrtcSync.disconnect();
-    await disableVirtualSimulator();
+    setDemoSandboxPersisted(false);
+    resetDemoSandbox();
     await db.transaction(
       "rw",
       [db.sessions, db.members, db.projects, db.tasks, db.intervals, db.screenshots, db.manualRequests, db.watermarks],
@@ -195,46 +288,75 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       }
     );
     setSimulatorActive(false);
-    setLivePeers([]);
-    setSyncStatus("disconnected");
+    setDemoPeers([]);
+    setRealPeers([]);
+    setRealSyncStatus("disconnected");
+    setSelectedEmployeeId("ALL");
     await refreshVault();
   }, [refreshVault]);
 
   const toggleSimulator = useCallback(async () => {
     if (simulatorActive) {
-      await signOutWorkspace();
+      await exitDemoMode();
     } else {
       await enterDemoMode();
     }
-  }, [simulatorActive, signOutWorkspace, enterDemoMode]);
+  }, [simulatorActive, exitDemoMode, enterDemoMode]);
 
-  const scopedMembers = scopedMembersForViewer(members, session?.currentUser ?? null);
-  const analyticsUnlocked = Boolean(simulatorActive || session?.setupCompleted);
+  const activeSession = simulatorActive && demoSandbox ? demoSandbox.session : realSession;
+  const activeMembers = simulatorActive && demoSandbox ? demoSandbox.members : realMembers;
+  const activePeers = simulatorActive ? demoPeers : realPeers;
+  const syncStatus: WorkspaceContextValue["syncStatus"] = simulatorActive
+    ? "simulator"
+    : realSyncStatus;
+
+  const scopedMembers = useMemo(
+    () => scopedMembersForViewer(activeMembers, activeSession?.currentUser ?? null),
+    [activeMembers, activeSession?.currentUser]
+  );
+
+  const analyticsUnlocked = Boolean(simulatorActive || activeSession?.setupCompleted);
+  const previousDateRange = useMemo(
+    () => getPreviousDateRange(dateFrom, dateTo),
+    [dateFrom, dateTo]
+  );
 
   return (
     <WorkspaceContext.Provider
       value={{
-        session,
-        members,
+        session: activeSession,
+        realSession,
+        members: activeMembers,
         scopedMembers,
-        livePeers,
+        livePeers: activePeers,
         syncStatus,
         simulatorActive,
+        demoSandbox,
         analyticsUnlocked,
+        hydrated,
         selectedDate,
         dateFrom,
         dateTo,
         datePreset,
+        compareEnabled,
+        previousDateRange,
         selectedEmployeeId,
+        sidebarCollapsed,
+        commandPaletteOpen,
         setSelectedDate,
         setDatePreset,
         setDateRange,
+        setCompareEnabled,
         setSelectedEmployeeId,
+        toggleSidebarCollapsed,
+        setCommandPaletteOpen,
         toggleSimulator,
         enterDemoMode,
+        exitDemoMode,
         completeWorkspaceSetup,
         signOutWorkspace,
         refreshVault,
+        bumpDemoVersion,
         vaultVersion,
       }}
     >

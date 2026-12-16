@@ -1,44 +1,53 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   Copy,
+  Download,
+  FileJson,
   Globe,
   Laptop,
   LayoutGrid,
   PauseCircle,
+  Search,
   Sparkles,
   TrendingUp,
   UserPlus,
   Users,
   Video,
 } from "lucide-react";
-import { AppRule } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { AddEmployeeModal } from "@/components/AddEmployeeModal";
 import { HelpTip } from "@/components/HelpTip";
+import { EmptyStateCard, KpiSkeletonGrid, TableSkeleton } from "@/components/StatePrimitives";
 import { TeamComparisonChart } from "@/components/TeamComparisonChart";
+import { useToast } from "@/components/ToastProvider";
 import {
+  buildTimesheetRows,
   compareSemver,
+  computePeriodDelta,
   computeProcrastinationAlerts,
-  db,
+  exportTimesheetCsv,
+  exportTimesheetJson,
   findUnclassifiedItems,
   formatHms,
   isInDateRange,
   safePct,
-  StoredInterval,
   summarizeIntervals,
-  SyncWatermark,
 } from "@/lib/db";
 import { useI18n } from "@/lib/i18n";
+import { useTelemetryData } from "@/lib/useTelemetryData";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 type WidgetId = "kpis" | "alerts" | "breakdown" | "roster";
+type StatusFilter = "all" | "active" | "meeting" | "idle" | "offline" | "pending_setup";
+type SortCol = "name" | "state" | "tracked" | "productivePct";
 
 interface WidgetPref {
   id: WidgetId;
@@ -55,26 +64,32 @@ const LAYOUT_STORAGE_KEY = "boomteam_dash_layout_v1";
 
 export default function DashboardPage() {
   const { tx } = useI18n();
+  const { pushToast } = useToast();
   const {
     session,
     scopedMembers,
     livePeers,
     dateFrom,
     dateTo,
+    compareEnabled,
+    previousDateRange,
     selectedEmployeeId,
     simulatorActive,
     refreshVault,
-    vaultVersion,
   } = useWorkspace();
 
-  const [intervals, setIntervals] = useState<StoredInterval[]>([]);
-  const [appRules, setAppRules] = useState<AppRule[]>([]);
-  const [watermarks, setWatermarks] = useState<Map<string, SyncWatermark>>(new Map());
-  const [projectNames, setProjectNames] = useState<Map<string, string>>(new Map());
+  const { loading, intervals, appRules, projects, watermarks: watermarkList } = useTelemetryData();
+
   const [addEmpOpen, setAddEmpOpen] = useState(false);
   const [copiedEmpId, setCopiedEmpId] = useState("");
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [layout, setLayout] = useState<WidgetPref[]>(DEFAULT_LAYOUT);
+
+  // Roster interactive search, status filter, and sort
+  const [rosterSearch, setRosterSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [sortCol, setSortCol] = useState<SortCol>("tracked");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
   useEffect(() => {
     try {
@@ -113,39 +128,63 @@ export default function DashboardPage() {
     updateLayout(layout.map((w) => (w.id === id ? { ...w, visible: !w.visible } : w)));
   }
 
-  useEffect(() => {
-    void (async () => {
-      const [ivs, wms, projs, rules] = await Promise.all([
-        db.intervals.toArray(),
-        db.watermarks.toArray(),
-        db.projects.toArray(),
-        db.appRules.toArray(),
-      ]);
-      setIntervals(ivs);
-      setWatermarks(new Map(wms.map((w) => [w.employeeId, w])));
-      setProjectNames(new Map(projs.map((p) => [p.id, p.name])));
-      setAppRules(rules);
-    })();
-  }, [vaultVersion]);
-
-  const visibleMembers =
-    selectedEmployeeId === "ALL"
-      ? scopedMembers
-      : scopedMembers.filter((m) => m.id === selectedEmployeeId);
-  const visibleIds = new Set(visibleMembers.map((m) => m.id));
-  const filteredIntervals = intervals.filter(
-    (iv) => visibleIds.has(iv.employeeId) && isInDateRange(iv.startedAt, dateFrom, dateTo)
+  const watermarks = useMemo(
+    () => new Map(watermarkList.map((w) => [w.employeeId, w])),
+    [watermarkList]
   );
+  const projectNames = useMemo(
+    () => new Map(projects.map((p) => [p.id, p.name])),
+    [projects]
+  );
+
+  const visibleMembers = useMemo(
+    () =>
+      selectedEmployeeId === "ALL"
+        ? scopedMembers
+        : scopedMembers.filter((m) => m.id === selectedEmployeeId),
+    [scopedMembers, selectedEmployeeId]
+  );
+  const visibleIds = useMemo(() => new Set(visibleMembers.map((m) => m.id)), [visibleMembers]);
+
+  const filteredIntervals = useMemo(
+    () =>
+      intervals.filter(
+        (iv) => visibleIds.has(iv.employeeId) && isInDateRange(iv.startedAt, dateFrom, dateTo)
+      ),
+    [intervals, visibleIds, dateFrom, dateTo]
+  );
+
+  const prevIntervals = useMemo(() => {
+    if (!compareEnabled || !previousDateRange) return [];
+    return intervals.filter(
+      (iv) =>
+        visibleIds.has(iv.employeeId) &&
+        isInDateRange(iv.startedAt, previousDateRange.from, previousDateRange.to)
+    );
+  }, [compareEnabled, previousDateRange, intervals, visibleIds]);
+
   const nowDt = new Date();
   const todayIsoStr = `${nowDt.getFullYear()}-${String(nowDt.getMonth() + 1).padStart(2, "0")}-${String(nowDt.getDate()).padStart(2, "0")}`;
   const viewingToday = dateFrom === todayIsoStr && dateTo === todayIsoStr;
-  const peerMap = new Map(livePeers.map((p) => [p.employeeId, p]));
+  const peerMap = useMemo(() => new Map(livePeers.map((p) => [p.employeeId, p])), [livePeers]);
 
   const activeNow = visibleMembers.filter((m) => peerMap.get(m.id)?.state === "active").length;
   const inMeeting = visibleMembers.filter((m) => peerMap.get(m.id)?.state === "meeting").length;
   const idleNow = visibleMembers.filter((m) => peerMap.get(m.id)?.state === "idle").length;
 
-  const summary = summarizeIntervals(filteredIntervals);
+  const summary = useMemo(() => summarizeIntervals(filteredIntervals), [filteredIntervals]);
+  const prevSummary = useMemo(
+    () => (compareEnabled ? summarizeIntervals(prevIntervals) : null),
+    [compareEnabled, prevIntervals]
+  );
+
+  const prodPctDelta = prevSummary
+    ? computePeriodDelta(summary.productivityPct, prevSummary.productivityPct)
+    : null;
+  const totalTrackedDelta = prevSummary
+    ? computePeriodDelta(summary.totalTrackedSec, prevSummary.totalTrackedSec)
+    : null;
+
   const prodSec = summary.productiveSec + summary.manualSec;
   const meetSec = summary.meetingSec;
   const idleSec = summary.idleSec;
@@ -154,8 +193,106 @@ export default function DashboardPage() {
   const totalSec = summary.totalTrackedSec;
   const teamProductivePct = summary.productivityPct;
 
-  const alerts = computeProcrastinationAlerts(visibleMembers, filteredIntervals);
-  const unclassifiedItems = findUnclassifiedItems(filteredIntervals, appRules);
+  const alerts = useMemo(
+    () => computeProcrastinationAlerts(visibleMembers, filteredIntervals),
+    [visibleMembers, filteredIntervals]
+  );
+  const unclassifiedItems = useMemo(
+    () => findUnclassifiedItems(filteredIntervals, appRules),
+    [filteredIntervals, appRules]
+  );
+
+  const rosterRows = useMemo(() => {
+    const rows = visibleMembers.map((m) => {
+      const p = peerMap.get(m.id);
+      const wm = watermarks.get(m.id);
+      const isPendingSetup = !p && !m.deviceId && !wm;
+      const state: StatusFilter = (p?.state ??
+        (isPendingSetup ? "pending_setup" : "offline")) as StatusFilter;
+      const empSummary = summarizeIntervals(
+        filteredIntervals.filter((iv) => iv.employeeId === m.id)
+      );
+      const empSec =
+        empSummary.totalTrackedSec > 0
+          ? empSummary.totalTrackedSec
+          : viewingToday
+            ? (p?.todayActiveSec ?? 0)
+            : 0;
+
+      return {
+        member: m,
+        peer: p,
+        wm,
+        isPendingSetup,
+        state,
+        empSec,
+        productivityPct: empSummary.productivityPct,
+      };
+    });
+
+    const q = rosterSearch.trim().toLowerCase();
+    const filtered = rows.filter((r) => {
+      if (statusFilter !== "all" && r.state !== statusFilter) return false;
+      if (!q) return true;
+      const hay = [
+        r.member.displayName,
+        r.member.employeeCode,
+        r.member.teamId,
+        r.peer?.currentApp,
+        r.peer?.currentDomain,
+        r.peer?.currentTitle,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+
+    const dir = sortDir === "asc" ? 1 : -1;
+    return filtered.sort((a, b) => {
+      if (sortCol === "name") return a.member.displayName.localeCompare(b.member.displayName) * dir;
+      if (sortCol === "state") return a.state.localeCompare(b.state) * dir;
+      if (sortCol === "productivePct") return (a.productivityPct - b.productivityPct) * dir;
+      return (a.empSec - b.empSec) * dir;
+    });
+  }, [visibleMembers, peerMap, watermarks, filteredIntervals, viewingToday, rosterSearch, statusFilter, sortCol, sortDir]);
+
+  function toggleSort(col: SortCol) {
+    if (sortCol === col) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortCol(col);
+      setSortDir(col === "name" ? "asc" : "desc");
+    }
+  }
+
+  function handleExportRoster(format: "csv" | "json") {
+    const rangeLabel = dateFrom === dateTo ? dateTo : `${dateFrom}_to_${dateTo}`;
+    const tsRows = buildTimesheetRows(
+      rosterRows.map((r) => r.member),
+      filteredIntervals
+    );
+    const content =
+      format === "csv"
+        ? exportTimesheetCsv(tsRows, rangeLabel)
+        : exportTimesheetJson(tsRows, rangeLabel);
+    const mime = format === "csv" ? "text/csv;charset=utf-8;" : "application/json;charset=utf-8;";
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `BOOMTEAM_Overview_${rangeLabel}.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+    pushToast(
+      tx(
+        `Exported ${tsRows.length} employee rows as ${format.toUpperCase()}.`,
+        `已导出 ${tsRows.length} 名员工的 ${format.toUpperCase()} 报表。`,
+        `已匯出 ${tsRows.length} 位員工的 ${format.toUpperCase()} 報表。`
+      ),
+      "success"
+    );
+  }
 
   const widgetLabels: Record<WidgetId, string> = {
     kpis: tx("Key Productivity KPIs", "核心效率指标卡", "核心效率指標卡"),
@@ -168,6 +305,8 @@ export default function DashboardPage() {
     return safePct(sec, totalSec);
   }
 
+  const singleDayView = dateFrom === dateTo;
+
   return (
     <AppShell>
       <AnalyticsGate>
@@ -179,29 +318,53 @@ export default function DashboardPage() {
                 {tx("Real-Time Team Dashboard", "团队实时效率控制台", "團隊即時效率控制台")}
               </h1>
               <p className="text-xs text-zinc-500 mt-0.5">
-                {tx(
-                  "Track active focus, meetings, distraction alerts, and device status across desktop & mobile.",
-                  "同时适配电脑与手机屏幕，掌握全员实时工作、会议、分心预警与连接状态。",
-                  "同時適配電腦與手機螢幕，掌握全員即時工作、會議、分心預警與連線狀態。"
-                )}
+                {compareEnabled && previousDateRange
+                  ? tx(
+                      `Comparing ${dateFrom === dateTo ? dateTo : `${dateFrom} → ${dateTo}`} vs prior period (${previousDateRange.from} → ${previousDateRange.to}).`,
+                      `正在对比 ${dateFrom === dateTo ? dateTo : `${dateFrom} → ${dateTo}`} 与上一周期（${previousDateRange.from} → ${previousDateRange.to}）。`,
+                      `正在對比 ${dateFrom === dateTo ? dateTo : `${dateFrom} → ${dateTo}`} 與上一週期（${previousDateRange.from} → ${previousDateRange.to}）。`
+                    )
+                  : tx(
+                      "Track active focus, meetings, distraction alerts, and device status across desktop & mobile.",
+                      "同时适配电脑与手机屏幕，掌握全员实时工作、会议、分心预警与连接状态。",
+                      "同時適配電腦與手機螢幕，掌握全員即時工作、會議、分心預警與連線狀態。"
+                    )}
               </p>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               <button
                 type="button"
+                onClick={() => handleExportRoster("csv")}
+                data-testid="dashboard-export-csv"
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-2 rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold text-zinc-700 hover:border-[#FF6600]"
+              >
+                <Download className="w-3.5 h-3.5 text-[#FF6600]" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExportRoster("json")}
+                data-testid="dashboard-export-json"
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-2 rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold text-zinc-700 hover:border-[#FF6600]"
+              >
+                <FileJson className="w-3.5 h-3.5 text-zinc-500" />
+                JSON
+              </button>
+              <button
+                type="button"
                 onClick={() => setLayoutOpen((v) => !v)}
                 data-testid="customize-layout-btn"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E4E4E7] bg-white text-xs font-semibold text-zinc-700 hover:border-[#FF6600]"
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-2 rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold text-zinc-700 hover:border-[#FF6600]"
               >
                 <LayoutGrid className="w-3.5 h-3.5 text-[#FF6600]" />
                 {tx("Customize Layout", "自定义看板布局", "自訂看板佈局")}
               </button>
-              {session && session.currentUser.role !== "employee" && (
+              {session && !simulatorActive && session.currentUser.role !== "employee" && (
                 <button
                   type="button"
                   onClick={() => setAddEmpOpen(true)}
                   data-testid="open-add-employee-btn"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                   {tx("Add Employee", "添加员工", "新增員工")}
@@ -214,19 +377,22 @@ export default function DashboardPage() {
           {layoutOpen && (
             <div
               data-testid="layout-customizer-panel"
-              className="bg-white border-2 border-[#FF6600]/40 rounded-xl p-4 space-y-3"
+              className="bg-white border-2 border-[#FF6600]/40 rounded-xl p-5 space-y-3"
             >
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div className="text-xs font-bold text-[#09090B]">
                   {tx(
                     "Customize Dashboard Sections (Toggle visibility or change order)",
-                    "自定义首页模块（勾选用显示/隐藏，上下调整位置）",
+                    "自定义首页模块（勾选显示/隐藏，上下调整位置）",
                     "自訂首頁模組（勾選顯示/隱藏，上下調整順序）"
                   )}
                 </div>
                 <button
                   type="button"
-                  onClick={() => updateLayout(DEFAULT_LAYOUT)}
+                  onClick={() => {
+                    updateLayout(DEFAULT_LAYOUT);
+                    pushToast(tx("Dashboard layout reset to default.", "看板布局已恢复默认。", "看板佈局已恢復預設。"), "info");
+                  }}
                   className="text-xs font-semibold text-[#FF6600] hover:underline"
                 >
                   {tx("Reset Default", "恢复默认", "恢復預設")}
@@ -236,7 +402,7 @@ export default function DashboardPage() {
                 {layout.map((w, idx) => (
                   <div
                     key={w.id}
-                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#FAFAFA] border border-[#E4E4E7] text-xs"
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#F8F9FC] border border-[#E5E7EB] text-xs"
                   >
                     <label className="flex items-center gap-2 font-semibold text-[#09090B] cursor-pointer">
                       <input
@@ -272,463 +438,576 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {/* Render Ordered Dashboard Widgets */}
-          {layout.map((w) => {
-            if (!w.visible) return null;
+          {loading ? (
+            <div className="space-y-5">
+              <KpiSkeletonGrid count={4} />
+              <TableSkeleton rows={5} cols={6} />
+            </div>
+          ) : (
+            layout.map((w) => {
+              if (!w.visible) return null;
 
-            if (w.id === "kpis") {
-              return (
-                <section key="kpis" data-widget="kpis" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                  <div className="bg-white border border-[#E4E4E7] rounded-xl p-4">
-                    <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500">
-                      <span className="inline-flex items-center gap-1">
-                        {tx("ACTIVE NOW", "正在工作", "正在工作")}
-                        <HelpTip entryId="active_now" />
-                      </span>
-                      <Users className="w-4 h-4 text-emerald-500 shrink-0" />
+              if (w.id === "kpis") {
+                return (
+                  <section key="kpis" data-widget="kpis" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                    <div className="bg-white border border-[#E5E7EB] rounded-xl p-5">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500">
+                        <span className="inline-flex items-center gap-1">
+                          {tx("ACTIVE NOW", "正在工作", "正在工作")}
+                          <HelpTip entryId="active_now" />
+                        </span>
+                        <Users className="w-4 h-4 text-[#22C55E] shrink-0" />
+                      </div>
+                      <div className="text-2xl font-black text-[#09090B] mt-2 tabular-nums">{activeNow}</div>
+                      <div className="text-[11px] text-zinc-500 mt-1 tabular-nums">
+                        {tx(`of ${visibleMembers.length} tracked seats`, `共 ${visibleMembers.length} 名成员`, `共 ${visibleMembers.length} 位成員`)}
+                      </div>
                     </div>
-                    <div className="text-2xl font-black text-[#09090B] mt-2 tabular-nums">{activeNow}</div>
-                    <div className="text-[11px] text-zinc-500 mt-1">
-                      {tx(`of ${visibleMembers.length} tracked seats`, `共 ${visibleMembers.length} 名成员`, `共 ${visibleMembers.length} 位成員`)}
-                    </div>
-                  </div>
 
-                  <div className="bg-white border border-[#E4E4E7] rounded-xl p-4">
-                    <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500">
-                      <span className="inline-flex items-center gap-1">
-                        {tx("IN MEETING", "会议中", "會議中")}
-                        <HelpTip entryId="in_meeting" />
-                      </span>
-                      <Video className="w-4 h-4 text-sky-500 shrink-0" />
+                    <div className="bg-white border border-[#E5E7EB] rounded-xl p-5">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500">
+                        <span className="inline-flex items-center gap-1">
+                          {tx("IN MEETING", "会议中", "會議中")}
+                          <HelpTip entryId="in_meeting" />
+                        </span>
+                        <Video className="w-4 h-4 text-[#0EA5E9] shrink-0" />
+                      </div>
+                      <div className="text-2xl font-black text-[#0EA5E9] mt-2 tabular-nums">{inMeeting}</div>
+                      <div className="text-[11px] text-zinc-500 mt-1">
+                        {tx("Audio/Call protected", "通话不计为空闲", "通話不計為閒置")}
+                      </div>
                     </div>
-                    <div className="text-2xl font-black text-sky-600 mt-2 tabular-nums">{inMeeting}</div>
-                    <div className="text-[11px] text-zinc-500 mt-1">
-                      {tx("Audio/Call protected", "通话不计为空闲", "通話不計為閒置")}
-                    </div>
-                  </div>
 
-                  <div className="bg-white border border-[#E4E4E7] rounded-xl p-4">
-                    <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500">
-                      <span className="inline-flex items-center gap-1">
-                        {tx("IDLE", "键鼠空闲", "鍵鼠閒置")}
-                        <HelpTip entryId="idle" align="right" />
-                      </span>
-                      <PauseCircle className="w-4 h-4 text-amber-500 shrink-0" />
-                    </div>
-                    <div className="text-2xl font-black text-amber-600 mt-2 tabular-nums">{idleNow}</div>
-                    <div className="text-[11px] text-zinc-500 mt-1">
-                      {tx("Mouse/keyboard paused", "超过空闲阈值", "超過閒置閾值")}
-                    </div>
-                  </div>
-
-                  <div className="bg-white border border-[#E4E4E7] rounded-xl p-4">
-                    <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500">
-                      <span className="inline-flex items-center gap-1">
-                        {tx("PRODUCTIVE %", "团队高效比", "團隊高效比")}
-                        <HelpTip entryId="productive_pct" align="right" />
-                      </span>
-                      <TrendingUp className="w-4 h-4 text-[#FF6600] shrink-0" />
-                    </div>
-                    <div className="text-2xl font-black text-[#FF6600] mt-2 tabular-nums">
-                      {teamProductivePct}%
-                    </div>
-                    <div className="text-[11px] text-zinc-500 mt-1">
-                      {tx("Work + Meeting share", "高效+会议总占比", "高效+會議總佔比")}
-                    </div>
-                  </div>
-                </section>
-              );
-            }
-
-            if (w.id === "alerts") {
-              return (
-                <section
-                  key="alerts"
-                  data-widget="alerts"
-                  data-testid="procrastination-alerts-card"
-                  className="bg-white border border-[#E4E4E7] rounded-xl p-4 sm:p-5 space-y-3"
-                >
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <div className="flex items-center gap-2">
-                      <AlertTriangle className="w-4 h-4 text-[#FF6600]" />
-                      <h2 className="font-bold text-sm text-[#09090B]">
-                        {tx(
-                          `Procrastination & Distraction Alerts (${alerts.length})`,
-                          `摸鱼与分心预警 (${alerts.length})`,
-                          `摸魚與分心預警 (${alerts.length})`
+                    <div className="bg-white border border-[#E5E7EB] rounded-xl p-5">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500">
+                        <span className="inline-flex items-center gap-1">
+                          {tx("TOTAL TRACKED", "累计工时", "累計工時")}
+                          <HelpTip entryId="idle" align="right" />
+                        </span>
+                        <PauseCircle className="w-4 h-4 text-[#F59E0B] shrink-0" />
+                      </div>
+                      <div className="text-2xl font-black text-[#09090B] mt-2 font-mono tabular-nums">
+                        {formatHms(totalSec)}
+                      </div>
+                      <div className="flex items-center gap-2 mt-1 text-[11px] text-zinc-500 tabular-nums flex-wrap">
+                        <span>{idleNow} {tx("idle now", "当前空闲", "目前閒置")}</span>
+                        {totalTrackedDelta && (
+                          <span
+                            data-testid="kpi-tracked-delta"
+                            className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${
+                              totalTrackedDelta.direction === "up"
+                                ? "bg-[#DCFCE7] text-emerald-800"
+                                : totalTrackedDelta.direction === "down"
+                                  ? "bg-[#FEE2E2] text-rose-800"
+                                  : "bg-zinc-100 text-zinc-600"
+                            }`}
+                          >
+                            {totalTrackedDelta.delta >= 0 ? "+" : "-"}
+                            {formatHms(Math.abs(totalTrackedDelta.delta))} {tx("vs prev", "较上期", "較上期")}
+                          </span>
                         )}
-                      </h2>
-                      <HelpTip entryId="procrastination_alert" />
+                      </div>
                     </div>
-                    <Link href="/timeline" className="text-xs font-semibold text-[#FF6600] hover:underline">
-                      {tx("Inspect 24h Timelines ->", "查看全天轨迹明细 ->", "檢視全天軌跡明細 ->")}
-                    </Link>
-                  </div>
 
-                  {alerts.length > 0 ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {alerts.map((a) => (
-                        <div
-                          key={a.employeeId}
-                          className={`rounded-xl p-3.5 border text-xs space-y-2 ${
-                            a.risk === "high"
-                              ? "bg-rose-50/70 border-rose-200"
-                              : "bg-amber-50/70 border-amber-200"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-[#09090B]">
-                              {a.displayName} <span className="font-normal text-zinc-500">({a.teamId})</span>
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
-                                a.risk === "high"
-                                  ? "bg-rose-600 text-white"
-                                  : "bg-amber-500 text-white"
-                              }`}
-                            >
-                              {a.risk === "high"
-                                ? tx("High Risk", "高风险摸鱼", "高風險分心")
-                                : tx("Watch", "需关注", "需關注")}
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap gap-3 font-mono text-[11px] text-zinc-700">
-                            <span>
-                              {tx("Unproductive:", "分心网站:", "分心網站:")} <strong>{formatHms(a.unproductiveSec)}</strong>
-                            </span>
-                            <span>
-                              {tx("Idle:", "空闲:", "閒置:")} <strong>{formatHms(a.idleSec)}</strong>
-                            </span>
-                            <span>
-                              {tx("Share:", "占比:", "佔比:")} <strong>{a.sharePct}%</strong>
-                            </span>
-                          </div>
-                          {a.topDistractions.length > 0 && (
-                            <div className="text-[11px] text-zinc-600">
-                              {tx("Evidence:", "主要分心来源:", "主要分心來源:")}{" "}
-                              {a.topDistractions.map((d) => `${d.name} (${formatHms(d.sec)})`).join(", ")}
-                            </div>
+                    <div className="bg-white border border-[#E5E7EB] rounded-xl p-5">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500">
+                        <span className="inline-flex items-center gap-1">
+                          {tx("PRODUCTIVE %", "团队高效比", "團隊高效比")}
+                          <HelpTip entryId="productive_pct" align="right" />
+                        </span>
+                        <TrendingUp className="w-4 h-4 text-[#FF6600] shrink-0" />
+                      </div>
+                      <div className="text-2xl font-black text-[#FF6600] mt-2 tabular-nums">
+                        {teamProductivePct}%
+                      </div>
+                      <div className="flex items-center gap-2 mt-1 text-[11px] text-zinc-500 tabular-nums flex-wrap">
+                        <span>{tx("Work + Meeting share", "高效+会议总占比", "高效+會議總佔比")}</span>
+                        {prodPctDelta && (
+                          <span
+                            data-testid="kpi-prod-delta"
+                            className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${
+                              prodPctDelta.direction === "up"
+                                ? "bg-[#DCFCE7] text-emerald-800"
+                                : prodPctDelta.direction === "down"
+                                  ? "bg-[#FEE2E2] text-rose-800"
+                                  : "bg-zinc-100 text-zinc-600"
+                            }`}
+                          >
+                            {prodPctDelta.delta >= 0 ? "+" : ""}
+                            {prodPctDelta.delta}pp {tx("vs prev", "较上期", "較上期")}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </section>
+                );
+              }
+
+              if (w.id === "alerts") {
+                return (
+                  <section
+                    key="alerts"
+                    data-widget="alerts"
+                    data-testid="procrastination-alerts-card"
+                    className="bg-white border border-[#E5E7EB] rounded-xl p-5 sm:p-6 space-y-3"
+                  >
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 text-[#FF6600]" />
+                        <h2 className="font-bold text-sm text-[#09090B]">
+                          {tx(
+                            `Procrastination & Distraction Alerts (${alerts.length})`,
+                            `摸鱼与分心预警 (${alerts.length})`,
+                            `摸魚與分心預警 (${alerts.length})`
                           )}
+                        </h2>
+                        <HelpTip entryId="procrastination_alert" />
+                      </div>
+                      <Link href="/timeline" className="text-xs font-semibold text-[#FF6600] hover:underline">
+                        {tx("Inspect 24h Timelines →", "查看全天轨迹明细 →", "檢視全天軌跡明細 →")}
+                      </Link>
+                    </div>
+
+                    {alerts.length > 0 ? (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {alerts.map((a) => (
+                          <Link
+                            key={a.employeeId}
+                            href={`/employee?id=${encodeURIComponent(a.employeeId)}`}
+                            className={`block rounded-xl p-4 border text-xs space-y-2 transition-colors ${
+                              a.risk === "high"
+                                ? "bg-[#FEE2E2]/50 border-rose-200 hover:border-rose-400"
+                                : "bg-[#FEF3C7]/60 border-amber-200 hover:border-amber-400"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-[#09090B]">
+                                {a.displayName} <span className="font-normal text-zinc-500">({a.teamId})</span>
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                                  a.risk === "high"
+                                    ? "bg-[#EF4444] text-white"
+                                    : "bg-[#F59E0B] text-white"
+                                }`}
+                              >
+                                {a.risk === "high"
+                                  ? tx("High Risk", "高风险摸鱼", "高風險分心")
+                                  : tx("Watch", "需关注", "需關注")}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap gap-3 font-mono tabular-nums text-[11px] text-zinc-700">
+                              <span>
+                                {tx("Unproductive:", "分心网站:", "分心網站:")} <strong>{formatHms(a.unproductiveSec)}</strong>
+                              </span>
+                              <span>
+                                {tx("Idle:", "空闲:", "閒置:")} <strong>{formatHms(a.idleSec)}</strong>
+                              </span>
+                              <span>
+                                {tx("Share:", "占比:", "佔比:")} <strong>{a.sharePct}%</strong>
+                              </span>
+                            </div>
+                            {a.topDistractions.length > 0 && (
+                              <div className="text-[11px] text-zinc-600 tabular-nums">
+                                {tx("Evidence:", "主要分心来源:", "主要分心來源:")}{" "}
+                                {a.topDistractions.map((d) => `${d.name} (${formatHms(d.sec)})`).join(", ")}
+                              </div>
+                            )}
+                          </Link>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-xs text-emerald-800 bg-[#DCFCE7]/70 border border-emerald-200 rounded-lg px-4 py-3 font-medium">
+                        {tx(
+                          "No employees triggered distraction or long-idle thresholds in this date range.",
+                          "当前所选时段内暂无员工触发分心或长时摸鱼预警。",
+                          "目前所選時段內尚無員工觸發分心或長時閒置預警。"
+                        )}
+                      </div>
+                    )}
+                  </section>
+                );
+              }
+
+              if (w.id === "breakdown") {
+                return (
+                  <section
+                    key="breakdown"
+                    data-widget="breakdown"
+                    className="bg-white border border-[#E5E7EB] rounded-xl p-5 sm:p-6 space-y-4"
+                  >
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <div className="flex items-center gap-2">
+                        <h2 className="font-bold text-sm text-[#09090B]">
+                          {tx("Team Productivity Comparison & Work Quality", "全员工作时长对比与效率分布图", "全員工時對比與效率分佈圖")}
+                        </h2>
+                        <HelpTip entryId="unproductive" />
+                      </div>
+                      {unclassifiedItems.length > 0 && (
+                        <Link
+                          href="/settings"
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFF3EB] border border-[#FFD5B8] text-[#FF6600] text-[11px] font-bold hover:bg-orange-100"
+                        >
+                          <Sparkles className="w-3 h-3" />
+                          {tx(
+                            `${unclassifiedItems.length} New Unclassified Apps → AI Classify`,
+                            `发现 ${unclassifiedItems.length} 个新软件待 AI 分类 →`,
+                            `發現 ${unclassifiedItems.length} 個新項目待 AI 分類 →`
+                          )}
+                        </Link>
+                      )}
+                    </div>
+                    <TeamComparisonChart
+                      members={visibleMembers}
+                      intervals={filteredIntervals}
+                      targetHours={singleDayView ? 8 : 0}
+                    />
+
+                    <div className="h-3.5 w-full rounded-full bg-zinc-100 overflow-hidden flex">
+                      <div style={{ width: `${pctOfTotal(prodSec)}%` }} className="bg-[#22C55E]" title="Productive" />
+                      <div style={{ width: `${pctOfTotal(meetSec)}%` }} className="bg-[#0EA5E9]" title="Meeting" />
+                      <div style={{ width: `${pctOfTotal(neutralSec)}%` }} className="bg-[#818CF8]" title="Neutral / Unclassified" />
+                      <div style={{ width: `${pctOfTotal(idleSec)}%` }} className="bg-[#F59E0B]" title="Idle" />
+                      <div style={{ width: `${pctOfTotal(unprodSec)}%` }} className="bg-[#EF4444]" title="Unproductive" />
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+                      {[
+                        { label: tx("Productive", "高效专注", "高效專注"), color: "bg-[#22C55E]", sec: prodSec },
+                        { label: tx("Meeting", "会议通话", "會議通話"), color: "bg-[#0EA5E9]", sec: meetSec },
+                        { label: tx("Neutral", "中立工具", "中立工具"), color: "bg-[#818CF8]", sec: neutralSec },
+                        { label: tx("Idle", "键鼠空闲", "鍵鼠閒置"), color: "bg-[#F59E0B]", sec: idleSec },
+                        { label: tx("Unproductive", "分心网站", "分心網站"), color: "bg-[#EF4444]", sec: unprodSec },
+                      ].map((b) => (
+                        <div key={b.label} className="p-3 rounded-lg bg-[#F8F9FC] border border-[#E5E7EB]">
+                          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-600">
+                            <span className={`w-2.5 h-2.5 rounded-sm ${b.color}`} />
+                            {b.label}
+                          </div>
+                          <div className="font-mono font-bold text-[#09090B] mt-1 tabular-nums">
+                            {formatHms(b.sec)}{" "}
+                            <span className="text-[10px] font-normal text-zinc-500">({pctOfTotal(b.sec)}%)</span>
+                          </div>
                         </div>
                       ))}
                     </div>
-                  ) : (
-                    <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3.5 py-2.5">
-                      {tx(
-                        "No employees triggered distraction or long-idle thresholds today.",
-                        "今日暂无员工触发分心或长时摸鱼预警。",
-                        "今日尚無員工觸發分心或長時閒置預警。"
-                      )}
-                    </div>
-                  )}
-                </section>
-              );
-            }
+                  </section>
+                );
+              }
 
-            if (w.id === "breakdown") {
+              // widget === "roster"
               return (
                 <section
-                  key="breakdown"
-                  data-widget="breakdown"
-                  className="bg-white border border-[#E4E4E7] rounded-xl p-4 sm:p-5 space-y-3"
+                  key="roster"
+                  data-widget="roster"
+                  className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden"
                 >
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <div className="flex items-center gap-2">
-                      <h2 className="font-bold text-sm text-[#09090B]">
-                        {tx("Team Productivity Comparison & Work Quality", "全员工作时长对比与效率分布图", "全員工時對比與效率分佈圖")}
-                      </h2>
-                      <HelpTip entryId="unproductive" />
+                  <div className="px-5 py-4 border-b border-[#E5E7EB] space-y-3">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <div>
+                        <h2 className="font-bold text-sm text-[#09090B]">
+                          {tx("Live Employee Workstations", "员工实时工作明细", "員工即時工作明細")}{" "}
+                          <span className="font-mono text-zinc-400 tabular-nums">({rosterRows.length})</span>
+                        </h2>
+                        <span className="text-[11px] text-zinc-500">
+                          {simulatorActive
+                            ? tx("Isolated Sample Demo Preview", "隔离演示示例预览", "隔離展示範例預覽")
+                            : tx("Synced to local browser vault", "已同步至本地控制台", "已同步至本地控制台")}
+                        </span>
+                      </div>
+                      <div className="relative w-full sm:w-64">
+                        <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
+                        <input
+                          type="text"
+                          value={rosterSearch}
+                          onChange={(e) => setRosterSearch(e.target.value)}
+                          data-testid="roster-search-input"
+                          placeholder={tx("Filter employee, app, domain...", "搜索员工、软件或网站...", "搜尋員工、軟體或網站...")}
+                          className="w-full pl-8 pr-3 py-1.5 border border-[#E5E7EB] rounded-lg text-xs bg-[#F8F9FC] focus:bg-white"
+                        />
+                      </div>
                     </div>
-                    {unclassifiedItems.length > 0 && (
-                      <Link
-                        href="/settings"
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFF3EB] border border-[#FFD5B8] text-[#FF6600] text-[11px] font-bold hover:bg-orange-100"
-                      >
-                        <Sparkles className="w-3 h-3" />
-                        {tx(
-                          `${unclassifiedItems.length} New Unclassified Apps -> AI Classify`,
-                          `发现 ${unclassifiedItems.length} 个新软件待 AI 分类 ->`,
-                          `發現 ${unclassifiedItems.length} 個新項目待 AI 分類 ->`
+
+                    {/* Status Filter Pills */}
+                    <div className="flex items-center gap-1.5 flex-wrap text-[11px] font-bold">
+                      {(
+                        [
+                          { id: "all", label: tx("All", "全部", "全部") },
+                          { id: "active", label: tx("Active", "工作中", "工作中") },
+                          { id: "meeting", label: tx("Meeting", "会议中", "會議中") },
+                          { id: "idle", label: tx("Idle", "空闲", "閒置") },
+                          { id: "offline", label: tx("Offline", "离线", "離線") },
+                          { id: "pending_setup", label: tx("Pending Setup", "待绑定", "待綁定") },
+                        ] as Array<{ id: StatusFilter; label: string }>
+                      ).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setStatusFilter(f.id)}
+                          className={`px-2.5 py-1 rounded-full border transition-colors ${
+                            statusFilter === f.id
+                              ? "bg-[#09090B] text-white border-[#09090B]"
+                              : "bg-[#F8F9FC] text-zinc-600 border-[#E5E7EB] hover:border-[#FF6600]"
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {rosterRows.length === 0 ? (
+                    <div className="p-6">
+                      <EmptyStateCard
+                        icon={Users}
+                        title={tx("No matching employees", "没有符合条件的员工", "沒有符合條件的員工")}
+                        description={tx(
+                          "Try clearing your search filter or add a new employee workstation to start tracking.",
+                          "请尝试清除搜索条件，或点击添加员工以开始电脑追踪。",
+                          "請嘗試清除搜尋條件，或點擊新增員工以開始電腦追蹤。"
                         )}
-                      </Link>
-                    )}
-                  </div>
-                  <TeamComparisonChart members={visibleMembers} intervals={filteredIntervals} />
-
-                  <div className="h-3.5 w-full rounded-full bg-zinc-100 overflow-hidden flex">
-                    <div style={{ width: `${pctOfTotal(prodSec)}%` }} className="bg-[#10B981]" title="Productive" />
-                    <div style={{ width: `${pctOfTotal(meetSec)}%` }} className="bg-[#0EA5E9]" title="Meeting" />
-                    <div style={{ width: `${pctOfTotal(neutralSec)}%` }} className="bg-[#94A3B8]" title="Neutral / Unclassified" />
-                    <div style={{ width: `${pctOfTotal(idleSec)}%` }} className="bg-[#F59E0B]" title="Idle" />
-                    <div style={{ width: `${pctOfTotal(unprodSec)}%` }} className="bg-[#F43F5E]" title="Unproductive" />
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
-                    {[
-                      { label: tx("Productive", "高效专注", "高效專注"), color: "bg-[#10B981]", sec: prodSec },
-                      { label: tx("Meeting", "会议通话", "會議通話"), color: "bg-[#0EA5E9]", sec: meetSec },
-                      { label: tx("Neutral", "中立工具", "中立工具"), color: "bg-[#94A3B8]", sec: neutralSec },
-                      { label: tx("Idle", "键鼠空闲", "鍵鼠閒置"), color: "bg-[#F59E0B]", sec: idleSec },
-                      { label: tx("Unproductive", "分心网站", "分心網站"), color: "bg-[#F43F5E]", sec: unprodSec },
-                    ].map((b) => (
-                      <div key={b.label} className="p-2.5 rounded-lg bg-[#FAFAFA] border border-[#E4E4E7]">
-                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-600">
-                          <span className={`w-2.5 h-2.5 rounded-sm ${b.color}`} />
-                          {b.label}
-                        </div>
-                        <div className="font-mono font-bold text-[#09090B] mt-1 tabular-nums">
-                          {formatHms(b.sec)}{" "}
-                          <span className="text-[10px] font-normal text-zinc-500">({pctOfTotal(b.sec)}%)</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              );
-            }
-
-            // widget === "roster"
-            return (
-              <section
-                key="roster"
-                data-widget="roster"
-                className="bg-white border border-[#E4E4E7] rounded-xl overflow-hidden"
-              >
-                <div className="px-4 sm:px-5 py-3.5 border-b border-[#E4E4E7] flex items-center justify-between flex-wrap gap-2">
-                  <h2 className="font-bold text-sm text-[#09090B]">
-                    {tx("Live Employee Workstations", "员工实时工作明细", "員工即時工作明細")}
-                  </h2>
-                  <span className="text-xs text-zinc-500">
-                    {simulatorActive
-                      ? tx("Sample Demo Preview", "演示示例预览", "範例展示預覽")
-                      : tx("Synced to browser vault", "已同步至本地控制台", "已同步至本地控制台")}
-                  </span>
-                </div>
-
-                {/* Mobile Card Stack (< md viewports — clean iPhone view) */}
-                <div className="md:hidden divide-y divide-[#E4E4E7]">
-                  {visibleMembers.map((m) => {
-                    const p = peerMap.get(m.id);
-                    const wm = watermarks.get(m.id);
-                    const isPendingSetup = !p && !m.deviceId && !wm;
-                    const state = p?.state ?? (isPendingSetup ? "pending_setup" : "offline");
-                    const empSummary = summarizeIntervals(
-                      filteredIntervals.filter((iv) => iv.employeeId === m.id)
-                    );
-                    const empSec =
-                      empSummary.totalTrackedSec > 0
-                        ? empSummary.totalTrackedSec
-                        : viewingToday
-                          ? (p?.todayActiveSec ?? 0)
-                          : 0;
-
-                    return (
-                      <div key={m.id} className="p-4 space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <Link
-                            href={`/employee?id=${encodeURIComponent(m.id)}`}
-                            className="flex items-center gap-2.5 group"
-                          >
-                            <div className="w-8 h-8 rounded-full bg-[#09090B] text-[#FF6600] font-bold text-xs grid place-items-center">
-                              {m.displayName.slice(0, 2).toUpperCase()}
-                            </div>
-                            <div>
-                              <div className="font-bold text-sm text-[#09090B] group-hover:text-[#FF6600] group-hover:underline">
-                                {m.displayName}
-                              </div>
-                              <div className="text-[11px] font-mono text-zinc-500">
-                                {m.employeeCode || m.id} · {m.teamId}
-                              </div>
-                            </div>
-                          </Link>
-                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FAFAFA] border border-[#E4E4E7] text-[#09090B]">
-                            {state === "pending_setup" ? tx("Pending Setup", "待绑定", "待綁定") : state}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between text-xs pt-1">
-                          <span className="text-zinc-600 truncate max-w-[65%]">
-                            {p?.currentApp || "--"}
-                            {p?.currentTitle ? ` — ${p.currentTitle}` : p?.currentDomain ? ` · ${p.currentDomain}` : ""}
-                          </span>
-                          <span className="font-mono font-bold text-[#09090B] tabular-nums">
-                            {formatHms(empSec)}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {visibleMembers.length === 0 && (
-                    <div className="p-6 text-center text-xs text-zinc-500">
-                      {tx("No employees added yet.", "暂未添加员工。", "尚未新增員工。")}
+                        actionLabel={
+                          rosterSearch || statusFilter !== "all"
+                            ? tx("Clear Filters", "清除筛选条件", "清除篩選條件")
+                            : tx("Open Guided Setup", "打开引导式设置", "開啟引導式設定")
+                        }
+                        onAction={
+                          rosterSearch || statusFilter !== "all"
+                            ? () => {
+                                setRosterSearch("");
+                                setStatusFilter("all");
+                              }
+                            : undefined
+                        }
+                        actionHref={!rosterSearch && statusFilter === "all" ? "/onboarding" : undefined}
+                      />
                     </div>
-                  )}
-                </div>
-
-                {/* Desktop Table View */}
-                <div className="hidden md:block overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className="bg-[#FAFAFA] text-[11px] uppercase tracking-wider text-zinc-500 border-b border-[#E4E4E7]">
-                      <tr>
-                        <th className="px-5 py-3 font-semibold">{tx("Employee", "员工", "員工")}</th>
-                        <th className="px-5 py-3 font-semibold">{tx("State", "状态", "狀態")}</th>
-                        <th className="px-5 py-3 font-semibold">{tx("Current App & Website", "当前软件与网站", "目前軟件與網站")}</th>
-                        <th className="px-5 py-3 font-semibold">{tx("Project", "项目", "專案")}</th>
-                        <th className="px-5 py-3 font-semibold">{tx("Today Worked", "今日工时", "今日工時")}</th>
-                        <th className="px-5 py-3 font-semibold">{tx("Sync", "同步状态", "同步狀態")}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E4E4E7]">
-                      {visibleMembers.map((m) => {
-                        const p = peerMap.get(m.id);
-                        const wm = watermarks.get(m.id);
-                        const isPendingSetup = !p && !m.deviceId && !wm;
-                        const state = p?.state ?? (isPendingSetup ? "pending_setup" : "offline");
-                        const dotCls =
-                          state === "active"
-                            ? "bg-emerald-500"
-                            : state === "meeting"
-                              ? "bg-sky-500"
-                              : state === "idle"
-                                ? "bg-amber-500"
-                                : state === "pending_setup"
-                                  ? "bg-[#FF6600]"
-                                  : "bg-zinc-300";
-                        const badgeCls =
-                          state === "active"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : state === "meeting"
-                              ? "bg-sky-50 text-sky-700"
-                              : state === "idle"
-                                ? "bg-amber-50 text-amber-700"
-                                : state === "pending_setup"
-                                  ? "bg-[#FFF3EB] text-[#FF6600]"
-                                  : "bg-zinc-100 text-zinc-600";
-                        const empSummary = summarizeIntervals(
-                          filteredIntervals.filter((iv) => iv.employeeId === m.id)
-                        );
-                        const empSec =
-                          empSummary.totalTrackedSec > 0
-                            ? empSummary.totalTrackedSec
-                            : viewingToday
-                              ? (p?.todayActiveSec ?? 0)
-                              : 0;
-
-                        const empCode = m.employeeCode || m.email || m.id;
-                        const pairLink = session
-                          ? `boomteam://pair?company=${encodeURIComponent(session.inviteCode)}&emp=${encodeURIComponent(empCode)}`
-                          : "";
-
-                        return (
-                          <tr key={m.id} className="hover:bg-[#FAFAFA]">
-                            <td className="px-5 py-3.5">
+                  ) : (
+                    <>
+                      {/* Mobile Card Stack */}
+                      <div className="md:hidden divide-y divide-[#E5E7EB]">
+                        {rosterRows.map(({ member: m, peer: p, state, empSec, productivityPct }) => (
+                          <div key={m.id} className="p-4 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
                               <Link
                                 href={`/employee?id=${encodeURIComponent(m.id)}`}
-                                className="flex items-center gap-3 group"
+                                className="flex items-center gap-2.5 group"
                               >
                                 <div className="w-8 h-8 rounded-full bg-[#09090B] text-[#FF6600] font-bold text-xs grid place-items-center shrink-0">
                                   {m.displayName.slice(0, 2).toUpperCase()}
                                 </div>
                                 <div>
-                                  <div className="font-semibold text-[#09090B] group-hover:text-[#FF6600] group-hover:underline">
-                                    {m.displayName}{" "}
-                                    {m.employeeCode && (
-                                      <span className="ml-1 px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 font-mono text-[10px]">
-                                        {m.employeeCode}
-                                      </span>
-                                    )}
+                                  <div className="font-bold text-sm text-[#09090B] group-hover:text-[#FF6600] group-hover:underline">
+                                    {m.displayName}
                                   </div>
-                                  <div className="text-xs text-zinc-500">
-                                    {m.teamId} · {m.role} · <span className="text-[#FF6600]">{tx("View Details", "查看详情", "查看詳情")}</span>
+                                  <div className="text-[11px] font-mono text-zinc-500">
+                                    {m.employeeCode || m.id} · {m.teamId}
                                   </div>
                                 </div>
                               </Link>
-                            </td>
-                            <td className="px-5 py-3.5">
-                              <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${badgeCls}`}>
-                                <span className={`w-1.5 h-1.5 rounded-full ${dotCls}`} />
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#F8F9FC] border border-[#E5E7EB] text-[#09090B]">
                                 {state === "pending_setup" ? tx("Pending Setup", "待绑定", "待綁定") : state}
                               </span>
-                              {typeof p?.idleSec === "number" && p.idleSec >= 60 && (
-                                <div className="text-[10px] font-mono text-amber-600 mt-0.5">
-                                  {tx("Idle", "无操作", "無操作")} {Math.floor(p.idleSec / 60)}m
-                                </div>
-                              )}
-                            </td>
-                            <td className="px-5 py-3.5 max-w-[260px]">
-                              <div className="flex items-center gap-2 text-xs">
-                                <Laptop className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                                <span className="font-medium text-zinc-800 shrink-0">{p?.currentApp || "--"}</span>
-                                {p?.currentDomain && (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-100 text-zinc-600 font-mono text-[11px] truncate">
-                                    <Globe className="w-3 h-3 shrink-0" />
-                                    {p.currentDomain}
-                                  </span>
-                                )}
-                              </div>
-                              {p?.currentTitle && (
-                                <div className="text-[11px] text-zinc-500 truncate mt-0.5" title={p.currentTitle}>
-                                  {p.currentTitle}
-                                </div>
-                              )}
-                            </td>
-                            <td className="px-5 py-3.5 text-xs text-zinc-600">
-                              {p?.projectId ? projectNames.get(p.projectId) || p.projectId : "--"}
-                            </td>
-                            <td className="px-5 py-3.5 font-mono text-xs font-semibold text-[#09090B] tabular-nums">
-                              {formatHms(empSec)}
-                            </td>
-                            <td className="px-5 py-3.5">
-                              {isPendingSetup && pairLink ? (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    void navigator.clipboard.writeText(pairLink);
-                                    setCopiedEmpId(m.id);
-                                    setTimeout(() => setCopiedEmpId(""), 2000);
-                                  }}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-semibold bg-[#FFF3EB] text-[#FF6600] hover:bg-orange-100"
-                                >
-                                  <Copy className="w-3 h-3" />
-                                  {copiedEmpId === m.id ? "Copied" : "Copy Link"}
+                            </div>
+                            <div className="flex items-center justify-between text-xs pt-1">
+                              <span className="text-zinc-600 truncate max-w-[60%]">
+                                {p?.currentApp || "--"}
+                                {p?.currentTitle ? ` — ${p.currentTitle}` : p?.currentDomain ? ` · ${p.currentDomain}` : ""}
+                              </span>
+                              <span className="font-mono font-bold text-[#09090B] tabular-nums">
+                                {formatHms(empSec)} · <span className="text-[#FF6600]">{productivityPct}%</span>
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Desktop Sortable Table View */}
+                      <div className="hidden md:block overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                          <thead className="bg-[#F8F9FC] text-[11px] uppercase tracking-wider text-zinc-500 border-b border-[#E5E7EB]">
+                            <tr>
+                              <th className="px-5 py-3 font-semibold">
+                                <button type="button" onClick={() => toggleSort("name")} className="inline-flex items-center gap-1 hover:text-[#09090B]">
+                                  {tx("Employee", "员工", "員工")} <ArrowUpDown className="w-3 h-3" />
                                 </button>
-                              ) : (
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-zinc-100 text-zinc-600">
-                                    {wm?.syncSource === "webrtc" || wm?.syncSource === "edge"
-                                      ? "Live Sync"
-                                      : wm?.syncSource === "drive"
-                                        ? "Drive Synced"
-                                        : wm?.syncSource === "simulator"
-                                          ? "Sample Demo"
-                                          : "Saved Locally"}
-                                  </span>
-                                  {p?.agentVersion && (
+                              </th>
+                              <th className="px-5 py-3 font-semibold">
+                                <button type="button" onClick={() => toggleSort("state")} className="inline-flex items-center gap-1 hover:text-[#09090B]">
+                                  {tx("State", "状态", "狀態")} <ArrowUpDown className="w-3 h-3" />
+                                </button>
+                              </th>
+                              <th className="px-5 py-3 font-semibold">{tx("Current App & Website", "当前软件与网站", "目前軟件與網站")}</th>
+                              <th className="px-5 py-3 font-semibold">{tx("Project", "项目", "專案")}</th>
+                              <th className="px-5 py-3 font-semibold">
+                                <button type="button" onClick={() => toggleSort("tracked")} className="inline-flex items-center gap-1 hover:text-[#09090B]">
+                                  {tx("Tracked Time", "记录工时", "記錄工時")} <ArrowUpDown className="w-3 h-3" />
+                                </button>
+                              </th>
+                              <th className="px-5 py-3 font-semibold">
+                                <button type="button" onClick={() => toggleSort("productivePct")} className="inline-flex items-center gap-1 hover:text-[#09090B]">
+                                  {tx("Focus %", "高效比", "高效比")} <ArrowUpDown className="w-3 h-3" />
+                                </button>
+                              </th>
+                              <th className="px-5 py-3 font-semibold">{tx("Sync", "同步状态", "同步狀態")}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#E5E7EB]">
+                            {rosterRows.map(({ member: m, peer: p, wm, isPendingSetup, state, empSec, productivityPct }) => {
+                              const dotCls =
+                                state === "active"
+                                  ? "bg-[#22C55E]"
+                                  : state === "meeting"
+                                    ? "bg-[#0EA5E9]"
+                                    : state === "idle"
+                                      ? "bg-[#F59E0B]"
+                                      : state === "pending_setup"
+                                        ? "bg-[#FF6600]"
+                                        : "bg-zinc-300";
+                              const badgeCls =
+                                state === "active"
+                                  ? "bg-[#DCFCE7] text-emerald-800"
+                                  : state === "meeting"
+                                    ? "bg-[#E0F2FE] text-sky-800"
+                                    : state === "idle"
+                                      ? "bg-[#FEF3C7] text-amber-800"
+                                      : state === "pending_setup"
+                                        ? "bg-[#FFF3EB] text-[#FF6600]"
+                                        : "bg-zinc-100 text-zinc-600";
+
+                              const empCode = m.employeeCode || m.email || m.id;
+                              const pairLink = session
+                                ? `boomteam://pair?company=${encodeURIComponent(session.inviteCode)}&emp=${encodeURIComponent(empCode)}`
+                                : "";
+
+                              return (
+                                <tr key={m.id} className="hover:bg-[#F3F4F6]/60 transition-colors">
+                                  <td className="px-5 py-3.5">
+                                    <Link
+                                      href={`/employee?id=${encodeURIComponent(m.id)}`}
+                                      className="flex items-center gap-3 group"
+                                    >
+                                      <div className="w-8 h-8 rounded-full bg-[#09090B] text-[#FF6600] font-bold text-xs grid place-items-center shrink-0">
+                                        {m.displayName.slice(0, 2).toUpperCase()}
+                                      </div>
+                                      <div>
+                                        <div className="font-semibold text-[#09090B] group-hover:text-[#FF6600] group-hover:underline">
+                                          {m.displayName}{" "}
+                                          {m.employeeCode && (
+                                            <span className="ml-1 px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 font-mono text-[10px]">
+                                              {m.employeeCode}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="text-xs text-zinc-500">
+                                          {m.teamId} · {m.role} · <span className="text-[#FF6600]">{tx("View Details", "查看详情", "查看詳情")}</span>
+                                        </div>
+                                      </div>
+                                    </Link>
+                                  </td>
+                                  <td className="px-5 py-3.5">
+                                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${badgeCls}`}>
+                                      <span className={`w-1.5 h-1.5 rounded-full ${dotCls}`} />
+                                      {state === "pending_setup" ? tx("Pending Setup", "待绑定", "待綁定") : state}
+                                    </span>
+                                    {typeof p?.idleSec === "number" && p.idleSec >= 60 && (
+                                      <div className="text-[10px] font-mono tabular-nums text-amber-600 mt-0.5">
+                                        {tx("Idle", "无操作", "無操作")} {Math.floor(p.idleSec / 60)}m
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="px-5 py-3.5 max-w-[260px]">
+                                    <div className="flex items-center gap-2 text-xs">
+                                      <Laptop className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                                      <span className="font-medium text-zinc-800 shrink-0">{p?.currentApp || "--"}</span>
+                                      {p?.currentDomain && (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-100 text-zinc-600 font-mono text-[11px] truncate">
+                                          <Globe className="w-3 h-3 shrink-0" />
+                                          {p.currentDomain}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {p?.currentTitle && (
+                                      <div className="text-[11px] text-zinc-500 truncate mt-0.5" title={p.currentTitle}>
+                                        {p.currentTitle}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="px-5 py-3.5 text-xs text-zinc-600">
+                                    {p?.projectId ? projectNames.get(p.projectId) || p.projectId : "--"}
+                                  </td>
+                                  <td className="px-5 py-3.5 font-mono text-xs font-semibold text-[#09090B] tabular-nums">
+                                    {formatHms(empSec)}
+                                  </td>
+                                  <td className="px-5 py-3.5">
                                     <span
-                                      className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${
-                                        compareSemver(p.agentVersion, "1.1.4") >= 0
-                                          ? "bg-emerald-50 text-emerald-700"
-                                          : "bg-amber-50 text-amber-700"
+                                      className={`inline-block px-2 py-0.5 rounded-full font-mono text-xs font-bold tabular-nums ${
+                                        productivityPct >= 75
+                                          ? "bg-[#DCFCE7] text-emerald-800"
+                                          : productivityPct >= 50
+                                            ? "bg-[#FEF3C7] text-amber-800"
+                                            : "bg-[#FEE2E2] text-rose-800"
                                       }`}
                                     >
-                                      v{p.agentVersion}
+                                      {productivityPct}%
                                     </span>
-                                  )}
-                                </div>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            );
-          })}
+                                  </td>
+                                  <td className="px-5 py-3.5">
+                                    {isPendingSetup && pairLink ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          void navigator.clipboard.writeText(pairLink);
+                                          setCopiedEmpId(m.id);
+                                          pushToast(tx(`Copied pairing link for ${m.displayName}.`, `已复制 ${m.displayName} 的配对链接。`, `已複製 ${m.displayName} 的配對連結。`), "success");
+                                          setTimeout(() => setCopiedEmpId(""), 2000);
+                                        }}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-semibold bg-[#FFF3EB] text-[#FF6600] hover:bg-orange-100"
+                                      >
+                                        <Copy className="w-3 h-3" />
+                                        {copiedEmpId === m.id ? tx("Copied", "已复制", "已複製") : tx("Copy Link", "复制链接", "複製連結")}
+                                      </button>
+                                    ) : (
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-zinc-100 text-zinc-600">
+                                          {wm?.syncSource === "webrtc" || wm?.syncSource === "edge"
+                                            ? tx("Live Sync", "实时同步", "即時同步")
+                                            : wm?.syncSource === "drive"
+                                              ? tx("Drive Synced", "云盘同步", "雲端同步")
+                                              : wm?.syncSource === "simulator"
+                                                ? tx("Sample Demo", "演示数据", "展示資料")
+                                                : tx("Saved Locally", "本地缓存", "本地快取")}
+                                        </span>
+                                        {p?.agentVersion && (
+                                          <span
+                                            className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${
+                                              compareSemver(p.agentVersion, "1.1.4") >= 0
+                                                ? "bg-[#DCFCE7] text-emerald-800"
+                                                : "bg-[#FEF3C7] text-amber-800"
+                                            }`}
+                                          >
+                                            v{p.agentVersion}
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
+                </section>
+              );
+            })
+          )}
         </div>
       </AnalyticsGate>
 
-      {session && (
+      {session && !simulatorActive && (
         <AddEmployeeModal
           open={addEmpOpen}
           orgName={session.orgName}

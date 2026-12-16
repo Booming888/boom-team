@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { X, ShieldAlert } from "lucide-react";
 import { ScreenshotMeta } from "@pulselite/protocol";
+import { getDemoFullScreenshot } from "@/lib/demoSandbox";
 import { readFullScreenshotFromOpfs } from "@/lib/opfs";
 import { useI18n } from "@/lib/i18n";
 import { webrtcSync } from "@/lib/webrtcSync";
@@ -27,6 +28,12 @@ export function ScreenshotLightbox({ screenshot, peerId, onClose }: Props) {
     setLoading(true);
 
     void (async () => {
+      const demoImg = getDemoFullScreenshot(screenshot.id);
+      if (demoImg && !cancelled) {
+        setFullSrc(demoImg);
+        setLoading(false);
+        return;
+      }
       const cached = await readFullScreenshotFromOpfs(screenshot.id);
       if (cached && !cancelled) {
         setFullSrc(cached);

@@ -28,6 +28,8 @@ import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { ActivityTimelineChart } from "@/components/ActivityTimelineChart";
 import { ScreenshotLightbox } from "@/components/ScreenshotLightbox";
+import { KpiSkeletonGrid, TableSkeleton } from "@/components/StatePrimitives";
+import { useToast } from "@/components/ToastProvider";
 import {
   buildDailyBreakdown,
   db,
@@ -37,11 +39,11 @@ import {
   formatLocalDateIso,
   isInDateRange,
   isInSelectedDate,
-  StoredInterval,
   summarizeIntervals,
 } from "@/lib/db";
 import { pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
 import { useI18n } from "@/lib/i18n";
+import { useTelemetryData } from "@/lib/useTelemetryData";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 type EvidenceFilter = "all" | "productive" | "unproductive" | "idle" | "urls" | "files";
@@ -57,6 +59,7 @@ function formatDateTime(epochSec: number): string {
 
 function EmployeeProfileContent() {
   const { tx } = useI18n();
+  const { pushToast } = useToast();
   const router = useRouter();
   const searchParams = useSearchParams();
   const {
@@ -65,9 +68,12 @@ function EmployeeProfileContent() {
     livePeers,
     dateFrom,
     dateTo,
+    simulatorActive,
+    demoSandbox,
     refreshVault,
-    vaultVersion,
+    bumpDemoVersion,
   } = useWorkspace();
+  const { loading, intervals: allIntervals, screenshots: allShots } = useTelemetryData();
 
   const requestedId = searchParams.get("id") || "";
   const member =
@@ -76,8 +82,6 @@ function EmployeeProfileContent() {
     scopedMembers[0] ||
     null;
 
-  const [allIntervals, setAllIntervals] = useState<StoredInterval[]>([]);
-  const [allShots, setAllShots] = useState<ScreenshotMeta[]>([]);
   const [timelineDay, setTimelineDay] = useState<string>(dateTo);
   const [searchQuery, setSearchQuery] = useState("");
   const [evidenceFilter, setEvidenceFilter] = useState<EvidenceFilter>("all");
@@ -115,6 +119,14 @@ function EmployeeProfileContent() {
         employeeCode: editCode.trim() ? editCode.trim().toUpperCase() : member.employeeCode,
         teamId: editTeamId || member.teamId,
       };
+      if (simulatorActive && demoSandbox) {
+        const idx = demoSandbox.members.findIndex((m) => m.id === updated.id);
+        if (idx >= 0) demoSandbox.members[idx] = updated;
+        bumpDemoVersion();
+        setEditOpen(false);
+        pushToast(tx("Updated employee profile (Demo Sandbox).", "已更新员工资料（演示模式）。", "已更新員工資料（展示模式）。"), "success");
+        return;
+      }
       await db.members.put(updated);
       if (session && updated.id === session.currentUser.id) {
         await db.sessions.update("active", { currentUser: updated });
@@ -122,6 +134,7 @@ function EmployeeProfileContent() {
       await pushCurrentVaultConfigToRemote();
       await refreshVault();
       setEditOpen(false);
+      pushToast(tx(`Saved changes for ${updated.displayName}.`, `已保存 ${updated.displayName} 的资料修改。`, `已儲存 ${updated.displayName} 的資料變更。`), "success");
     } finally {
       setSavingEdit(false);
     }
@@ -130,17 +143,6 @@ function EmployeeProfileContent() {
   useEffect(() => {
     setTimelineDay(dateTo);
   }, [dateFrom, dateTo]);
-
-  useEffect(() => {
-    void (async () => {
-      const [ivs, shots] = await Promise.all([
-        db.intervals.toArray(),
-        db.screenshots.toArray(),
-      ]);
-      setAllIntervals(ivs);
-      setAllShots(shots);
-    })();
-  }, [vaultVersion]);
 
   const livePeer = useMemo(
     () => (member ? livePeers.find((p) => p.employeeId === member.id) : undefined),
@@ -331,6 +333,49 @@ function EmployeeProfileContent() {
     a.download = `BOOMTEAM_Evidence_${member.employeeCode || member.id}_${rangeTag}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+    pushToast(
+      tx(
+        `Exported ${filteredEvidence.length} evidence rows to CSV.`,
+        `已导出 ${filteredEvidence.length} 条电脑活动证据 CSV。`,
+        `已匯出 ${filteredEvidence.length} 筆電腦活動證據 CSV。`
+      ),
+      "success"
+    );
+  }
+
+  function handleExportEvidenceJson() {
+    if (!member) return;
+    const rangeTag = dateFrom === dateTo ? dateTo : `${dateFrom}_to_${dateTo}`;
+    const payload = {
+      schema: "boomteam-employee-evidence-v2",
+      employee: {
+        id: member.id,
+        employeeCode: member.employeeCode || member.id,
+        displayName: member.displayName,
+        teamId: member.teamId,
+      },
+      dateRange: { from: dateFrom, to: dateTo },
+      summary: metrics,
+      rowCount: filteredEvidence.length,
+      evidence: filteredEvidence,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: "application/json;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `BOOMTEAM_Evidence_${member.employeeCode || member.id}_${rangeTag}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    pushToast(
+      tx(
+        `Exported ${filteredEvidence.length} evidence rows to JSON.`,
+        `已导出 ${filteredEvidence.length} 条活动证据 JSON。`,
+        `已匯出 ${filteredEvidence.length} 筆活動證據 JSON。`
+      ),
+      "success"
+    );
   }
 
   function handleCopyAiAudit() {
@@ -390,6 +435,15 @@ ${JSON.stringify(payload, null, 2)}`;
     void navigator.clipboard.writeText(promptText);
     setCopiedPrompt(true);
     setTimeout(() => setCopiedPrompt(false), 2500);
+  }
+
+  if (loading) {
+    return (
+      <div className="space-y-5">
+        <KpiSkeletonGrid count={4} />
+        <TableSkeleton rows={5} cols={6} />
+      </div>
+    );
   }
 
   if (!member) {
@@ -466,7 +520,17 @@ ${JSON.stringify(payload, null, 2)}`;
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800"
           >
             <Download className="w-3.5 h-3.5 text-[#FF6600]" />
-            {tx("Export Full Evidence CSV", "导出完整活动证据 CSV", "匯出完整活動證據 CSV")}
+            {tx("Export CSV", "导出 CSV", "匯出 CSV")}
+          </button>
+
+          <button
+            type="button"
+            data-testid="export-evidence-json"
+            onClick={handleExportEvidenceJson}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-[#09090B] text-xs font-bold hover:border-[#FF6600]"
+          >
+            <Download className="w-3.5 h-3.5 text-zinc-500" />
+            JSON
           </button>
         </div>
       </div>

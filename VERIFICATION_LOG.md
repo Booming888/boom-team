@@ -59,3 +59,27 @@
 - `pnpm typecheck` → **PASS (`exit 0`, 5/5 tasks)**
 - `pnpm test` → **PASS (`exit 0`, 8/8 unit tests passed: 6 protocol + 2 signaling)**
 - `pnpm lint` → **PASS (`exit 0`, 0 violations across 51 TypeScript/TSX files)**
+
+---
+
+## Phase 3 — Competing Architecture Decisions (`2026-12-17`)
+
+### Journey 1: Executive App Shell & Real-Time Team Dashboard (`/dashboard`, `AppShell`, `TopFilterBar`)
+- **Option A (Minimal Patch):** Keep static 244px sidebar and add text filter to roster. *Verdict:* Safe, but misses `⌘K` command search, collapsible rail, conditional top banner, period-over-period delta comparisons, notifications popover, and unified toast/error states.
+- **Option B (Destructive Rewrite):** Rename routes/entities to clone Insightful.io verbatim. *Verdict:* Rejected — violates Native Terminology Lock & Zero-Regression Invariant.
+- **Option C (SELECTED — Layered Executive Shell + Reactive Telemetry):** Preserve every native route and BOOM TEAM `#FF6600` brand primary on `#F8F9FC` / `#FFFFFF` / `#E5E7EB` tokens; add `36px` conditional top status banner (Isolated Demo Mode / 7-Day Trial alert), collapsible sidebar (`244px` / `72px`), sticky header with Date Range + **Compare Previous Period** toggle + **`⌘K` Command Palette** + **Live Notifications Bell** (Procrastination Alerts, Pending Manual Claims, Unclassified Apps), `ToastProvider`, `AppErrorBoundary`, target 8h benchmark line on `TeamComparisonChart`, and searchable/sortable/status-filterable Live Employee Workstations table with CSV + JSON exports.
+
+### Journey 2: Activity Timelines, Attendance Matrix, Visual Proof & Employee Deep Analytics (`/timeline`, `/timesheets`, `/screenshots`, `/employee`)
+- **Option A (Page-Local Calculations & Direct Dexie Writes for Demo):** Keep existing per-page queries and IndexedDB seeding. *Verdict:* Rejected — caused cross-page productivity % mismatch and risked demo pollution of real customer IndexedDB.
+- **Option B (SELECTED — Unified `useTelemetryData()` + Single-Source `@pulselite/protocol` Analytics + Isolated In-Memory Demo Sandbox):** Every monitoring view reads through a unified telemetry hook backed by either the production Dexie vault or a 100% isolated in-memory Live Sales Demo sandbox. All durations, shift spans, offline gaps, and `productivityPct` come from `@pulselite/protocol`. Adds searchable/sortable Attendance Matrix, RBAC-scoped Manual Time Queue with `endAt > startAt` validation, CSV + JSON exports, distraction/employee filters on Screenshots, and synced day switching on 24h Timelines.
+
+### Journey 3: 2-Minute Commercial Onboarding, Modular Settings Hub & Billing (`/onboarding`, `/team`, `/download`, `/settings`, `/billing`)
+- **Option A (Keep Monolithic Long Forms):** Fix only broken links. *Verdict:* Leaves stale `v1.1.0` links, mixed English/Chinese copy, and dense 700-line settings scroll.
+- **Option B (SELECTED — Modular Commercial Hub):** Unify all installer links to `v1.1.4` (`BOOM TEAM`), add search/sort/CSV export & tri-lingual `tx()` copy on `/team` and `/onboarding`, group `/settings` into a clean 4-section modular hub (`AI Rules & Matrix`, `Tracking Policy`, `Backup & Cloud Sync`, `Roles & Access`) retaining 100% of settings, and elevate `/billing` with transparent seat-utilization gauge, Monthly vs Annual (`$10` vs `$8`) savings comparison, and verified Gumroad checkout + license activation with toast feedback.
+
+### Phase 3 Implementation & Gate Verification
+- Built global UX infrastructure: `globals.css` locked tokens (`#F8F9FC`, `#FFFFFF`, `#E5E7EB`, `#FF6600`), `ToastProvider.tsx`, `AppErrorBoundary.tsx`, `StatePrimitives.tsx` (skeletons + empty states), `CommandPalette.tsx` (`⌘K` / `Ctrl+K`), `demoSandbox.ts` (100% isolated in-memory Live Sales Demo), and `useTelemetryData.ts`.
+- Upgraded `AppShell.tsx` (36px conditional top status banner, collapsible 244px/72px sidebar, Live Sales Demo safe toggle) and `TopFilterBar.tsx` (Compare Previous Period toggle, `⌘K` search pill, live Notifications Center popover with Procrastination Alerts + Pending Manual Claims + Unclassified Apps).
+- Upgraded `dashboard/page.tsx` + `TeamComparisonChart.tsx` (8h target benchmark line, period-over-period delta pills, searchable/sortable/status-filterable Live Employee Workstations table, CSV + JSON export).
+- Upgraded `timeline/page.tsx`, `ActivityTimelineChart.tsx` (ResizeObserver), `timesheets/page.tsx` (RBAC-scoped manual queue, sortable Attendance Matrix, CSV + JSON export), `screenshots/page.tsx` (distraction filter + search), `employee/page.tsx` (unified exact math + JSON/CSV export), and `projects/page.tsx`.
+- Gate run: `pnpm typecheck` (`0`) · `pnpm lint` (`0`, 57 files) · `pnpm test` (`0`, 8/8 passed) · `pnpm build` (`0`, 18/18 Next.js static pages).

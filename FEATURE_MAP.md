@@ -87,16 +87,16 @@ Brand primary `#FF6600` (explicitly defined in `apps/web/src/app/globals.css`) i
   - Fix `pnpm lint` with a real TypeScript Compiler API static linter (`scripts/lint-workspace.mjs`) enforcing zero `@ts-ignore`, zero explicit `any`, zero `TODO` stubs, and clean hygiene across all packages.
 
 ### P1 — Competing Architectures & 10x Core Workflows
-- [ ] **P1-1: Unified App Shell Upgrade (`AppShell`, `TopFilterBar`, `CommandPalette`, `ToastProvider`, `AppErrorBoundary`)**
+- [VERIFIED] **P1-1: Unified App Shell Upgrade (`AppShell`, `TopFilterBar`, `CommandPalette`, `ToastProvider`, `AppErrorBoundary`)**
   - Conditional `36px` top status banner (Isolated Demo Mode banner OR 7-day trial status/expiry banner).
   - Collapsible desktop left sidebar (`244px` / `72px` persisted in `localStorage`) preserving all existing routes.
   - Sticky contextual header with Date Range presets + **Compare Previous Period** toggle, Employee Filter, **Global Search `⌘K` Command Palette**, **Notifications Popover** (live Procrastination Alerts + Pending Manual Claims + Unclassified Apps), and Language Switcher.
   - Global Toast notification provider & React Error Boundary with Retry button.
-- [ ] **P1-2: Journey 1 — 10x Executive Dashboard & Live Pulse (`/dashboard`, `TeamComparisonChart`)**
+- [VERIFIED] **P1-2: Journey 1 — 10x Executive Dashboard & Live Pulse (`/dashboard`, `TeamComparisonChart`)**
   - Period-over-period delta indicators (`+X%` / `-Xm`) on KPIs when comparison toggle is active.
   - Target benchmark line (8h workday / focus benchmark) on `TeamComparisonChart`.
   - Searchable, sortable, status-filterable Live Employee Workstations table (`All`, `Active`, `Meeting`, `Idle`, `Offline`, `Pending Setup`), proper SemVer badge comparison (`>= 1.1.4`), unified `boomteam://pair` links, and real CSV + JSON export.
-- [ ] **P1-3: Journey 2 — Exact Activity, 24h Timeline, Timesheets, Screenshots & Employee Deep Analytics (`/timeline`, `/timesheets`, `/screenshots`, `/employee`)**
+- [VERIFIED] **P1-3: Journey 2 — Exact Activity, 24h Timeline, Timesheets, Screenshots & Employee Deep Analytics (`/timeline`, `/timesheets`, `/screenshots`, `/employee`)**
   - Single-source analytics formulas across all 4 screens (100% consistent durations & productivity %).
   - Searchable & sortable Attendance Matrix + real CSV and JSON export; RBAC-scoped Manual Time Queue + strict `endAt > startAt` validation in `ManualTimeModal`.
   - `/timeline`: direct date selector synced with range + responsive ECharts tooltip & benchmark summary strip.

@@ -3,7 +3,7 @@
 import React, { useEffect, useRef } from "react";
 import * as echarts from "echarts";
 import { OrgMember } from "@pulselite/protocol";
-import { StoredInterval } from "@/lib/db";
+import { parseLocalDateBounds, StoredInterval } from "@/lib/db";
 
 interface Props {
   members: OrgMember[];
@@ -12,12 +12,12 @@ interface Props {
 }
 
 const STATE_COLORS: Record<string, string> = {
-  productive: "#10B981",
+  productive: "#22C55E",
   meeting: "#0EA5E9",
   manual_approved: "#8B5CF6",
-  neutral: "#94A3B8",
+  neutral: "#818CF8",
   idle: "#F59E0B",
-  unproductive: "#F43F5E",
+  unproductive: "#EF4444",
 };
 
 function resolveBucketColor(iv: StoredInterval): { color: string; label: string } {
@@ -33,12 +33,17 @@ export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
   const chartRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!chartRef.current) return;
-    const chart = echarts.init(chartRef.current);
+    const el = chartRef.current;
+    if (!el) return;
+    const chart = echarts.init(el);
 
-    const [y, m, d] = dateIso.split("-").map(Number);
-    const dayStart = Math.floor(new Date(y, (m || 1) - 1, d || 1, 0, 0, 0).getTime() / 1000);
-    const dayEnd = dayStart + 86400;
+    const bounds = parseLocalDateBounds(dateIso);
+    const now = new Date();
+    const fallbackStart = Math.floor(
+      new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime() / 1000
+    );
+    const dayStart = bounds ? bounds.startSec : fallbackStart;
+    const dayEnd = bounds ? bounds.endExclusiveSec : fallbackStart + 86400;
 
     const empIndex = new Map<string, number>();
     members.forEach((emp, i) => empIndex.set(emp.id, i));
@@ -89,8 +94,8 @@ export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
           const [, s, e, proc, dom, label, dur, title, idleS] = p.value;
           return `<div style="font-size:12px;max-width:340px;white-space:normal;">
             <strong>${escHtml(proc)}</strong>${dom ? ` · ${escHtml(dom)}` : ""}<br/>
-            ${title ? `<span style="color:#334155;">${escHtml(title)}</span><br/>` : ""}
-            <span>${fmtHm(s)} – ${fmtHm(e)} (${dur})</span> · <span style="font-weight:600;">${escHtml(label)}</span>
+            ${title ? `<span style="color:#52525B;">${escHtml(title)}</span><br/>` : ""}
+            <span style="font-variant-numeric:tabular-nums;">${fmtHm(s)} – ${fmtHm(e)} (${dur})</span> · <span style="font-weight:600;">${escHtml(label)}</span>
             ${idleS >= 60 ? `<br/><span style="color:#D97706;">Mouse Idle: ${Math.floor(idleS / 60)}m ${idleS % 60}s</span>` : ""}
           </div>`;
         },
@@ -105,13 +110,13 @@ export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
           fontSize: 11,
           formatter: (val: number) => fmtHm(val),
         },
-        splitLine: { lineStyle: { color: "#F1F5F9" } },
+        splitLine: { lineStyle: { color: "#F3F4F6" } },
       },
       yAxis: {
         type: "category",
         data: members.map((emp) => emp.displayName),
-        axisLabel: { color: "#0F172A", fontSize: 12, fontWeight: 600 },
-        splitLine: { show: true, lineStyle: { color: "#F1F5F9" } },
+        axisLabel: { color: "#09090B", fontSize: 12, fontWeight: 600 },
+        splitLine: { show: true, lineStyle: { color: "#F3F4F6" } },
       },
       series: [
         {
@@ -149,7 +154,11 @@ export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
 
     const handleResize = () => chart.resize();
     window.addEventListener("resize", handleResize);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(handleResize) : null;
+    ro?.observe(el);
+
     return () => {
+      ro?.disconnect();
       window.removeEventListener("resize", handleResize);
       chart.dispose();
     };

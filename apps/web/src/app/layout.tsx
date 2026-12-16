@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { AppErrorBoundary } from "@/components/AppErrorBoundary";
+import { ToastProvider } from "@/components/ToastProvider";
 import { LanguageProvider } from "@/lib/i18n";
 import { WorkspaceProvider } from "@/lib/workspaceContext";
 
@@ -16,9 +18,13 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="antialiased min-h-screen bg-[#FAFAFA] text-[#09090B]">
+      <body className="antialiased min-h-screen bg-[#F8F9FC] text-[#09090B]">
         <LanguageProvider>
-          <WorkspaceProvider>{children}</WorkspaceProvider>
+          <ToastProvider>
+            <WorkspaceProvider>
+              <AppErrorBoundary>{children}</AppErrorBoundary>
+            </WorkspaceProvider>
+          </ToastProvider>
         </LanguageProvider>
       </body>
     </html>

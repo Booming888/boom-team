@@ -1,140 +1,219 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { Camera, ShieldCheck } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Camera, Search, ShieldCheck } from "lucide-react";
 import { ScreenshotMeta } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { SectionTabs } from "@/components/SectionTabs";
 import { ScreenshotLightbox } from "@/components/ScreenshotLightbox";
-import { db, isInDateRange } from "@/lib/db";
+import { CardGridSkeleton, EmptyStateCard } from "@/components/StatePrimitives";
+import { isInDateRange, matchAppRule } from "@/lib/db";
 import { listOpfsCaptureCount } from "@/lib/opfs";
 import { useI18n } from "@/lib/i18n";
+import { useTelemetryData } from "@/lib/useTelemetryData";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 export default function ScreenshotsPage() {
   const { tx } = useI18n();
   const { scopedMembers, livePeers, dateFrom, dateTo, selectedEmployeeId, vaultVersion } = useWorkspace();
-  const [shots, setShots] = useState<ScreenshotMeta[]>([]);
+  const { loading, screenshots, appRules } = useTelemetryData();
+
   const [opfsCount, setOpfsCount] = useState(0);
   const [activeShot, setActiveShot] = useState<ScreenshotMeta | null>(null);
+  const [query, setQuery] = useState("");
+  const [onlyAlerts, setOnlyAlerts] = useState(false);
 
   useEffect(() => {
-    void (async () => {
-      const [allShots, cnt] = await Promise.all([
-        db.screenshots.toArray(),
-        listOpfsCaptureCount(),
-      ]);
-      setShots(allShots.sort((a, b) => b.capturedAt - a.capturedAt));
-      setOpfsCount(cnt);
-    })();
+    void listOpfsCaptureCount().then(setOpfsCount);
   }, [vaultVersion]);
 
-  const visibleIds = new Set(
-    (selectedEmployeeId === "ALL"
-      ? scopedMembers
-      : scopedMembers.filter((m) => m.id === selectedEmployeeId)
-    ).map((m) => m.id)
+  const visibleIds = useMemo(
+    () =>
+      new Set(
+        (selectedEmployeeId === "ALL"
+          ? scopedMembers
+          : scopedMembers.filter((m) => m.id === selectedEmployeeId)
+        ).map((m) => m.id)
+      ),
+    [scopedMembers, selectedEmployeeId]
   );
-  const memberNames = new Map(scopedMembers.map((m) => [m.id, m.displayName]));
-  const peerByEmp = new Map(livePeers.map((p) => [p.employeeId, p.peerId]));
 
-  const filtered = shots.filter(
-    (s) => visibleIds.has(s.employeeId) && isInDateRange(s.capturedAt, dateFrom, dateTo)
+  const memberNames = useMemo(
+    () => new Map(scopedMembers.map((m) => [m.id, m.displayName])),
+    [scopedMembers]
   );
-  const byHour = new Map<string, ScreenshotMeta[]>();
-  for (const s of filtered) {
-    const dt = new Date(s.capturedAt * 1000);
-    const hrKey = `${String(dt.getHours()).padStart(2, "0")}:00`;
-    const arr = byHour.get(hrKey) ?? [];
-    arr.push(s);
-    byHour.set(hrKey, arr);
-  }
+  const peerByEmp = useMemo(
+    () => new Map(livePeers.map((p) => [p.employeeId, p.peerId])),
+    [livePeers]
+  );
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return [...screenshots]
+      .sort((a, b) => b.capturedAt - a.capturedAt)
+      .filter((s) => {
+        if (!visibleIds.has(s.employeeId)) return false;
+        if (!isInDateRange(s.capturedAt, dateFrom, dateTo)) return false;
+        const rule = matchAppRule(s.activeApp, s.activeDomain, appRules);
+        const isUnproductive = rule ? rule.productivityScore < 0 : false;
+        if (onlyAlerts && !isUnproductive) return false;
+        if (!q) return true;
+        const hay = [memberNames.get(s.employeeId), s.activeApp, s.activeDomain]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        return hay.includes(q);
+      });
+  }, [screenshots, visibleIds, dateFrom, dateTo, appRules, onlyAlerts, query, memberNames]);
+
+  const byHour = useMemo(() => {
+    const map = new Map<string, ScreenshotMeta[]>();
+    for (const s of filtered) {
+      const dt = new Date(s.capturedAt * 1000);
+      const hrKey = `${String(dt.getHours()).padStart(2, "0")}:00`;
+      const arr = map.get(hrKey) ?? [];
+      arr.push(s);
+      map.set(hrKey, arr);
+    }
+    return map;
+  }, [filtered]);
 
   return (
     <AppShell>
       <AnalyticsGate>
-      <div className="space-y-5">
-        <SectionTabs group="activity" />
-        <div className="flex items-center justify-between flex-wrap gap-3">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">
-              {tx("Visual Proof Gallery", "屏幕截图凭据库", "螢幕截圖憑證庫")}
-            </h1>
-            <p className="text-xs sm:text-sm text-zinc-500 mt-0.5">
-              {tx(
-                "Automatic privacy-blurred desktop screenshots synced directly from employee computers.",
-                "自动同步来自员工电脑的隐私模糊工作截图。",
-                "自動同步來自員工電腦的隱私模糊工作截圖。"
+        <div className="space-y-5">
+          <SectionTabs group="activity" />
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <div>
+              <h1 className="text-xl font-bold text-[#09090B]">
+                {tx("Visual Proof Gallery", "屏幕截图凭据库", "螢幕截圖憑證庫")}
+              </h1>
+              <p className="text-xs sm:text-sm text-zinc-500 mt-0.5">
+                {tx(
+                  "Automatic 15-minute & procrastination-triggered desktop captures synced to your local vault (optional blur in Settings).",
+                  "自动同步员工每 15 分钟与分心触发的清晰桌面截图（可在设置中按需开启隐私模糊）。",
+                  "自動同步員工每 15 分鐘與分心觸發的清晰桌面截圖（可在設定中按需開啟隱私模糊）。"
+                )}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="relative w-52">
+                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={tx("Filter app, domain, staff...", "筛选员工、软件或网站...", "篩選員工、軟體或網站...")}
+                  className="w-full pl-8 pr-3 py-1.5 border border-[#E5E7EB] rounded-lg text-xs bg-white"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setOnlyAlerts((v) => !v)}
+                className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-lg border text-xs font-bold transition-colors ${
+                  onlyAlerts
+                    ? "bg-[#FEE2E2] text-rose-800 border-rose-300"
+                    : "bg-white text-zinc-600 border-[#E5E7EB] hover:border-[#FF6600]"
+                }`}
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                {tx("Distraction Proofs Only", "仅看分心截图", "僅看分心截圖")}
+              </button>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#E5E7EB] text-xs font-medium text-zinc-600">
+                <ShieldCheck className="w-4 h-4 text-[#22C55E]" />
+                {tx("Cached:", "本地缓存：", "本地快取：")} <strong className="tabular-nums">{opfsCount}</strong>
+              </span>
+            </div>
+          </div>
+
+          {loading ? (
+            <CardGridSkeleton count={8} />
+          ) : filtered.length === 0 ? (
+            <EmptyStateCard
+              icon={Camera}
+              title={tx("No screenshots found for this filter", "该条件下暂无同步截图", "該條件下暫無同步截圖")}
+              description={tx(
+                "Captures sync automatically every 15 minutes or immediately when an unproductive site is opened.",
+                "员工电脑端会每 15 分钟自动截屏，或在打开分心网站时立即抓拍并同步至此。",
+                "員工電腦端會每 15 分鐘自動截圖，或在開啟分心網站時立即抓拍並同步至此。"
               )}
-            </p>
-          </div>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#E2E8F0] text-xs font-medium text-slate-600">
-            <ShieldCheck className="w-4 h-4 text-emerald-500" />
-            {tx("Cached Captures:", "本地缓存截图：", "本地快取截圖：")} <strong className="tabular-nums">{opfsCount}</strong>
-          </span>
+              actionLabel={query || onlyAlerts ? tx("Reset Filters", "重置筛选", "重設篩選") : tx("Pair Employee PCs", "去配对员工电脑", "去配對員工電腦")}
+              onAction={
+                query || onlyAlerts
+                  ? () => {
+                      setQuery("");
+                      setOnlyAlerts(false);
+                    }
+                  : undefined
+              }
+              actionHref={!query && !onlyAlerts ? "/onboarding" : undefined}
+            />
+          ) : (
+            Array.from(byHour.entries()).map(([hour, group]) => (
+              <div key={hour} className="space-y-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-zinc-500 font-mono tabular-nums">
+                  {hour} {tx("Hour", "时段", "時段")} ({group.length})
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {group.map((s) => {
+                    const rule = matchAppRule(s.activeApp, s.activeDomain, appRules);
+                    const isDistraction = rule ? rule.productivityScore < 0 : false;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setActiveShot(s)}
+                        data-testid="screenshot-card"
+                        className={`bg-white border rounded-xl overflow-hidden text-left transition-colors group ${
+                          isDistraction
+                            ? "border-rose-300 hover:border-rose-500"
+                            : "border-[#E5E7EB] hover:border-[#FF6600]"
+                        }`}
+                      >
+                        <div className="aspect-video bg-slate-900 overflow-hidden relative">
+                          {s.thumbBase64 ? (
+                            <img
+                              src={`data:image/webp;base64,${s.thumbBase64}`}
+                              alt={s.activeApp || "Capture"}
+                              className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
+                            />
+                          ) : (
+                            <div className="w-full h-full grid place-items-center text-slate-500">
+                              <Camera className="w-6 h-6" />
+                            </div>
+                          )}
+                          {isDistraction && (
+                            <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#EF4444] text-[10px] font-bold text-white uppercase">
+                              {tx("Distraction", "分心抓拍", "分心抓拍")}
+                            </span>
+                          )}
+                          <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-slate-950/75 text-[10px] font-mono text-white tabular-nums">
+                            {new Date(s.capturedAt * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                          </span>
+                        </div>
+                        <div className="p-3">
+                          <div className="font-semibold text-xs text-[#09090B] truncate">
+                            {memberNames.get(s.employeeId) || s.employeeId}
+                          </div>
+                          <div className="text-[11px] text-zinc-500 truncate mt-0.5">
+                            {s.activeApp || "Desktop"} {s.activeDomain ? `· ${s.activeDomain}` : ""}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))
+          )}
+
+          <ScreenshotLightbox
+            screenshot={activeShot}
+            peerId={activeShot ? peerByEmp.get(activeShot.employeeId) : undefined}
+            onClose={() => setActiveShot(null)}
+          />
         </div>
-
-        {Array.from(byHour.entries()).map(([hour, group]) => (
-          <div key={hour} className="space-y-3">
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-500 font-mono">
-              {hour} Bucket ({group.length})
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {group.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setActiveShot(s)}
-                  data-testid="screenshot-card"
-                  className="bg-white border border-[#E4E4E7] rounded-xl overflow-hidden text-left hover:border-[#FF6600] transition-colors group"
-                >
-                  <div className="aspect-video bg-slate-900 overflow-hidden relative">
-                    {s.thumbBase64 ? (
-                      <img
-                        src={`data:image/webp;base64,${s.thumbBase64}`}
-                        alt={s.activeApp || "Capture"}
-                        className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
-                      />
-                    ) : (
-                      <div className="w-full h-full grid place-items-center text-slate-500">
-                        <Camera className="w-6 h-6" />
-                      </div>
-                    )}
-                    <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-slate-950/75 text-[10px] font-mono text-white tabular-nums">
-                      {new Date(s.capturedAt * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                    </span>
-                  </div>
-                  <div className="p-3">
-                    <div className="font-semibold text-xs text-slate-900 truncate">
-                      {memberNames.get(s.employeeId) || s.employeeId}
-                    </div>
-                    <div className="text-[11px] text-slate-500 truncate mt-0.5">
-                      {s.activeApp || "Desktop"} {s.activeDomain ? `· ${s.activeDomain}` : ""}
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
-
-        {filtered.length === 0 && (
-          <div className="bg-white border border-[#E2E8F0] rounded-xl p-10 text-center text-xs text-slate-500">
-            {tx(
-              "No screenshots synced yet for this period. Pair an employee computer or view the Sample Demo.",
-              "该时间段暂无同步截图。请先绑定员工电脑或查看演示示例。",
-              "該時間段暫無同步截圖。請先綁定員工電腦或檢視範例展示。"
-            )}
-          </div>
-        )}
-
-        <ScreenshotLightbox
-          screenshot={activeShot}
-          peerId={activeShot ? peerByEmp.get(activeShot.employeeId) : undefined}
-          onClose={() => setActiveShot(null)}
-        />
-      </div>
       </AnalyticsGate>
     </AppShell>
   );
