@@ -22,7 +22,18 @@ function orgKvKey(orgId: string): string {
 }
 
 function inviteKvKey(inviteCode: string): string {
-  return `invite:${inviteCode}`;
+  return `invite:${inviteCode.trim().toUpperCase()}`;
+}
+
+function normalizeCompanyId(raw: unknown): string {
+  return String(raw || "")
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, "-");
+}
+
+function isValidCompanyId(code: string): boolean {
+  return /^[A-Z0-9_-]{3,24}$/.test(code);
 }
 
 function userKvKey(email: string): string {
@@ -49,26 +60,40 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     const email = String(body.email || "").trim().toLowerCase();
     const displayName = String(body.displayName || email.split("@")[0] || "Owner").trim();
     const password = String(body.password || "");
+    const requestedCompanyId = normalizeCompanyId(body.companyId || body.inviteCode || "");
+    const inviteCode = requestedCompanyId || randomInviteCode();
 
     if (!orgName || !email || password.length < 6) {
       return jsonResponse(
-        { ok: false, error: "orgName, valid email, and password (>=6 chars) are required." },
+        { ok: false, error: "Company name, valid email, and password (>=6 chars) are required." },
+        400
+      );
+    }
+    if (!isValidCompanyId(inviteCode)) {
+      return jsonResponse(
+        { ok: false, error: "Company ID must be 3-24 characters using letters, numbers, dashes, or underscores." },
         400
       );
     }
 
-    const existingUser = await env.ORG_CONFIG_KV.get(userKvKey(email));
+    const [existingUser, existingCompany] = await Promise.all([
+      env.ORG_CONFIG_KV.get(userKvKey(email)),
+      env.ORG_CONFIG_KV.get(inviteKvKey(inviteCode)),
+    ]);
     if (existingUser) {
       return jsonResponse({ ok: false, error: "An account with this email already exists." }, 409);
+    }
+    if (existingCompany) {
+      return jsonResponse({ ok: false, error: `Company ID "${inviteCode}" is already taken. Please choose another.` }, 409);
     }
 
     const orgId = shortId("org");
     const memberId = shortId("usr");
-    const inviteCode = randomInviteCode();
     const now = Math.floor(Date.now() / 1000);
 
     const owner: OrgMember = {
       id: memberId,
+      employeeCode: "MGR-001",
       email,
       displayName,
       role: "owner",
@@ -80,6 +105,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       orgId,
       name: orgName,
       inviteCode,
+      setupCompleted: false,
       policy: TrackingPolicySchema.parse({}),
       teams: [{ id: "default", name: "Core Team" }],
       members: [owner],
@@ -136,21 +162,22 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
 
   if (path === "/api/org/join" && req.method === "POST") {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    const inviteCode = String(body.inviteCode || "").trim();
+    const inviteCode = normalizeCompanyId(body.companyId || body.inviteCode || "");
     const email = String(body.email || "").trim().toLowerCase();
+    const requestedEmpCode = String(body.employeeCode || "").trim().toUpperCase();
     const displayName = String(body.displayName || email.split("@")[0] || "Employee").trim();
     const password = String(body.password || "");
 
-    if (!/^\d{6}$/.test(inviteCode) || !email || password.length < 6) {
+    if (!isValidCompanyId(inviteCode) || !email || password.length < 6) {
       return jsonResponse(
-        { ok: false, error: "6-digit inviteCode, email, and password (>=6 chars) required." },
+        { ok: false, error: "Company ID, email, and password (>=6 chars) required." },
         400
       );
     }
 
     const orgId = await env.ORG_CONFIG_KV.get(inviteKvKey(inviteCode));
     if (!orgId) {
-      return jsonResponse({ ok: false, error: "Invalid workspace invite code." }, 404);
+      return jsonResponse({ ok: false, error: "Invalid Company ID." }, 404);
     }
 
     const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(orgId));
@@ -166,8 +193,10 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
 
     const memberId = shortId("usr");
     const now = Math.floor(Date.now() / 1000);
+    const nextNum = config.members.length + 1;
     const member: OrgMember = {
       id: memberId,
+      employeeCode: requestedEmpCode || `EMP-${String(nextNum).padStart(3, "0")}`,
       email,
       displayName,
       role: "employee",
@@ -243,18 +272,22 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
 
   if (path === "/api/org/pair-device" && req.method === "POST") {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    const inviteCode = String(body.inviteCode || "").trim();
-    const email = String(body.email || "").trim().toLowerCase();
+    const inviteCode = normalizeCompanyId(body.companyId || body.inviteCode || "");
+    const rawIdentifier = String(body.employeeCode || body.identifier || body.email || "").trim();
+    const lowerId = rawIdentifier.toLowerCase();
+    const upperId = rawIdentifier.toUpperCase();
     const deviceId = String(body.deviceId || shortId("dev")).trim();
-    const displayName = String(body.displayName || email.split("@")[0] || "Workstation").trim();
 
-    if (!/^\d{6}$/.test(inviteCode)) {
-      return jsonResponse({ ok: false, error: "6-digit inviteCode required." }, 400);
+    if (!isValidCompanyId(inviteCode) || !rawIdentifier) {
+      return jsonResponse(
+        { ok: false, error: "Company ID and Employee ID are required." },
+        400
+      );
     }
 
     const orgId = await env.ORG_CONFIG_KV.get(inviteKvKey(inviteCode));
     if (!orgId) {
-      return jsonResponse({ ok: false, error: "Invalid invite code." }, 404);
+      return jsonResponse({ ok: false, error: `Company ID "${inviteCode}" not found.` }, 404);
     }
     const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(orgId));
     if (!rawOrg) {
@@ -262,22 +295,25 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     }
     const config = OrgConfigSchema.parse(JSON.parse(rawOrg));
 
-    let member = config.members.find((m) => email && m.email.toLowerCase() === email);
-    const now = Math.floor(Date.now() / 1000);
+    const member = config.members.find(
+      (m) =>
+        (m.employeeCode && m.employeeCode.trim().toUpperCase() === upperId) ||
+        m.id === rawIdentifier ||
+        (m.email && m.email.trim().toLowerCase() === lowerId)
+    );
+
     if (!member) {
-      member = {
-        id: shortId("usr"),
-        email: email || `${deviceId}@local.pulselite`,
-        displayName,
-        role: "employee",
-        teamId: config.teams[0]?.id || "default",
-        deviceId,
-        joinedAt: now,
-      };
-      config.members.push(member);
-    } else {
-      member.deviceId = deviceId;
+      return jsonResponse(
+        {
+          ok: false,
+          error: `Employee ID "${rawIdentifier}" was not found in company ${inviteCode}. Ask your manager to add this Employee ID in Team & Employees first.`,
+        },
+        404
+      );
     }
+
+    const now = Math.floor(Date.now() / 1000);
+    member.deviceId = deviceId;
     config.updatedAt = now;
     await env.ORG_CONFIG_KV.put(orgKvKey(orgId), JSON.stringify(config));
 
@@ -285,7 +321,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       {
         sub: member.id,
         orgId: config.orgId,
-        email: member.email,
+        email: member.email || `${member.employeeCode || member.id}@local.pulselite`,
         displayName: member.displayName,
         role: member.role,
         teamId: member.teamId,
@@ -334,6 +370,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     const nextConfig = OrgConfigSchema.parse({
       ...current,
       name: body.name ?? current.name,
+      setupCompleted: body.setupCompleted ?? current.setupCompleted,
       policy: body.policy ?? current.policy,
       teams: body.teams ?? current.teams,
       members: body.members ?? current.members,

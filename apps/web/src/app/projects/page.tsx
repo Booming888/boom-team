@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Plus, Trash2, Tag } from "lucide-react";
 import { Project, TaskItem } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
+import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { db } from "@/lib/db";
 import { webrtcSync } from "@/lib/webrtcSync";
 import { useWorkspace } from "@/lib/workspaceContext";
@@ -68,6 +69,7 @@ export default function ProjectsPage() {
 
   return (
     <AppShell>
+      <AnalyticsGate>
       <div className="space-y-6">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Projects, Tasks &amp; Auto-Tagging</h1>
@@ -187,6 +189,7 @@ export default function ProjectsPage() {
           </table>
         </div>
       </div>
+      </AnalyticsGate>
     </AppShell>
   );
 }

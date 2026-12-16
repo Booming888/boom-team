@@ -8,7 +8,8 @@ import { useWorkspace } from "@/lib/workspaceContext";
 type OsTarget = "windows" | "macos" | "linux";
 
 const RELEASES_BASE =
-  process.env.NEXT_PUBLIC_AGENT_RELEASES_BASE_URL || "/installers";
+  process.env.NEXT_PUBLIC_AGENT_RELEASES_BASE_URL ||
+  "https://github.com/Booming888/pulselite/releases/latest/download";
 
 const INSTALLERS: Record<OsTarget, { label: string; file: string; dlName: string; note: string }> = {
   windows: {
@@ -44,18 +45,15 @@ export default function DownloadPage() {
     else setOs("windows");
   }, []);
 
-  const code = session?.inviteCode ?? "482910";
-  const orgId = session?.orgId ?? "org_sim_acme";
-  const email = session?.currentUser.email ?? "employee@company.com";
-  const sigUrl =
-    session?.signalingUrl ||
-    process.env.NEXT_PUBLIC_SIGNALING_URL ||
-    "https://pulselite-signaling.bentleyhsh88.workers.dev";
-  const deepLink = `pulselite://pair?code=${encodeURIComponent(code)}&org=${encodeURIComponent(orgId)}&email=${encodeURIComponent(email)}&signaling=${encodeURIComponent(sigUrl)}`;
-  const pairToken = `${orgId}:${code}`;
+  const companyId = session?.inviteCode ?? "";
+  const empCode = session?.currentUser.employeeCode || session?.currentUser.email || "EMP-001";
+  const deepLink = companyId
+    ? `pulselite://pair?company=${encodeURIComponent(companyId)}&emp=${encodeURIComponent(empCode)}`
+    : "";
 
-  function copyToken() {
-    void navigator.clipboard.writeText(pairToken);
+  function copyCompanyId() {
+    if (!companyId) return;
+    void navigator.clipboard.writeText(companyId);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }
@@ -64,9 +62,9 @@ export default function DownloadPage() {
     <AppShell>
       <div className="space-y-6 max-w-4xl">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Download Desktop Agent &amp; 1-Click Pairing</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Lightweight Rust + Tauri v2 background agent storing all telemetry locally in SQLite WAL.
+          <h1 className="text-xl font-bold text-[#09090B]">Download Desktop Agent &amp; 1-Click Pairing</h1>
+          <p className="text-xs text-zinc-500 mt-0.5">
+            Lightweight background agent storing all telemetry locally on each workstation until synced.
           </p>
         </div>
 
@@ -97,46 +95,54 @@ export default function DownloadPage() {
                   download={info.dlName}
                   className="mt-4 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
                 >
-                  <Download className="w-3.5 h-3.5" /> Download {info.file.split(" ")[0]}
+                  <Download className="w-3.5 h-3.5" /> Download Installer
                 </a>
               </div>
             );
           })}
         </div>
 
-        <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 space-y-4">
-          <h2 className="font-semibold text-sm text-slate-900">3-Step Installation &amp; OS Permissions</h2>
-          <div className="space-y-2.5 text-xs text-slate-700">
+        <div className="bg-white border border-[#E4E4E7] rounded-xl p-6 space-y-4">
+          <h2 className="font-semibold text-sm text-[#09090B]">3-Step Workstation Pairing</h2>
+          <div className="space-y-2.5 text-xs text-zinc-700">
             <div className="flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-              <span><strong>Step 1:</strong> Install and launch <code>{INSTALLERS[os].file}</code> on the employee workstation.</span>
+              <span>
+                <strong>Step 1:</strong> Install and open <code>{INSTALLERS[os].file}</code> on the employee computer.
+              </span>
             </div>
             <div className="flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-              <span><strong>Step 2:</strong> On macOS, grant <em>Screen Recording</em> and <em>Accessibility</em> permissions so root domains &amp; blurred WebP proof captures work cleanly.</span>
+              <span>
+                <strong>Step 2:</strong> On macOS, grant <em>Screen Recording</em> and <em>Accessibility</em> permissions so website names and blurred proof captures work.
+              </span>
             </div>
             <div className="flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-              <span><strong>Step 3:</strong> Click <strong>Pair Installed Desktop App</strong> below or paste the fallback pairing token into the tray app.</span>
+              <span>
+                <strong>Step 3:</strong> Enter your <strong>Company Account ID</strong> and that employee&apos;s assigned <strong>Employee ID</strong> (e.g. <code>EMP-001</code>) in the tray app, or send them their 1-click link from Team &amp; Employees.
+              </span>
             </div>
           </div>
 
-          <div className="pt-3 border-t border-[#E2E8F0] flex items-center gap-3 flex-wrap">
-            <a
-              href={deepLink}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
-            >
-              <Link2 className="w-4 h-4" /> Connect Desktop App Now
-            </a>
-            <button
-              type="button"
-              onClick={copyToken}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-[#E4E4E7] bg-[#FAFAFA] text-xs font-mono text-zinc-700 hover:border-[#FF6600]"
-            >
-              <Copy className="w-3.5 h-3.5" />
-              {copied ? "Copied Company Code!" : `Copy 6-Digit Company Code (${code})`}
-            </button>
-          </div>
+          {companyId && (
+            <div className="pt-3 border-t border-[#E4E4E7] flex items-center gap-3 flex-wrap">
+              <a
+                href={deepLink}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+              >
+                <Link2 className="w-4 h-4" /> Connect This Computer ({empCode})
+              </a>
+              <button
+                type="button"
+                onClick={copyCompanyId}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-[#E4E4E7] bg-[#FAFAFA] text-xs font-mono text-zinc-700 hover:border-[#FF6600]"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                {copied ? "Copied Company ID!" : `Copy Company ID (${companyId})`}
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </AppShell>

@@ -3,6 +3,7 @@
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { RefreshCw } from "lucide-react";
 import { OrgConfig, OrgMember } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
 import { applyOrgConfigToVault } from "@/lib/db";
@@ -13,6 +14,10 @@ type Mode = "login" | "create" | "join";
 const DEFAULT_SIGNALING_URL =
   process.env.NEXT_PUBLIC_SIGNALING_URL ||
   "https://pulselite-signaling.bentleyhsh88.workers.dev";
+
+function makeRandomCompanyId(): string {
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
 
 function LoginContent() {
   const router = useRouter();
@@ -28,18 +33,26 @@ function LoginContent() {
   }, [searchParams]);
 
   const [orgName, setOrgName] = useState("");
-  const [inviteCode, setInviteCode] = useState("");
+  const [companyId, setCompanyId] = useState("");
+  const [employeeCode, setEmployeeCode] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    if (mode === "create" && !companyId) {
+      setCompanyId(makeRandomCompanyId());
+    }
+  }, [mode, companyId]);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
     setLoading(true);
     try {
+      const normalizedCompanyId = companyId.trim().toUpperCase().replace(/\s+/g, "-");
       const endpoint =
         mode === "create"
           ? "/api/org/create"
@@ -48,9 +61,15 @@ function LoginContent() {
             : "/api/auth/login";
       const payload =
         mode === "create"
-          ? { orgName, email, displayName, password }
+          ? { orgName, companyId: normalizedCompanyId, email, displayName, password }
           : mode === "join"
-            ? { inviteCode, email, displayName, password }
+            ? {
+                companyId: normalizedCompanyId,
+                employeeCode: employeeCode.trim().toUpperCase(),
+                email,
+                displayName,
+                password,
+              }
             : { email, password };
 
       const res = await fetch(`${DEFAULT_SIGNALING_URL.replace(/\/$/, "")}${endpoint}`, {
@@ -72,7 +91,7 @@ function LoginContent() {
 
       await applyOrgConfigToVault(json.config, json.token, json.member, DEFAULT_SIGNALING_URL);
       await refreshVault();
-      router.push(mode === "create" ? "/onboarding" : "/dashboard");
+      router.push(mode === "create" ? "/onboarding" : json.config.setupCompleted ? "/dashboard" : "/onboarding");
     } catch (err) {
       setError(
         err instanceof Error
@@ -100,8 +119,8 @@ function LoginContent() {
           </h1>
           <p className="text-xs text-zinc-500 mt-1">
             {mode === "create"
-              ? "Step 1 of setting up tracking for your company (e.g. NFYO)."
-              : "Access your company dashboard and live employee activity."}
+              ? "Step 1: Choose your Company Name and unique Company Account ID."
+              : "Access your company workspace and team console."}
           </p>
         </div>
 
@@ -110,7 +129,11 @@ function LoginContent() {
             <button
               key={m}
               type="button"
-              onClick={() => setMode(m)}
+              onClick={() => {
+                setMode(m);
+                setError("");
+                if (m !== "create") setCompanyId("");
+              }}
               className={`py-2 rounded-md transition-colors ${
                 mode === m ? "bg-[#09090B] text-white shadow-sm" : "text-zinc-600 hover:text-[#09090B]"
               }`}
@@ -122,34 +145,78 @@ function LoginContent() {
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
           {mode === "create" && (
-            <div>
-              <label className="block text-xs font-bold text-[#09090B] mb-1">Company Name</label>
-              <input
-                type="text"
-                value={orgName}
-                onChange={(e) => setOrgName(e.target.value)}
-                placeholder="NFYO"
-                className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm focus:border-[#FF6600] focus:outline-none"
-                required
-              />
-            </div>
+            <>
+              <div>
+                <label className="block text-xs font-bold text-[#09090B] mb-1">Company Name</label>
+                <input
+                  type="text"
+                  value={orgName}
+                  onChange={(e) => setOrgName(e.target.value)}
+                  placeholder="e.g. Northstar Logistics"
+                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm focus:border-[#FF6600] focus:outline-none"
+                  required
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-[#09090B]">
+                    Company Account ID (For Employee Computer Pairing)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setCompanyId(makeRandomCompanyId())}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#FF6600] hover:underline"
+                  >
+                    <RefreshCw className="w-3 h-3" /> Randomize
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={companyId}
+                  onChange={(e) => setCompanyId(e.target.value.toUpperCase())}
+                  placeholder="e.g. 880100 or NORTHSTAR"
+                  maxLength={24}
+                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm font-mono uppercase focus:border-[#FF6600] focus:outline-none"
+                  required
+                />
+                <p className="text-[11px] text-zinc-500 mt-1">
+                  Customize or keep this ID (3-24 letters/numbers). Employees enter this ID when connecting their computer.
+                </p>
+              </div>
+            </>
           )}
 
           {mode === "join" && (
-            <div>
-              <label className="block text-xs font-bold text-[#09090B] mb-1">
-                6-Digit Company Code
-              </label>
-              <input
-                type="text"
-                maxLength={6}
-                value={inviteCode}
-                onChange={(e) => setInviteCode(e.target.value)}
-                placeholder="482910"
-                className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm font-mono focus:border-[#FF6600] focus:outline-none"
-                required
-              />
-            </div>
+            <>
+              <div>
+                <label className="block text-xs font-bold text-[#09090B] mb-1">
+                  Company Account ID
+                </label>
+                <input
+                  type="text"
+                  maxLength={24}
+                  value={companyId}
+                  onChange={(e) => setCompanyId(e.target.value.toUpperCase())}
+                  placeholder="Enter ID set by your company owner"
+                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm font-mono uppercase focus:border-[#FF6600] focus:outline-none"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#09090B] mb-1">
+                  Employee ID (Optional)
+                </label>
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={employeeCode}
+                  onChange={(e) => setEmployeeCode(e.target.value.toUpperCase())}
+                  placeholder="e.g. EMP-001"
+                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm font-mono uppercase focus:border-[#FF6600] focus:outline-none"
+                />
+              </div>
+            </>
           )}
 
           {mode !== "login" && (
@@ -167,12 +234,14 @@ function LoginContent() {
           )}
 
           <div>
-            <label className="block text-xs font-bold text-[#09090B] mb-1">Work Email</label>
+            <label className="block text-xs font-bold text-[#09090B] mb-1">
+              {mode === "create" ? "Manager Login Email" : "Account Email"}
+            </label>
             <input
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="ceo@nfyo.com"
+              placeholder="manager@company.com"
               className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm focus:border-[#FF6600] focus:outline-none"
               required
             />
@@ -204,7 +273,7 @@ function LoginContent() {
             {loading
               ? "Please wait..."
               : mode === "create"
-                ? "Create Company & Continue Setup ->"
+                ? "Create Company & Start Setup ->"
                 : mode === "join"
                   ? "Join Company Workspace"
                   : "Sign In"}

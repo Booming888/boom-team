@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Camera, ShieldCheck } from "lucide-react";
 import { ScreenshotMeta } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
+import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { ScreenshotLightbox } from "@/components/ScreenshotLightbox";
 import { db } from "@/lib/db";
 import { listOpfsCaptureCount } from "@/lib/opfs";
@@ -47,6 +48,7 @@ export default function ScreenshotsPage() {
 
   return (
     <AppShell>
+      <AnalyticsGate>
       <div className="space-y-6">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
@@ -107,7 +109,7 @@ export default function ScreenshotsPage() {
 
         {filtered.length === 0 && (
           <div className="bg-white border border-[#E2E8F0] rounded-xl p-10 text-center text-xs text-slate-500">
-            No screenshots synced yet. Enable the Virtual Peer Simulator or pair a desktop agent.
+            No screenshots synced yet. Pair an employee computer or view the Sample Demo from the homepage.
           </div>
         )}
 
@@ -117,6 +119,7 @@ export default function ScreenshotsPage() {
           onClose={() => setActiveShot(null)}
         />
       </div>
+      </AnalyticsGate>
     </AppShell>
   );
 }

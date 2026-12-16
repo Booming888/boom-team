@@ -45,7 +45,8 @@ export type Team = z.infer<typeof TeamSchema>;
 
 export const OrgMemberSchema = z.object({
   id: z.string().min(1),
-  email: z.string().email(),
+  employeeCode: z.string().trim().min(1).max(32).optional(),
+  email: z.string().optional().default(""),
   displayName: z.string().min(1),
   role: RoleSchema,
   teamId: z.string().default("default"),
@@ -75,7 +76,8 @@ export type TaskItem = z.infer<typeof TaskItemSchema>;
 export const OrgConfigSchema = z.object({
   orgId: z.string().min(1),
   name: z.string().min(1),
-  inviteCode: z.string().length(6),
+  inviteCode: z.string().trim().min(3).max(24),
+  setupCompleted: z.boolean().optional().default(false),
   policy: TrackingPolicySchema,
   teams: z.array(TeamSchema),
   members: z.array(OrgMemberSchema),

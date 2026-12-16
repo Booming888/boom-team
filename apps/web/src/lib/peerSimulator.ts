@@ -16,11 +16,11 @@ import { saveFullScreenshotToOpfs } from "./opfs";
 const SIM_STORAGE_KEY = "pulselite_virtual_sim_enabled";
 
 const SIM_EMPLOYEES: OrgMember[] = [
-  { id: "sim_alice", email: "alice@acme.io", displayName: "Alice Wang", role: "owner", teamId: "eng", joinedAt: 1700000000 },
-  { id: "sim_bob", email: "bob@acme.io", displayName: "Bob Chen", role: "employee", teamId: "eng", joinedAt: 1700000100 },
-  { id: "sim_chloe", email: "chloe@acme.io", displayName: "Chloe Lin", role: "team_manager", teamId: "design", joinedAt: 1700000200 },
-  { id: "sim_david", email: "david@acme.io", displayName: "David Park", role: "employee", teamId: "design", joinedAt: 1700000300 },
-  { id: "sim_elena", email: "elena@acme.io", displayName: "Elena Cruz", role: "employee", teamId: "eng", joinedAt: 1700000400 },
+  { id: "sim_alice", employeeCode: "EMP-001", email: "alice@example.com", displayName: "Alice Wang", role: "owner", teamId: "eng", joinedAt: 1700000000 },
+  { id: "sim_bob", employeeCode: "EMP-002", email: "bob@example.com", displayName: "Bob Chen", role: "employee", teamId: "eng", joinedAt: 1700000100 },
+  { id: "sim_chloe", employeeCode: "EMP-003", email: "chloe@example.com", displayName: "Chloe Lin", role: "team_manager", teamId: "design", joinedAt: 1700000200 },
+  { id: "sim_david", employeeCode: "EMP-004", email: "david@example.com", displayName: "David Park", role: "employee", teamId: "design", joinedAt: 1700000300 },
+  { id: "sim_elena", employeeCode: "EMP-005", email: "elena@example.com", displayName: "Elena Cruz", role: "employee", teamId: "eng", joinedAt: 1700000400 },
 ];
 
 const SIM_PROJECTS: Project[] = [
@@ -92,8 +92,9 @@ export async function seedVirtualPeersIntoVault(): Promise<PeerPresence[]> {
   const midnight = dayStartEpoch();
   const simConfig: OrgConfig = {
     orgId: "org_sim_acme",
-    name: "Acme Product Lab (Simulated)",
-    inviteCode: "482910",
+    name: "Sample Workspace (Demo)",
+    inviteCode: "DEMO-100",
+    setupCompleted: true,
     policy: TrackingPolicySchema.parse({
       mode: "visible",
       idleThresholdSec: 300,

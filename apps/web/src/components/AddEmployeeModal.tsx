@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { CheckCircle2, Copy, Link2, UserPlus, X } from "lucide-react";
 import { OrgMember, Role } from "@pulselite/protocol";
 import { db } from "@/lib/db";
@@ -24,11 +24,11 @@ export function AddEmployeeModal({
   open,
   orgName,
   inviteCode,
-  signalingUrl,
   teams,
   onClose,
   onAdded,
 }: Props) {
+  const [employeeCode, setEmployeeCode] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [teamId, setTeamId] = useState(teams[0]?.id || "default");
@@ -38,28 +38,46 @@ export function AddEmployeeModal({
   const [addedMember, setAddedMember] = useState<OrgMember | null>(null);
   const [copied, setCopied] = useState(false);
 
+  useEffect(() => {
+    if (!open || addedMember) return;
+    void db.members.count().then((cnt) => {
+      setEmployeeCode((prev) => prev || `EMP-${String(cnt + 1).padStart(3, "0")}`);
+    });
+  }, [open, addedMember]);
+
   if (!open) return null;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanCode = employeeCode.trim().toUpperCase().replace(/\s+/g, "-");
     const cleanName = displayName.trim();
-    if (!cleanName || !cleanEmail.includes("@")) {
-      setError("Please enter a valid employee name and work email.");
+    const cleanEmail = email.trim().toLowerCase();
+
+    if (!cleanName || !cleanCode) {
+      setError("Employee Name and Employee ID are required.");
       return;
     }
 
     setSaving(true);
     try {
-      const existing = await db.members.where("email").equals(cleanEmail).first();
-      if (existing) {
+      const existingMembers = await db.members.toArray();
+      if (
+        existingMembers.some(
+          (m) => (m.employeeCode || "").trim().toUpperCase() === cleanCode
+        )
+      ) {
+        setError(`Employee ID "${cleanCode}" already exists in your company roster.`);
+        return;
+      }
+      if (cleanEmail && existingMembers.some((m) => m.email && m.email.toLowerCase() === cleanEmail)) {
         setError("An employee with this email already exists in the workspace.");
         return;
       }
 
       const member: OrgMember = {
         id: `usr_${crypto.randomUUID().slice(0, 12)}`,
+        employeeCode: cleanCode,
         email: cleanEmail,
         displayName: cleanName,
         role,
@@ -79,6 +97,7 @@ export function AddEmployeeModal({
   }
 
   function resetAndClose() {
+    setEmployeeCode("");
     setDisplayName("");
     setEmail("");
     setError("");
@@ -87,20 +106,20 @@ export function AddEmployeeModal({
     onClose();
   }
 
-  const sig = signalingUrl || process.env.NEXT_PUBLIC_SIGNALING_URL || "https://pulselite-signaling.bentleyhsh88.workers.dev";
   const winUrl = `${RELEASES_BASE}/PulseLite_1.0.0_x64-setup.exe`;
+  const empIdentifier = addedMember?.employeeCode || addedMember?.email || addedMember?.id || "";
   const deepLink = addedMember
-    ? `pulselite://pair?code=${encodeURIComponent(inviteCode)}&email=${encodeURIComponent(addedMember.email)}&signaling=${encodeURIComponent(sig)}`
+    ? `pulselite://pair?company=${encodeURIComponent(inviteCode)}&emp=${encodeURIComponent(empIdentifier)}`
     : "";
 
   const setupMsg = addedMember
     ? [
-        `Hi ${addedMember.displayName}, welcome to ${orgName} on PulseLite!`,
-        `1. Download & install the desktop app: ${winUrl}`,
+        `Hi ${addedMember.displayName}, please connect your work computer to ${orgName} on PulseLite:`,
+        `1. Download & install: ${winUrl}`,
         `2. Open PulseLite from your system tray and enter:`,
-        `   - 6-Digit Company Code: ${inviteCode}`,
-        `   - Your Work Email: ${addedMember.email}`,
-        `Or click this 1-click connect link after installing: ${deepLink}`,
+        `   - Company Account ID: ${inviteCode}`,
+        `   - Employee ID: ${empIdentifier}`,
+        `Or click 1-Click Connect after installing: ${deepLink}`,
       ].join("\n")
     : "";
 
@@ -117,53 +136,73 @@ export function AddEmployeeModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-xl border border-[#E2E8F0] max-w-lg w-full p-6 space-y-4 shadow-xl"
+        className="bg-white rounded-xl border border-[#E4E4E7] max-w-lg w-full p-6 space-y-4 shadow-xl"
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <UserPlus className="w-4 h-4 text-[#FF6600]" />
             <h3 className="font-bold text-base text-[#09090B]">
-              {addedMember ? "Employee Added — Send Setup Instructions" : "Add New Employee to Workspace"}
+              {addedMember ? "Employee Added — Send Pairing Info" : "Add Employee to Company"}
             </h3>
           </div>
-          <button type="button" onClick={resetAndClose} className="p-1 text-slate-400 hover:text-slate-700">
+          <button type="button" onClick={resetAndClose} className="p-1 text-zinc-400 hover:text-zinc-700">
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {!addedMember ? (
           <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Employee Name</label>
-              <input
-                type="text"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="e.g. Sarah Lin"
-                className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                required
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-[#09090B] mb-1">
+                  Employee ID *
+                </label>
+                <input
+                  type="text"
+                  value={employeeCode}
+                  onChange={(e) => setEmployeeCode(e.target.value.toUpperCase())}
+                  placeholder="EMP-001"
+                  maxLength={32}
+                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm font-mono uppercase focus:border-[#FF6600] focus:outline-none"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#09090B] mb-1">
+                  Employee Name *
+                </label>
+                <input
+                  type="text"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="e.g. Sarah Lin"
+                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm focus:border-[#FF6600] focus:outline-none"
+                  required
+                />
+              </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Work Email</label>
+              <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                Work Email <span className="text-zinc-400 font-normal">(Optional — not needed to pair)</span>
+              </label>
               <input
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="sarah@nfyo.com"
-                className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
-                required
+                placeholder="sarah@company.com (optional)"
+                className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm focus:border-[#FF6600] focus:outline-none"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Team / Department</label>
+                <label className="block text-xs font-semibold text-zinc-700 mb-1">Team / Department</label>
                 <select
                   value={teamId}
                   onChange={(e) => setTeamId(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
+                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm"
                 >
                   {(teams.length ? teams : [{ id: "default", name: "Core Team" }]).map((t) => (
                     <option key={t.id} value={t.id}>{t.name}</option>
@@ -171,11 +210,11 @@ export function AddEmployeeModal({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Role</label>
+                <label className="block text-xs font-semibold text-zinc-700 mb-1">Role</label>
                 <select
                   value={role}
                   onChange={(e) => setRole(e.target.value as Role)}
-                  className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
+                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm"
                 >
                   <option value="employee">Employee</option>
                   <option value="team_manager">Team Manager</option>
@@ -193,7 +232,7 @@ export function AddEmployeeModal({
               <button
                 type="button"
                 onClick={resetAndClose}
-                className="px-4 py-2 text-xs font-semibold rounded-lg border border-[#E2E8F0] hover:bg-[#F1F5F9]"
+                className="px-4 py-2 text-xs font-semibold rounded-lg border border-[#E4E4E7] hover:bg-zinc-50"
               >
                 Cancel
               </button>
@@ -203,7 +242,7 @@ export function AddEmployeeModal({
                 data-testid="submit-add-employee"
                 className="px-4 py-2 text-xs font-bold rounded-lg bg-[#FF6600] text-white hover:bg-[#E55A00]"
               >
-                {saving ? "Adding..." : "Add Employee & Generate Setup Link"}
+                {saving ? "Saving..." : "Add Employee & Get Pairing ID"}
               </button>
             </div>
           </form>
@@ -212,9 +251,10 @@ export function AddEmployeeModal({
             <div className="flex items-start gap-2.5 bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-xs text-emerald-800">
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
               <div>
-                <strong>{addedMember.displayName}</strong> ({addedMember.email}) is saved with status{" "}
-                <strong>Pending Setup</strong>. Send them the instructions below—their card turns{" "}
-                <strong>Live</strong> automatically as soon as they pair.
+                <strong>{addedMember.displayName}</strong> (ID:{" "}
+                <strong className="font-mono">{empIdentifier}</strong>) is ready. Once they enter{" "}
+                <strong>{inviteCode}</strong> + <strong>{empIdentifier}</strong> in the desktop app,
+                they appear Live automatically.
               </div>
             </div>
 
@@ -222,7 +262,7 @@ export function AddEmployeeModal({
               readOnly
               rows={7}
               value={setupMsg}
-              className="w-full p-3 border border-[#E2E8F0] rounded-lg bg-[#F8FAFC] font-mono text-[11px] text-slate-700"
+              className="w-full p-3 border border-[#E4E4E7] rounded-lg bg-[#FAFAFA] font-mono text-[11px] text-zinc-700"
             />
 
             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -237,15 +277,15 @@ export function AddEmployeeModal({
                 </button>
                 <a
                   href={deepLink}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] text-xs font-semibold hover:bg-[#F1F5F9]"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E4E4E7] text-xs font-semibold hover:bg-zinc-50"
                 >
-                  <Link2 className="w-3.5 h-3.5" /> Deep Link
+                  <Link2 className="w-3.5 h-3.5" /> 1-Click Link
                 </a>
               </div>
               <button
                 type="button"
                 onClick={resetAndClose}
-                className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+                className="px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800"
               >
                 Done
               </button>

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Download, Upload, Search, Cloud, Shield } from "lucide-react";
 import { AppRule, DEFAULT_APP_CATALOG, OrgMember, ProductivityScore, Role } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
+import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { exportWorkspaceBackupZip, restoreWorkspaceBackupZip } from "@/lib/backupZip";
 import { db } from "@/lib/db";
 import {
@@ -131,6 +132,7 @@ export default function SettingsPage() {
 
   return (
     <AppShell>
+      <AnalyticsGate requireSetup={false}>
       <div className="space-y-6">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Governance, RBAC &amp; Zero-Cost Backup</h1>
@@ -368,6 +370,7 @@ export default function SettingsPage() {
           </div>
         </div>
       </div>
+      </AnalyticsGate>
     </AppShell>
   );
 }

@@ -30,6 +30,7 @@ export interface WorkspaceSession {
   orgId: string;
   orgName: string;
   inviteCode: string;
+  setupCompleted?: boolean;
   token: string;
   signalingUrl: string;
   currentUser: OrgMember;
@@ -146,6 +147,7 @@ export async function applyOrgConfigToVault(
         orgId: config.orgId,
         orgName: config.name,
         inviteCode: config.inviteCode,
+        setupCompleted: config.setupCompleted ?? false,
         token,
         signalingUrl,
         currentUser,

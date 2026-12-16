@@ -127,7 +127,7 @@ export default function LandingPage() {
                 <CheckCircle2 className="w-4 h-4 text-[#FF6600]" /> No Credit Card Needed
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-[#FF6600]" /> 6-Digit Code Pairing
+                <CheckCircle2 className="w-4 h-4 text-[#FF6600]" /> Company ID + Employee ID Pairing
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4 text-[#FF6600]" /> Windows &amp; macOS Apps
@@ -227,7 +227,7 @@ export default function LandingPage() {
               Why Business Owners Switch
             </div>
             <h2 className="text-3xl font-black tracking-tight text-[#09090B]">
-              Stop paying SaaS bloat just to see what your 9 employees worked on today.
+              Stop paying SaaS bloat just to see what your team worked on today.
             </h2>
             <p className="text-sm text-zinc-600 leading-relaxed">
               Most tracking platforms charge per seat every month, store sensitive employee screenshots on
@@ -251,7 +251,7 @@ export default function LandingPage() {
               {
                 num: "02",
                 title: "No Complex IT Setup",
-                desc: "Your whole company connects through a single 6-digit Company Code. No database passwords, API keys, or cloud buckets to configure.",
+                desc: "Your whole company connects through a single Company Account ID you choose. No database passwords, API keys, or cloud buckets to configure.",
               },
               {
                 num: "03",
@@ -284,7 +284,7 @@ export default function LandingPage() {
               How Setup &amp; Sync Work for Every New Company
             </h2>
             <p className="text-sm text-zinc-600">
-              Four simple steps from creating your account to monitoring all 9 employees online.
+              Four simple steps from creating your account to monitoring all your employees online.
             </p>
           </div>
 
@@ -293,22 +293,22 @@ export default function LandingPage() {
               {
                 step: "STEP 1",
                 role: "Business Owner",
-                title: "Create Company Account",
-                desc: "Sign up with your company name (e.g. NFYO) and email. PulseLite gives you one private 6-digit Company Code.",
+                title: "Create Company & ID",
+                desc: "Sign up with your company name, email, and your own Company Account ID for computer pairing.",
                 icon: Lock,
               },
               {
                 step: "STEP 2",
                 role: "Business Owner",
-                title: "Add Employees in Team Page",
-                desc: "Go to Team & Account, add your 9 employees' names and emails, and copy each person's 1-click setup message.",
+                title: "Assign Employee IDs",
+                desc: "Open Team & Employees, add each employee with a unique Employee ID (email optional), and copy their setup link.",
                 icon: Users,
               },
               {
                 step: "STEP 3",
                 role: "Each Employee",
-                title: "Install & Enter 6-Digit Code",
-                desc: "Employees install the Windows or Mac desktop app, enter the 6-digit Company Code + their email, and click Connect.",
+                title: "Install & Enter Both IDs",
+                desc: "Employees install the Windows or Mac desktop app, enter the Company ID + Employee ID, and click Connect.",
                 icon: Download,
               },
               {
@@ -351,7 +351,7 @@ export default function LandingPage() {
               { icon: Video, title: "Smart Meeting Detection", desc: "Zoom, Meet, Teams, and active audio calls never count as idle." },
               { icon: Clock, title: "24-Hour Visual Timelines", desc: "Inspect every minute across Productive, Neutral, Idle, and Distraction categories." },
               { icon: Camera, title: "Blurred Visual Proof", desc: "Randomized captures blurred locally on device before saving." },
-              { icon: ShieldCheck, title: "Team & Account Control", desc: "Dedicated page to manage employees, roles, and your 6-digit invite code." },
+              { icon: ShieldCheck, title: "Company & Employee IDs", desc: "Dedicated page to manage your Company ID, Employee IDs, roles, and setup links — works without employee emails." },
               { icon: CheckCircle2, title: "1-Click CSV & PDF Payroll", desc: "Export clean Clock-In, Clock-Out, and Productive hours anytime." },
             ].map((f) => {
               const Icon = f.icon;

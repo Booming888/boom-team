@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Users, Video, PauseCircle, TrendingUp, Globe, Laptop, UserPlus, Copy } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { AddEmployeeModal } from "@/components/AddEmployeeModal";
 import { db, formatHms, StoredInterval, SyncWatermark } from "@/lib/db";
 import { useWorkspace } from "@/lib/workspaceContext";
@@ -63,6 +64,7 @@ export default function DashboardPage() {
 
   return (
     <AppShell>
+      <AnalyticsGate>
       <div className="space-y-6">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
@@ -147,7 +149,7 @@ export default function DashboardPage() {
           <div className="px-5 py-3.5 border-b border-[#E2E8F0] flex items-center justify-between">
             <h2 className="font-semibold text-sm text-slate-900">Live Employee Workstations</h2>
             <span className="text-xs text-slate-500">
-              {simulatorActive ? "Simulating 5 live workstations" : "Delta synced to IndexedDB"}
+              {simulatorActive ? "Sample Demo Workspace Preview" : "Delta synced to browser storage"}
             </span>
           </div>
 
@@ -195,9 +197,9 @@ export default function DashboardPage() {
                       .filter((iv) => iv.employeeId === m.id && iv.state !== "idle")
                       .reduce((acc, iv) => acc + iv.durationSec, 0);
 
-                  const sig = session?.signalingUrl || process.env.NEXT_PUBLIC_SIGNALING_URL || "https://pulselite-signaling.bentleyhsh88.workers.dev";
+                  const empCode = m.employeeCode || m.email || m.id;
                   const pairLink = session
-                    ? `pulselite://pair?code=${encodeURIComponent(session.inviteCode)}&email=${encodeURIComponent(m.email)}&signaling=${encodeURIComponent(sig)}`
+                    ? `pulselite://pair?company=${encodeURIComponent(session.inviteCode)}&emp=${encodeURIComponent(empCode)}`
                     : "";
 
                   return (
@@ -208,7 +210,14 @@ export default function DashboardPage() {
                             {m.displayName.slice(0, 2).toUpperCase()}
                           </div>
                           <div>
-                            <div className="font-semibold text-slate-900">{m.displayName}</div>
+                            <div className="font-semibold text-slate-900">
+                              {m.displayName}{" "}
+                              {m.employeeCode && (
+                                <span className="ml-1 px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 font-mono text-[10px]">
+                                  {m.employeeCode}
+                                </span>
+                              )}
+                            </div>
                             <div className="text-xs text-slate-500">
                               {m.teamId} · {m.role}
                             </div>
@@ -280,6 +289,7 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+      </AnalyticsGate>
 
       {session && (
         <AddEmployeeModal

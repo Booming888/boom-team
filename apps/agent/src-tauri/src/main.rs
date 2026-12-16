@@ -43,23 +43,23 @@ fn handle_deep_link(app: &tauri::AppHandle, url_str: &str) {
     if parsed.scheme() != "pulselite" {
         return;
     }
-    let mut code = String::new();
-    let mut email = String::new();
+    let mut company_id = String::new();
+    let mut emp_id = String::new();
     let mut signaling = "https://pulselite-signaling.bentleyhsh88.workers.dev".to_string();
     for (k, v) in parsed.query_pairs() {
-        if k == "code" {
-            code = v.to_string();
-        } else if k == "email" {
-            email = v.to_string();
+        if k == "company" || k == "code" {
+            company_id = v.trim().to_uppercase();
+        } else if k == "emp" || k == "employeeCode" || k == "email" {
+            emp_id = v.trim().to_string();
         } else if k == "signaling" {
             signaling = v.to_string();
         }
     }
-    if code.len() == 6 {
+    if company_id.len() >= 3 && !emp_id.is_empty() {
         let state = app.state::<AppState>();
         let vault = state.vault.clone();
         tauri::async_runtime::spawn(async move {
-            let _ = commands::pair_with_code_internal(vault, signaling, code, email).await;
+            let _ = commands::pair_with_code_internal(vault, signaling, company_id, emp_id).await;
         });
     }
 }

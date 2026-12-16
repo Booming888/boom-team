@@ -60,7 +60,7 @@ function TrayApp() {
     try {
       await invoke("pair_with_code", {
         signalingUrl,
-        inviteCode: pairCode.trim(),
+        inviteCode: pairCode.trim().toUpperCase(),
         email: pairEmail.trim(),
       });
       await refresh();
@@ -156,20 +156,21 @@ function TrayApp() {
       {!snap.paired ? (
         <form onSubmit={(e) => void handlePair(e)} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ fontSize: 13, fontWeight: 700, color: "#09090B" }}>Connect to Your Company</div>
-          <div style={{ fontSize: 11, color: "#52525B" }}>Enter the 6-digit Company Code and Work Email from your manager.</div>
+          <div style={{ fontSize: 11, color: "#52525B" }}>Enter the Company Account ID and your Employee ID assigned by your manager.</div>
           <input
             value={pairCode}
-            onChange={(e) => setPairCode(e.target.value)}
-            placeholder="6-Digit Company Code (e.g. 482910)"
-            maxLength={6}
-            style={{ padding: 8, fontSize: 12, borderRadius: 6, border: "1px solid #E4E4E7" }}
+            onChange={(e) => setPairCode(e.target.value.toUpperCase())}
+            placeholder="Company Account ID (e.g. 880100)"
+            maxLength={24}
+            style={{ padding: 8, fontSize: 12, borderRadius: 6, border: "1px solid #E4E4E7", fontFamily: "monospace", textTransform: "uppercase" }}
             required
           />
           <input
             value={pairEmail}
             onChange={(e) => setPairEmail(e.target.value)}
-            placeholder="Your Work Email"
-            style={{ padding: 8, fontSize: 12, borderRadius: 6, border: "1px solid #E4E4E7" }}
+            placeholder="Employee ID (e.g. EMP-001)"
+            maxLength={64}
+            style={{ padding: 8, fontSize: 12, borderRadius: 6, border: "1px solid #E4E4E7", fontFamily: "monospace" }}
             required
           />
           {err && <div style={{ fontSize: 11, color: "#DC2626" }}>{err}</div>}
@@ -210,7 +211,7 @@ function TrayApp() {
           />
           <div style={{ display: "flex", gap: 6 }}>
             <button type="button" onClick={() => setManualOpen(false)} style={{ flex: 1, padding: 7, borderRadius: 6, border: "1px solid #E2E8F0", background: "#FFF" }}>Cancel</button>
-            <button type="submit" style={{ flex: 1, padding: 7, borderRadius: 6, border: "none", background: "#4F46E5", color: "#FFF", fontWeight: 600 }}>Submit</button>
+            <button type="submit" style={{ flex: 1, padding: 7, borderRadius: 6, border: "none", background: "#FF6600", color: "#FFF", fontWeight: 600 }}>Submit</button>
           </div>
         </form>
       ) : (
@@ -258,7 +259,7 @@ function TrayApp() {
                 padding: "8px 10px",
                 borderRadius: 7,
                 border: "1px solid #E2E8F0",
-                background: snap.state === "paused" ? "#4F46E5" : "#FFFFFF",
+                background: snap.state === "paused" ? "#FF6600" : "#FFFFFF",
                 color: snap.state === "paused" ? "#FFFFFF" : "#0F172A",
                 fontSize: 12,
                 fontWeight: 600,

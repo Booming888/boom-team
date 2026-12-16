@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { ActivityTimelineChart } from "@/components/ActivityTimelineChart";
 import { db, formatHms, StoredInterval } from "@/lib/db";
 import { useWorkspace } from "@/lib/workspaceContext";
@@ -54,6 +55,7 @@ export default function TimelinePage() {
 
   return (
     <AppShell>
+      <AnalyticsGate>
       <div className="space-y-6">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
@@ -124,6 +126,7 @@ export default function TimelinePage() {
           </div>
         </div>
       </div>
+      </AnalyticsGate>
     </AppShell>
   );
 }

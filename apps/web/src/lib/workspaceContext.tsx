@@ -18,12 +18,14 @@ interface WorkspaceContextValue {
   livePeers: PeerPresence[];
   syncStatus: "disconnected" | "connecting" | "connected" | "simulator";
   simulatorActive: boolean;
+  analyticsUnlocked: boolean;
   selectedDate: string;
   selectedEmployeeId: string;
   setSelectedDate: (d: string) => void;
   setSelectedEmployeeId: (id: string) => void;
   toggleSimulator: () => Promise<void>;
   enterDemoMode: () => Promise<void>;
+  completeWorkspaceSetup: () => Promise<void>;
   signOutWorkspace: () => Promise<void>;
   refreshVault: () => Promise<void>;
   vaultVersion: number;
@@ -102,6 +104,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     await refreshVault();
   }, [refreshVault]);
 
+  const completeWorkspaceSetup = useCallback(async () => {
+    const cur = await db.sessions.get("active");
+    if (!cur) return;
+    await db.sessions.update("active", { setupCompleted: true });
+    await refreshVault();
+  }, [refreshVault]);
+
   const signOutWorkspace = useCallback(async () => {
     webrtcSync.disconnect();
     await disableVirtualSimulator();
@@ -134,6 +143,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, [simulatorActive, signOutWorkspace, enterDemoMode]);
 
   const scopedMembers = scopedMembersForViewer(members, session?.currentUser ?? null);
+  const analyticsUnlocked = Boolean(simulatorActive || session?.setupCompleted);
 
   return (
     <WorkspaceContext.Provider
@@ -144,12 +154,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         livePeers,
         syncStatus,
         simulatorActive,
+        analyticsUnlocked,
         selectedDate,
         selectedEmployeeId,
         setSelectedDate,
         setSelectedEmployeeId,
         toggleSimulator,
         enterDemoMode,
+        completeWorkspaceSetup,
         signOutWorkspace,
         refreshVault,
         vaultVersion,

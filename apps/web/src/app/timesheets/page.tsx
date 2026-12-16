@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Download, Printer, Plus, Check, X } from "lucide-react";
 import { ManualTimeRequest, Project } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
+import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { ManualTimeModal } from "@/components/ManualTimeModal";
 import {
   buildTimesheetRows,
@@ -99,6 +100,7 @@ export default function TimesheetsPage() {
 
   return (
     <AppShell>
+      <AnalyticsGate>
       <div className="space-y-6">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
@@ -286,6 +288,7 @@ export default function TimesheetsPage() {
           onSaved={refreshVault}
         />
       </div>
+      </AnalyticsGate>
     </AppShell>
   );
 }

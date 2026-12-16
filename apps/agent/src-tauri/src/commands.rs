@@ -179,13 +179,17 @@ pub async fn pair_with_code_internal(
     invite_code: String,
     email: String,
 ) -> Result<(), String> {
+    let company_code = invite_code.trim().to_uppercase();
+    let identifier = email.trim().to_string();
     let base = signaling_url.trim_end_matches('/');
     let client = reqwest::Client::new();
     let resp = client
         .post(format!("{base}/api/org/pair-device"))
         .json(&serde_json::json!({
-            "inviteCode": invite_code,
-            "email": email,
+            "companyId": company_code,
+            "inviteCode": company_code,
+            "employeeCode": identifier,
+            "email": identifier,
             "deviceId": Uuid::new_v4().to_string(),
         }))
         .send()
