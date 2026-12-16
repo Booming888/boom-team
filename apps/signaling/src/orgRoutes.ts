@@ -581,6 +581,19 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     }
 
     const now = Math.floor(Date.now() / 1000);
+    const maxSeats = config.license?.maxSeats ?? 25;
+    const pairedOtherSeats = config.members.filter(
+      (m) => m.id !== member.id && Boolean(m.deviceId)
+    ).length;
+    if (!member.deviceId && pairedOtherSeats >= maxSeats) {
+      return jsonResponse(
+        {
+          ok: false,
+          error: `Seat limit reached (${pairedOtherSeats}/${maxSeats} employee seats used). Ask your manager to increase seats in Subscription & Billing.`,
+        },
+        402
+      );
+    }
     member.deviceId = deviceId;
     config.updatedAt = now;
     await env.ORG_CONFIG_KV.put(orgKvKey(orgId), JSON.stringify(config));
@@ -760,6 +773,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
           subscription_ended_at?: string | null;
           subscription_cancelled_at?: string | null;
           subscription_failed_at?: string | null;
+          quantity?: number;
           variants?: string;
         };
       };
@@ -774,12 +788,12 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         !subEnded
       ) {
         const variantStr = (gmJson.purchase?.variants || "").toLowerCase();
-        const plan: "pro" | "enterprise" = variantStr.includes("enterprise") ? "enterprise" : "pro";
-        const maxSeats = variantStr.includes("enterprise")
-          ? 500
-          : variantStr.includes("business")
-            ? 100
-            : 25;
+        const qty = Math.max(1, Number(gmJson.purchase?.quantity || 1));
+        const plan: "pro" | "enterprise" =
+          variantStr.includes("enterprise") || variantStr.includes("insights") || variantStr.includes("intelligence")
+            ? "enterprise"
+            : "pro";
+        const maxSeats = variantStr.includes("enterprise") ? Math.max(qty, 50) : qty;
         const rec: IssuedLicenseRecord = {
           keyId,
           plan,
@@ -813,6 +827,95 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     config.updatedAt = now;
     await env.ORG_CONFIG_KV.put(orgKvKey(config.orgId), JSON.stringify(config));
     return jsonResponse({ ok: true, license: nextLicense, config });
+  }
+
+  if (path === "/api/org/refresh-license" && req.method === "POST") {
+    const claims = await authenticateRequest(req, env);
+    if (!claims) return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+    const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(claims.orgId));
+    if (!rawOrg) return jsonResponse({ ok: false, error: "Organization not found." }, 404);
+    const config = OrgConfigSchema.parse(JSON.parse(rawOrg));
+    const keyId = config.license?.keyId?.trim().toUpperCase();
+    if (!keyId || !env.GUMROAD_PRODUCT_ID) {
+      return jsonResponse({ ok: true, license: config.license });
+    }
+    const form = new URLSearchParams();
+    form.set("product_id", env.GUMROAD_PRODUCT_ID);
+    form.set("license_key", keyId);
+    form.set("increment_uses_count", "false");
+    const gmRes = await fetch("https://api.gumroad.com/v2/licenses/verify", {
+      method: "POST",
+      body: form,
+    });
+    const gmJson = (await gmRes.json().catch(() => ({}))) as {
+      success?: boolean;
+      purchase?: {
+        refunded?: boolean;
+        chargebacked?: boolean;
+        subscription_ended_at?: string | null;
+        subscription_failed_at?: string | null;
+        quantity?: number;
+        variants?: string;
+      };
+    };
+    const now = Math.floor(Date.now() / 1000);
+    if (gmRes.ok && gmJson.success && gmJson.purchase) {
+      const subEnded = Boolean(
+        gmJson.purchase.refunded ||
+          gmJson.purchase.chargebacked ||
+          gmJson.purchase.subscription_ended_at ||
+          gmJson.purchase.subscription_failed_at
+      );
+      const qty = Math.max(1, Number(gmJson.purchase.quantity || 1));
+      const variantStr = (gmJson.purchase.variants || "").toLowerCase();
+      const plan: "pro" | "enterprise" =
+        variantStr.includes("enterprise") || variantStr.includes("insights") || variantStr.includes("intelligence")
+          ? "enterprise"
+          : "pro";
+      config.license = {
+        keyId,
+        plan,
+        status: subEnded ? "suspended" : "active",
+        maxSeats: variantStr.includes("enterprise") ? Math.max(qty, 50) : qty,
+        expiresAt: null,
+        activatedAt: config.license?.activatedAt ?? now,
+      };
+      config.updatedAt = now;
+      await env.ORG_CONFIG_KV.put(orgKvKey(config.orgId), JSON.stringify(config));
+    }
+    return jsonResponse({ ok: true, license: config.license, config });
+  }
+
+  if (path === "/api/webhooks/gumroad" && req.method === "POST") {
+    const rawBody = await req.text();
+    const params = new URLSearchParams(rawBody);
+    const productId = params.get("product_id") || "";
+    const keyId = (params.get("license_key") || "").trim().toUpperCase();
+    if (!keyId || (env.GUMROAD_PRODUCT_ID && productId !== env.GUMROAD_PRODUCT_ID)) {
+      return jsonResponse({ ok: false, error: "Ignored" }, 200);
+    }
+    const rawLic = await env.ORG_CONFIG_KV.get(licenseKvKey(keyId));
+    if (!rawLic) return jsonResponse({ ok: true, status: "unassigned" });
+    const lic = JSON.parse(rawLic) as IssuedLicenseRecord;
+    const refunded = params.get("refunded") === "true" || params.get("chargebacked") === "true";
+    const ended = Boolean(params.get("ended_at") || params.get("subscription_ended_at"));
+    const qty = Math.max(1, Number(params.get("quantity") || lic.maxSeats || 1));
+    lic.maxSeats = qty;
+    lic.status = refunded || ended ? "revoked" : "active";
+    await env.ORG_CONFIG_KV.put(licenseKvKey(keyId), JSON.stringify(lic));
+    if (lic.assignedOrgId) {
+      const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(lic.assignedOrgId));
+      if (rawOrg) {
+        const config = OrgConfigSchema.parse(JSON.parse(rawOrg));
+        if (config.license) {
+          config.license.maxSeats = qty;
+          config.license.status = refunded || ended ? "suspended" : "active";
+          config.updatedAt = Math.floor(Date.now() / 1000);
+          await env.ORG_CONFIG_KV.put(orgKvKey(config.orgId), JSON.stringify(config));
+        }
+      }
+    }
+    return jsonResponse({ ok: true });
   }
 
   // Master Developer Admin Routes
