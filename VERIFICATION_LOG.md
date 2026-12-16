@@ -127,3 +127,10 @@
   - **Cross-Page Exact Math Proof:** Confirmed Alice Wang renders identical `07:00:00` and `100%` across `/dashboard`, `/employee?id=sim_alice`, and `/timesheets`.
   - **Interactive Flows Verified:** Period Comparison delta pills (`kpi-tracked-delta`, `kpi-prod-delta`), Roster search & sort, Collapsible sidebar (`<= 80px` collapsed), `⌘K` Command Palette employee jump, Notifications popover Escape/toggle, CSV + JSON downloads, Manual Time inverted-window (`15:00` → `13:00`) validation rejection + approval, Screenshots Distraction filter + Lightbox, Settings 4-tab hub + malformed/valid AI JSON handling, Billing Monthly (`$100`) vs Annual (`$80` / save `$240`) math, and EN / 简中 / 繁中 language switching.
   - **Adversarial & Viewport Audit:** Zero-record date range (`2020-01-01` → `00:00:00` / `0%`, zero `NaN`/`Infinity`), invalid URL params (`/employee?id=NON_EXISTENT_USER_999`, `/login?mode=invalid_hack_mode`), rapid double-click fuzzing, and **0 horizontal overflow across `1440px`, `1024px`, and `390px` (iPhone)** on all 11 tested routes.
+
+---
+
+## V3 Phase 1 — Discovery & Baseline State (`2026-12-17`)
+- Created branch `autopilot/100x-live-sales-20261217` from verified `autopilot/10x-live-sales-20261217` (`edb3e81`).
+- Baseline gates verified clean: `pnpm typecheck` (`0`, 5/5) · `pnpm lint` (`0`, 57 files) · `pnpm test` (`0`, 8/8 tests).
+- Locked V3 backlog (`V3-P0-1` through `V3-P2-2`) in `FEATURE_MAP.md`.
