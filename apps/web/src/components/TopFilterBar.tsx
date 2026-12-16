@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -34,6 +34,15 @@ export function TopFilterBar() {
   const { tx } = useI18n();
   const onEmployeePage = pathname === "/employee";
   const [notifOpen, setNotifOpen] = useState(false);
+
+  useEffect(() => {
+    if (!notifOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setNotifOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [notifOpen]);
 
   const {
     session,
@@ -238,7 +247,7 @@ export function TopFilterBar() {
               data-testid="notifications-bell-btn"
               onClick={() => setNotifOpen((v) => !v)}
               aria-label="Notifications"
-              className="relative inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[#E5E7EB] bg-[#F8F9FC] text-zinc-600 hover:border-[#FF6600] hover:text-[#09090B]"
+              className="relative z-40 inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[#E5E7EB] bg-[#F8F9FC] text-zinc-600 hover:border-[#FF6600] hover:text-[#09090B]"
             >
               <Bell className="w-4 h-4" />
               {notifSummary.total > 0 && (

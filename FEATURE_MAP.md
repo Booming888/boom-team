@@ -102,18 +102,18 @@ Brand primary `#FF6600` (explicitly defined in `apps/web/src/app/globals.css`) i
   - `/timeline`: direct date selector synced with range + responsive ECharts tooltip & benchmark summary strip.
   - `/screenshots`: search/filter by employee, app/domain, and distraction/procrastination captures; accurate copy (clear screenshots default, optional blur).
   - `/employee`: unified exact KPIs, JSON + CSV evidence export, clean empty states.
-- [ ] **P1-4: Journey 3 — 2-Minute Commercial Onboarding, Team Roster, Modular Settings Hub & Billing/Plans (`/onboarding`, `/team`, `/download`, `/settings`, `/billing`)**
+- [VERIFIED] **P1-4: Journey 3 — 2-Minute Commercial Onboarding, Team Roster, Modular Settings Hub & Billing/Plans (`/onboarding`, `/team`, `/download`, `/settings`, `/billing`)**
   - Fix stale `v1.1.0` macOS/Linux installer URLs & `PulseLite` copy across `onboarding/page.tsx` and `download/page.tsx` -> consistent `v1.1.4` `BOOM TEAM`.
   - Add search, sort, and CSV export on `/team` roster + full tri-lingual (`tx()`) coverage across `/team`, `/onboarding`, `/timesheets`, `/settings`.
   - Organize `/settings` into a clean modular tab/section hub (`AI Rules & Classification Matrix`, `Tracking Policy`, `Backup & Cloud Sync`, `Roles & Access`) preserving 100% of existing settings & backup/restore functionality.
   - Polish `/billing` pricing & seat calculator with transparent monthly vs annual savings breakdown, live seat utilization bar, add-on/enterprise callout, and reliable Gumroad checkout + license key activation/sync.
 
 ### P2 — UI Polish, State Integrity & Isolated Live-Sales Demo Mode
-- [ ] **P2-1: Zero-Pollution Isolated Live-Sales Sample Demo Mode (`demoStore.ts` + `workspaceContext.tsx`)**
+- [VERIFIED] **P2-1: Zero-Pollution Isolated Live-Sales Sample Demo Mode (`demoSandbox.ts` + `workspaceContext.tsx`)**
   - Refactor Demo Mode to run from an **isolated in-memory sandbox dataset** (never overwriting or mutating real customer IndexedDB tables `sessions`, `intervals`, `screenshots`, `members`, `projects`), so sales reps or signed-in managers can toggle **Live Sales Demo** safely anytime and return to their real workspace with 100% data preserved.
   - Update sample dataset to native BOOM TEAM terminology (`BOOM TEAM`, `v1.1.4`, `900s` interval, realistic multi-day & previous-period intervals so period comparison, timelines, screenshots, procrastination alerts, unclassified apps, and manual time requests all shine out of the box).
-- [ ] **P2-2: Intentional Skeleton Loaders, Empty States & Zero Dead Controls Audit**
+- [VERIFIED] **P2-2: Intentional Skeleton Loaders, Empty States & Zero Dead Controls Audit**
   - Geometry-matched skeleton loaders while IndexedDB hydrates, minimalist empty states with actionable CTAs, consistent `focus-visible` rings, loading spinners, and toast confirmations on every button/modal.
   - Verify `1440px`, `1024px`, and `390px` viewports with zero horizontal overflow or clipped modals.
-- [ ] **P2-3: Adversarial E2E Verification, Proof Dossier & Branch Push**
+- [VERIFIED] **P2-3: Adversarial E2E Verification, Proof Dossier & Branch Push**
   - Crawl all 15 routes with headless Playwright Chromium, test critical flows + adversarial edge cases (empty inputs, zero-record dates, double-clicks, invalid URL params, unauthorized guards, legacy/null rows), pass all static + unit + E2E gates, and push `autopilot/10x-live-sales-20261217`.

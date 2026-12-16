@@ -103,3 +103,27 @@
 - **Modular 4-Section Settings Hub (`settings/page.tsx`):** Organized into `AI Rules & Matrix`, `Tracking Policy`, `Backup & Cloud Sync`, and `Roles & Access` preserving 100% of existing settings, AI JSON classifier, rules versioning, `.zip` backup/restore, Google Drive BYOS, and RBAC editor.
 - **Commercial Billing & Plan Hub (`billing/page.tsx`):** Added live seat-utilization progress meter, transparent Monthly (`$10/seat`) vs Annual (`$8/seat`, 20% annual savings calculation via centralized `calculateSubscriptionPricing`), 50+ Enterprise MSI rollout calculator shortcut, working Gumroad checkout URL builder, and License Key (`金鑰ID`) activation/sync with toast feedback.
 - Gate run: `pnpm typecheck` (`0`) · `pnpm lint` (`0`, 57 files) · `pnpm test` (`0`, 8/8 passed) · `pnpm build` (`0`, 18/18 Next.js static pages).
+
+---
+
+## Phase 6 — Adversarial Runtime Verification & Proof Dossier (`2026-12-17`)
+
+### Runtime Bug Found & Fixed During Headless Browser Crawl
+- **Notifications Popover Escape & Toggle Intercept (`TopFilterBar.tsx`):** Pressing `Escape` did not close the Notifications popover and the full-screen backdrop (`z-30`) intercepted repeated clicks on the bell icon. Fixed by binding `Escape` key dismissal and elevating the bell toggle button to `relative z-40`.
+
+### Full Static Gate Results (Post-Fix)
+- `pnpm typecheck` → **PASS (`exit 0`, 5/5 tasks)**
+- `pnpm lint` → **PASS (`exit 0`, 0 violations across 57 TypeScript/TSX files)**
+- `pnpm test` → **PASS (`exit 0`, 8/8 unit tests passed: 6 protocol + 2 signaling)**
+- `pnpm build` → **PASS (`exit 0`, 4/4 packages, 18/18 Next.js static pages)**
+
+### Headless Chromium Playwright Crawl & Adversarial Fuzzing (`verify_autopilot_v2.py`)
+- **Method:** Real headless Chromium (Python Playwright) serving production `apps/web/out` via local static HTTP server.
+- **Result:** **ALL PASS (`exit 0`) — 0 `console.error`, 0 uncaught `pageerror`, 0 HTTP >=400 errors.**
+  - All 15 routes crawled (`HTTP 200`): `/`, `/login`, `/glossary`, `/download`, `/admin`, `/dashboard`, `/employee`, `/timeline`, `/timesheets`, `/screenshots`, `/projects`, `/team`, `/onboarding`, `/settings`, `/billing`.
+  - Verified exact `v1.1.4` Windows & macOS links on `/download` (zero stale `v1.1.0`).
+  - Verified unauthorized `/dashboard` blocked cleanly by `AnalyticsGate`.
+  - **Zero-Pollution Demo Isolation Proof:** Seeded synthetic real customer `"Real Production Corp"` into Dexie `pulselite_manager_vault`, launched Isolated Sales Demo Mode, confirmed Demo UI rendered while IndexedDB still had `orgName === "Real Production Corp"` and `intervalCount === 0`, exited Demo Mode and verified `"Real Production Corp"` returned 100% intact.
+  - **Cross-Page Exact Math Proof:** Confirmed Alice Wang renders identical `07:00:00` and `100%` across `/dashboard`, `/employee?id=sim_alice`, and `/timesheets`.
+  - **Interactive Flows Verified:** Period Comparison delta pills (`kpi-tracked-delta`, `kpi-prod-delta`), Roster search & sort, Collapsible sidebar (`<= 80px` collapsed), `⌘K` Command Palette employee jump, Notifications popover Escape/toggle, CSV + JSON downloads, Manual Time inverted-window (`15:00` → `13:00`) validation rejection + approval, Screenshots Distraction filter + Lightbox, Settings 4-tab hub + malformed/valid AI JSON handling, Billing Monthly (`$100`) vs Annual (`$80` / save `$240`) math, and EN / 简中 / 繁中 language switching.
+  - **Adversarial & Viewport Audit:** Zero-record date range (`2020-01-01` → `00:00:00` / `0%`, zero `NaN`/`Infinity`), invalid URL params (`/employee?id=NON_EXISTENT_USER_999`, `/login?mode=invalid_hack_mode`), rapid double-click fuzzing, and **0 horizontal overflow across `1440px`, `1024px`, and `390px` (iPhone)** on all 11 tested routes.
