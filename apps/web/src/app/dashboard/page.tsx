@@ -16,6 +16,7 @@ import {
   PauseCircle,
   Search,
   Sparkles,
+  Table2,
   TrendingUp,
   UserPlus,
   Users,
@@ -24,6 +25,7 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { AddEmployeeModal } from "@/components/AddEmployeeModal";
+import { CardLiveState, EmployeePulseCard } from "@/components/EmployeePulseCard";
 import { HelpTip } from "@/components/HelpTip";
 import { EmptyStateCard, KpiSkeletonGrid, TableSkeleton } from "@/components/StatePrimitives";
 import { TeamComparisonChart } from "@/components/TeamComparisonChart";
@@ -39,6 +41,7 @@ import {
   formatHms,
   isInDateRange,
   safePct,
+  summarizeEmployeeCardMetrics,
   summarizeIntervals,
 } from "@/lib/db";
 import { useI18n } from "@/lib/i18n";
@@ -48,6 +51,7 @@ import { useWorkspace } from "@/lib/workspaceContext";
 type WidgetId = "kpis" | "alerts" | "breakdown" | "roster";
 type StatusFilter = "all" | "active" | "meeting" | "idle" | "offline" | "pending_setup";
 type SortCol = "name" | "state" | "tracked" | "productivePct";
+type RosterViewMode = "cards" | "table";
 
 interface WidgetPref {
   id: WidgetId;
@@ -56,11 +60,12 @@ interface WidgetPref {
 
 const DEFAULT_LAYOUT: WidgetPref[] = [
   { id: "kpis", visible: true },
+  { id: "roster", visible: true },
   { id: "alerts", visible: true },
   { id: "breakdown", visible: true },
-  { id: "roster", visible: true },
 ];
-const LAYOUT_STORAGE_KEY = "boomteam_dash_layout_v1";
+const LAYOUT_STORAGE_KEY = "boomteam_dash_layout_v2";
+const ROSTER_VIEW_STORAGE_KEY = "boomteam_roster_view_v1";
 
 export default function DashboardPage() {
   const { tx } = useI18n();
@@ -85,7 +90,8 @@ export default function DashboardPage() {
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [layout, setLayout] = useState<WidgetPref[]>(DEFAULT_LAYOUT);
 
-  // Roster interactive search, status filter, and sort
+  // Roster interactive search, status filter, sort, and persistent Cards [Default] / Table view
+  const [rosterView, setRosterView] = useState<RosterViewMode>("cards");
   const [rosterSearch, setRosterSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [sortCol, setSortCol] = useState<SortCol>("tracked");
@@ -100,10 +106,23 @@ export default function DashboardPage() {
           setLayout(parsed);
         }
       }
+      const savedView = localStorage.getItem(ROSTER_VIEW_STORAGE_KEY);
+      if (savedView === "cards" || savedView === "table") {
+        setRosterView(savedView);
+      }
     } catch {
       // Ignore storage error
     }
   }, []);
+
+  function updateRosterView(nextView: RosterViewMode) {
+    setRosterView(nextView);
+    try {
+      localStorage.setItem(ROSTER_VIEW_STORAGE_KEY, nextView);
+    } catch {
+      // Ignore storage error
+    }
+  }
 
   function updateLayout(next: WidgetPref[]) {
     setLayout(next);
@@ -203,14 +222,32 @@ export default function DashboardPage() {
   );
 
   const rosterRows = useMemo(() => {
+    const intervalsByEmp = new Map<string, typeof intervals>();
+    for (const iv of intervals) {
+      if (!visibleIds.has(iv.employeeId)) continue;
+      const arr = intervalsByEmp.get(iv.employeeId) ?? [];
+      arr.push(iv);
+      intervalsByEmp.set(iv.employeeId, arr);
+    }
+
     const rows = visibleMembers.map((m) => {
       const p = peerMap.get(m.id);
       const wm = watermarks.get(m.id);
       const isPendingSetup = !p && !m.deviceId && !wm;
-      const state: StatusFilter = (p?.state ??
-        (isPendingSetup ? "pending_setup" : "offline")) as StatusFilter;
-      const empSummary = summarizeIntervals(
-        filteredIntervals.filter((iv) => iv.employeeId === m.id)
+      const state: CardLiveState = (p?.state === "active" ||
+        p?.state === "meeting" ||
+        p?.state === "idle"
+        ? p.state
+        : isPendingSetup
+          ? "pending_setup"
+          : "offline");
+      const empRangeIntervals = filteredIntervals.filter((iv) => iv.employeeId === m.id);
+      const empSummary = summarizeIntervals(empRangeIntervals);
+      const cardMetrics = summarizeEmployeeCardMetrics(
+        intervalsByEmp.get(m.id) ?? [],
+        dateTo,
+        dateFrom,
+        dateTo
       );
       const empSec =
         empSummary.totalTrackedSec > 0
@@ -226,6 +263,7 @@ export default function DashboardPage() {
         isPendingSetup,
         state,
         empSec,
+        cardMetrics,
         productivityPct: empSummary.productivityPct,
       };
     });
@@ -255,7 +293,21 @@ export default function DashboardPage() {
       if (sortCol === "productivePct") return (a.productivityPct - b.productivityPct) * dir;
       return (a.empSec - b.empSec) * dir;
     });
-  }, [visibleMembers, peerMap, watermarks, filteredIntervals, viewingToday, rosterSearch, statusFilter, sortCol, sortDir]);
+  }, [
+    intervals,
+    visibleIds,
+    visibleMembers,
+    peerMap,
+    watermarks,
+    filteredIntervals,
+    dateFrom,
+    dateTo,
+    viewingToday,
+    rosterSearch,
+    statusFilter,
+    sortCol,
+    sortDir,
+  ]);
 
   function toggleSort(col: SortCol) {
     if (sortCol === col) {
@@ -703,7 +755,7 @@ export default function DashboardPage() {
                   className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden"
                 >
                   <div className="px-5 py-4 border-b border-[#E5E7EB] space-y-3">
-                    <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div className="flex items-center justify-between flex-wrap gap-3">
                       <div>
                         <h2 className="font-bold text-sm text-[#09090B]">
                           {tx("Live Employee Workstations", "员工实时工作明细", "員工即時工作明細")}{" "}
@@ -715,16 +767,54 @@ export default function DashboardPage() {
                             : tx("Synced to local browser vault", "已同步至本地控制台", "已同步至本地控制台")}
                         </span>
                       </div>
-                      <div className="relative w-full sm:w-64">
-                        <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
-                        <input
-                          type="text"
-                          value={rosterSearch}
-                          onChange={(e) => setRosterSearch(e.target.value)}
-                          data-testid="roster-search-input"
-                          placeholder={tx("Filter employee, app, domain...", "搜索员工、软件或网站...", "搜尋員工、軟體或網站...")}
-                          className="w-full pl-8 pr-3 py-1.5 border border-[#E5E7EB] rounded-lg text-xs bg-[#F8F9FC] focus:bg-white"
-                        />
+                      <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+                        <div className="relative flex-1 sm:flex-initial sm:w-60">
+                          <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
+                          <input
+                            type="text"
+                            value={rosterSearch}
+                            onChange={(e) => setRosterSearch(e.target.value)}
+                            data-testid="roster-search-input"
+                            placeholder={tx("Filter employee, app, domain...", "搜索员工、软件或网站...", "搜尋員工、軟體或網站...")}
+                            className="w-full pl-8 pr-3 py-1.5 border border-[#E5E7EB] rounded-lg text-xs bg-[#F8F9FC] focus:bg-white"
+                          />
+                        </div>
+
+                        {/* Persistent View Switcher: Cards [Default] | Table */}
+                        <div
+                          className="inline-flex items-center rounded-lg border border-[#E5E7EB] bg-[#F8F9FC] p-0.5 text-xs font-bold shrink-0"
+                          role="group"
+                          aria-label={tx("Switch employee view", "切换展示视图", "切換檢視模式")}
+                        >
+                          <button
+                            type="button"
+                            data-testid="roster-view-cards-btn"
+                            aria-pressed={rosterView === "cards"}
+                            onClick={() => updateRosterView("cards")}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md transition-colors ${
+                              rosterView === "cards"
+                                ? "bg-[#09090B] text-white shadow-xs"
+                                : "text-zinc-600 hover:text-[#09090B]"
+                            }`}
+                          >
+                            <LayoutGrid className="w-3.5 h-3.5" />
+                            {tx("Cards", "卡片", "卡片")}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="roster-view-table-btn"
+                            aria-pressed={rosterView === "table"}
+                            onClick={() => updateRosterView("table")}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md transition-colors ${
+                              rosterView === "table"
+                                ? "bg-[#09090B] text-white shadow-xs"
+                                : "text-zinc-600 hover:text-[#09090B]"
+                            }`}
+                          >
+                            <Table2 className="w-3.5 h-3.5" />
+                            {tx("Table", "列表", "列表")}
+                          </button>
+                        </div>
                       </div>
                     </div>
 
@@ -782,49 +872,48 @@ export default function DashboardPage() {
                         actionHref={!rosterSearch && statusFilter === "all" ? "/onboarding" : undefined}
                       />
                     </div>
+                  ) : rosterView === "cards" ? (
+                    <div
+                      data-testid="roster-cards-grid"
+                      className="p-4 sm:p-5 bg-[#F8F9FC]/60 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
+                    >
+                      {rosterRows.map(({ member: m, peer: p, wm, state, cardMetrics }) => {
+                        const empCode = m.employeeCode || m.email || m.id;
+                        const pairLink = session
+                          ? `boomteam://pair?company=${encodeURIComponent(session.inviteCode)}&emp=${encodeURIComponent(empCode)}`
+                          : "";
+                        return (
+                          <EmployeePulseCard
+                            key={m.id}
+                            member={m}
+                            peer={p}
+                            watermark={wm}
+                            state={state}
+                            metrics={cardMetrics}
+                            pairLink={pairLink}
+                            copiedEmpId={copiedEmpId}
+                            onCopyPairLink={(memberObj, link) => {
+                              void navigator.clipboard.writeText(link);
+                              setCopiedEmpId(memberObj.id);
+                              pushToast(
+                                tx(
+                                  `Copied pairing link for ${memberObj.displayName}.`,
+                                  `已复制 ${memberObj.displayName} 的配对链接。`,
+                                  `已複製 ${memberObj.displayName} 的配對連結。`
+                                ),
+                                "success"
+                              );
+                              setTimeout(() => setCopiedEmpId(""), 2000);
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
                   ) : (
                     <>
-                      {/* Mobile Card Stack */}
-                      <div className="md:hidden divide-y divide-[#E5E7EB]">
-                        {rosterRows.map(({ member: m, peer: p, state, empSec, productivityPct }) => (
-                          <div key={m.id} className="p-4 space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <Link
-                                href={`/employee?id=${encodeURIComponent(m.id)}`}
-                                className="flex items-center gap-2.5 group"
-                              >
-                                <div className="w-8 h-8 rounded-full bg-[#09090B] text-[#FF6600] font-bold text-xs grid place-items-center shrink-0">
-                                  {m.displayName.slice(0, 2).toUpperCase()}
-                                </div>
-                                <div>
-                                  <div className="font-bold text-sm text-[#09090B] group-hover:text-[#FF6600] group-hover:underline">
-                                    {m.displayName}
-                                  </div>
-                                  <div className="text-[11px] font-mono text-zinc-500">
-                                    {m.employeeCode || m.id} · {m.teamId}
-                                  </div>
-                                </div>
-                              </Link>
-                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#F8F9FC] border border-[#E5E7EB] text-[#09090B]">
-                                {state === "pending_setup" ? tx("Pending Setup", "待绑定", "待綁定") : state}
-                              </span>
-                            </div>
-                            <div className="flex items-center justify-between text-xs pt-1">
-                              <span className="text-zinc-600 truncate max-w-[60%]">
-                                {p?.currentApp || "--"}
-                                {p?.currentTitle ? ` — ${p.currentTitle}` : p?.currentDomain ? ` · ${p.currentDomain}` : ""}
-                              </span>
-                              <span className="font-mono font-bold text-[#09090B] tabular-nums">
-                                {formatHms(empSec)} · <span className="text-[#FF6600]">{productivityPct}%</span>
-                              </span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Desktop Sortable Table View */}
-                      <div className="hidden md:block overflow-x-auto">
-                        <table className="w-full text-left text-sm">
+                      {/* Responsive Data Table View (Secondary Toggle) */}
+                      <div data-testid="roster-table-view" className="overflow-x-auto">
+                        <table className="w-full text-left text-sm min-w-[760px]">
                           <thead className="bg-[#F8F9FC] text-[11px] uppercase tracking-wider text-zinc-500 border-b border-[#E5E7EB]">
                             <tr>
                               <th className="px-5 py-3 font-semibold">

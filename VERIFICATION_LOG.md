@@ -138,16 +138,17 @@
 
 ---
 
-## V3 Phase 2 — P0 Additive Schemas, 6-Digit Email OTP, Super Admin Portal & Gumroad Webhook Engine
+## V3 Phase 3 — P1 Rectangular Employee Card View + Data Table Toggle
+- **Competing Architectures Considered:**
+  1. *Option A — Compact Square Avatar Tiles + Slide-over Drawer:* Requires clicking each employee to inspect daily/weekly volume and productivity breakdown; weak 2-second scannability.
+  2. *Option B (SELECTED) — Wide Landscape Rectangular `EmployeePulseCard` Grid (`grid-cols-1 md:grid-cols-2 xl:grid-cols-3`) + Persistent `Cards` [Default] / `Table` Switcher:* Combines pulsing live state pill, right-aligned tabular `Utilization %`, live app/domain/title strip (or last-seen timestamp), Daily vs. Weekly totals + Mon–Sun 7-day sparkline mini-bars, and full-width proportional stacked productivity bar (`#22C55E | #818CF8 | #EF4444 | #D1D5DB`) with hover tooltips. Shares exact `summarizeEmployeeCardMetrics` + `summarizeIntervals` math with the secondary sortable Table view and CSV/JSON exports.
 - **Delivered:**
-  - `.env.example`, `apps/signaling/.dev.vars.example`, `apps/web/.env.example` documenting Resend, Gumroad, `TRIAL_DAYS`, `ADMIN_EMAILS`, `ADMIN_SECRET`, `JWT_SECRET`.
-  - Strictly additive optional schema fields across `packages/protocol/src/models.ts`, `apiSchemas.ts`, `apps/web/src/lib/db.ts`, `orgApi.ts`, `subscription.ts` (zero regression; existing legacy users grandfathered verified).
-  - `apps/signaling/src/email.ts` + `apps/signaling/src/orgRoutes.ts`: 6-digit cryptographically random OTP, 60s cooldown, 10-min expiry, max 5 attempts, console/preview fallback, `ADMIN_EMAILS` JWT + `X-Admin-Secret` dual-gated Super Admin routes (`GET /api/admin/overview`, `POST /api/admin/org-action`, `PATCH /api/admin/org-subscription`), rolling KV `audit:events`, and full Gumroad lifecycle webhook (form-urlencoded + JSON, `GUMROAD_SELLER_ID` 403 guard, `workspace_id`/`license_key`/`email` matching, `sale`/`subscription_updated`/`payment_failed`/`subscription_cancelled`/`refunded`).
-  - `apps/web/src/components/OtpSixBoxInput.tsx` + `apps/web/src/app/login/page.tsx`: 6-box auto-advancing OTP input with paste/backspace/arrow support & 60s timer.
-  - `apps/web/src/app/admin/page.tsx`: Full 3-tab Super Admin Control Panel (`Companies & Subscriptions`, `License Keys`, `Webhook & Auth Audit Log`) with search, status pills, 1-click `Force Verify`, `Resend OTP`, `+7d Trial`, `Set Limit`, `Grant`, `Revoke`.
-  - `packages/protocol/src/analytics.ts`: Added `buildGumroadCheckoutUrl()`, `formatShortHm()`, and `summarizeEmployeeCardMetrics()`.
+  - `apps/web/src/components/EmployeePulseCard.tsx`
+  - `apps/web/src/app/dashboard/page.tsx`: Default `Cards` view + persistent `Table` toggle (`boomteam_roster_view_v1`), elevated roster right below top KPIs, sharing live filters/search/sort/exports.
+  - `apps/web/src/lib/demoSandbox.ts`: Enriched isolated in-memory sandbox across Mon–Sun rolling week (`0..-6`, `-8`) for vivid 7-day sparklines.
+  - Hardened `apps/signaling/src/orgRoutes.ts` (`isSuperAdmin` explicit boolean on member records) & `packages/protocol/src/models.ts`.
 - **Verification Gate (`exit 0`):**
   - `pnpm typecheck`: 5/5 packages passed.
-  - `pnpm lint`: 0 violations across 59 TypeScript/TSX files.
-  - `pnpm test`: 11/11 tests passed (`@pulselite/protocol`: 8/8, `@pulselite/signaling`: 3/3).
-  - `pnpm build`: all 4 packages built + 18 static Next.js routes exported cleanly.
+  - `pnpm lint`: 0 violations across 60 TypeScript/TSX files.
+  - `pnpm test`: 11/11 tests passed.
+  - `pnpm build`: all 4 packages built + 18 static routes exported cleanly.

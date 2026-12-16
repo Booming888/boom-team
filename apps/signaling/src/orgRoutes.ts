@@ -464,7 +464,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       teamId: "default",
       joinedAt: now,
       emailVerifiedAt: now,
-      ...(isSuperAdmin ? { isSuperAdmin: true } : {}),
+      isSuperAdmin,
     };
 
     const config: OrgConfig = {
@@ -596,6 +596,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       role: "employee",
       teamId: config.teams[0]?.id || "default",
       joinedAt: now,
+      isSuperAdmin: false,
     };
 
     config.members.push(member);

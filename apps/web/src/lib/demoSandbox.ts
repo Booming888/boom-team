@@ -245,13 +245,16 @@ export function buildDemoSandbox(): DemoSandboxData {
   for (const p of patterns) {
     let todayTotal = 0;
 
-    // Seed Today (0), Yesterday (-1), -2d, -3d, and -8d so Period Comparisons always have real prior data!
-    for (const dayOffset of [0, -1, -2, -3, -8]) {
+    // Seed full rolling 7-day week (0..-6) + -8d so Mon-Sun sparklines & Period Comparisons are vivid!
+    for (const dayOffset of [0, -1, -2, -3, -4, -5, -6, -8]) {
       const dayMidnight = localDayStartEpoch(dayOffset);
       for (const slot of p.slots) {
-        // Vary yesterday slightly so period-over-period delta shows realistic +/- change
+        // Vary daily hours slightly so sparklines and period-over-period delta show realistic shape
         if (dayOffset === -1 && p.emp.id === "sim_david" && slot.startHr === 14) continue;
-        if (dayOffset <= -2 && slot.startHr > 13) continue;
+        if ((dayOffset === -2 || dayOffset === -4) && slot.startHr > 13) continue;
+        if (dayOffset === -5 && p.emp.id !== "sim_alice" && slot.startHr > 11) continue;
+        if (dayOffset === -6 && slot.startHr > 10) continue;
+        if (dayOffset === -8 && slot.startHr > 13) continue;
         for (let m = slot.startHr * 60; m < slot.endHr * 60; m += 5) {
           const ts = dayMidnight + m * 60;
           const title =

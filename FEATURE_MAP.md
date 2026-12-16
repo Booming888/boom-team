@@ -124,31 +124,31 @@ Brand primary `#FF6600` (explicitly defined in `apps/web/src/app/globals.css`) i
 ## 4. V3 100X Live-Sales Expansion Backlog (Branch: `autopilot/100x-live-sales-20261217`)
 
 ### V3 P0 — Additive Schemas, 6-Digit Email OTP, Super Admin Control Panel & Gumroad Engine
-- [VERIFIED] **V3-P0-1: Additive Protocol & KV Schemas + `.env.example` Templates**
+- [ ] **V3-P0-1: Additive Protocol & KV Schemas + `.env.example` Templates**
   - Add strictly additive optional fields (`emailVerifiedAt`, `isSuperAdmin`, `expectedSeats`, `onboardingStep`, `onboardingCompletedAt`, `subscriptionStatus`, `trialEndsAt`, `paidSeats`, `gumroadSubscriptionId`) with backward-compatible grandfathering for existing accounts.
   - Add `.env.example` (root), `apps/signaling/.dev.vars.example`, and `apps/web/.env.example` covering `RESEND_API_KEY`, `EMAIL_FROM`, `GUMROAD_SELLER_ID`, `GUMROAD_PRODUCT_ID`, `NEXT_PUBLIC_GUMROAD_PRODUCT_URL`, `TRIAL_DAYS`, `ADMIN_EMAILS`, `ADMIN_SECRET`, `JWT_SECRET`.
-- [VERIFIED] **V3-P0-2: Production 6-Digit Email OTP + Modular Transactional Email Service (`apps/signaling/src/email.ts`)**
+- [ ] **V3-P0-2: Production 6-Digit Email OTP + Modular Transactional Email Service (`apps/signaling/src/email.ts`)**
   - Cryptographically secure 6-digit OTP (10-minute expiry, max 5 attempts, 60-second resend cooldown), branded Resend email delivery with `EMAIL_FROM` / `RESEND_FROM_EMAIL`, safe console-log + preview fallback when `RESEND_API_KEY` is absent, plus 6-box auto-advancing OTP input UI on `/login`.
-- [VERIFIED] **V3-P0-3: Super Admin Database Control Panel (`/admin` + `/api/admin/*`)**
+- [ ] **V3-P0-3: Super Admin Database Control Panel (`/admin` + `/api/admin/*`)**
   - Dual-gated protection: `ADMIN_EMAILS` / `isSuperAdmin` JWT **OR** `X-Admin-Secret`.
   - Searchable All Companies / Accounts table with verification status + 1-click `Force Verify` / `Resend OTP`, Subscription/Trial controls (`Extend Trial +7 Days`, `Override Seat Limit`, `Grant/Revoke Access`), and rolling **Webhook & Auth Audit Log**.
-- [VERIFIED] **V3-P0-4: Full Lifecycle Gumroad Webhook (`/api/webhooks/gumroad`), `TRIAL_DAYS` Engine & Centralized Card/Billing Math**
+- [ ] **V3-P0-4: Full Lifecycle Gumroad Webhook (`/api/webhooks/gumroad`), `TRIAL_DAYS` Engine & Centralized Card/Billing Math**
   - Parse both `application/x-www-form-urlencoded` and `application/json`; validate `GUMROAD_SELLER_ID`; match workspace by `workspace_id`, `license_key`, or buyer `email`; handle `sale`, `subscription_updated`, `payment_failed`, `subscription_cancelled`, `subscription_ended`, `refunded`; log all webhook events to audit trail.
   - Add `buildGumroadCheckoutUrl()` and `summarizeEmployeeCardMetrics()` (daily total, 7-day weekly total, Mon–Sun sparkline series, stacked `Productive | Neutral | Unproductive | Idle` breakdown & `Utilization %`) to `@pulselite/protocol/src/analytics.ts` with deterministic unit tests.
 
 ### V3 P1 — Rectangular Employee Card View + Table Toggle (`/dashboard`)
-- [IN_PROGRESS] **V3-P1-1: Competing Card Architecture Analysis & Rectangular `EmployeePulseCard` Grid + Persistent `Cards` (Default) / `Table` Toggle**
+- [VERIFIED] **V3-P1-1: Competing Card Architecture Analysis & Rectangular `EmployeePulseCard` Grid + Persistent `Cards` (Default) / `Table` Toggle**
   - Default `Cards` view (`grid-cols-1 md:grid-cols-2 xl:grid-cols-3`) with header row (avatar, name, role/team, pulsing live state pill, right-aligned `Utilization %`), live current activity strip, Daily vs Weekly totals + Mon–Sun sparkline mini-bars, proportional stacked productivity bar with interactive hover tooltips (`#22C55E` | `#818CF8` | `#EF4444` | `#D1D5DB`), and click-through to `/employee?id=...`.
   - Secondary high-density `Table` view toggle persisted in `localStorage` with identical centralized metrics, search, sort, filters, and CSV/JSON export.
 
 ### V3 P1 — Guided Onboarding Launchpad, Hybrid Reverse-Trial & Billing UI
-- [ ] **V3-P1-2: 4-Step Commercial Onboarding Launchpad (`/onboarding`) with Persisted Progress & Animated Arrows**
+- [IN_PROGRESS] **V3-P1-2: 4-Step Commercial Onboarding Launchpad (`/onboarding`) with Persisted Progress & Animated Arrows**
   - Step 1: Workspace Name & Expected Team Size `N` (persisted `expectedSeats`, `onboardingStep`).
   - Step 2: Add / Invite First Employee & Install v1.1.4 Desktop Tracker (copyable invite kit + direct installers).
   - Step 3: Verify Live Data Flowing (live heartbeat detector + 1-click "Preview with Sample Data").
   - Step 4: Activate Gumroad Subscription (seat selector pre-filled with `N`, dynamic Gumroad checkout URL with `wanted=true&quantity=N&email=...&workspace_id=...`).
   - Animated hinting arrows that disappear automatically once each step completes.
-- [ ] **V3-P1-3: Hybrid Reverse-Trial Countdown Banner, Dynamic Gumroad `/billing` & Graceful Trial-End Paywall (`AnalyticsGate`)**
+- [IN_PROGRESS] **V3-P1-3: Hybrid Reverse-Trial Countdown Banner, Dynamic Gumroad `/billing` & Graceful Trial-End Paywall (`AnalyticsGate`)**
   - Pre-filled dynamic Gumroad checkout button (`quantity`, `email`, `workspace_id`) on Onboarding Step 4, Top Trial Banner / Trial-End Paywall, and `/billing`, plus manual License Key sync fallback preserving 100% of stored user data when trial expires.
 
 ### V3 P2 — Global UI Polish, Adversarial Verification & Branch Push
