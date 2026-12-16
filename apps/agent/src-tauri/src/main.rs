@@ -7,6 +7,7 @@ mod db;
 mod idle;
 mod sync_engine;
 mod tracker;
+mod updater;
 
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
@@ -76,11 +77,13 @@ fn main() {
     let is_paired = !vault.get_kv("device_token").unwrap_or_default().is_empty();
     let policy_mode = vault.get_policy().mode;
 
+    updater::ensure_windows_autostart();
     tracker::spawn_tracker_loop(vault.clone(), live.clone());
     capture::spawn_capture_loop(vault.clone(), live.clone());
     sync_engine::spawn_sync_loop(vault.clone(), live.clone());
     backfill::spawn_historical_backfill(vault.clone());
     spawn_retention_pruner(vault.clone());
+    updater::spawn_auto_updater_loop();
 
     let app_state = AppState { vault, live };
 

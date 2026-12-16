@@ -20,7 +20,7 @@ impl Default for PolicyConfig {
             mode: "silent".into(),
             idle_threshold_sec: 300,
             screenshot_interval_sec: 600,
-            blur_enabled: true,
+            blur_enabled: false,
             retention_days: 90,
         }
     }

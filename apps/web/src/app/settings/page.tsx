@@ -41,7 +41,7 @@ export default function SettingsPage() {
   const [search, setSearch] = useState("");
   const [idleSec, setIdleSec] = useState(300);
   const [shotSec, setShotSec] = useState(600);
-  const [blurEnabled, setBlurEnabled] = useState(true);
+  const [blurEnabled, setBlurEnabled] = useState(false);
   const [retentionDays, setRetentionDays] = useState(90);
   const [mode, setMode] = useState<"visible" | "silent">("visible");
 

@@ -689,15 +689,28 @@ export default function DashboardPage() {
                                   {copiedEmpId === m.id ? "Copied" : "Copy Link"}
                                 </button>
                               ) : (
-                                <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-zinc-100 text-zinc-600">
-                                  {wm?.syncSource === "webrtc" || wm?.syncSource === "edge"
-                                    ? "Live Sync"
-                                    : wm?.syncSource === "drive"
-                                      ? "Drive Synced"
-                                      : wm?.syncSource === "simulator"
-                                        ? "Sample Demo"
-                                        : "Saved Locally"}
-                                </span>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-zinc-100 text-zinc-600">
+                                    {wm?.syncSource === "webrtc" || wm?.syncSource === "edge"
+                                      ? "Live Sync"
+                                      : wm?.syncSource === "drive"
+                                        ? "Drive Synced"
+                                        : wm?.syncSource === "simulator"
+                                          ? "Sample Demo"
+                                          : "Saved Locally"}
+                                  </span>
+                                  {p?.agentVersion && (
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${
+                                        p.agentVersion >= "1.0.9"
+                                          ? "bg-emerald-50 text-emerald-700"
+                                          : "bg-amber-50 text-amber-700"
+                                      }`}
+                                    >
+                                      v{p.agentVersion}
+                                    </span>
+                                  )}
+                                </div>
                               )}
                             </td>
                           </tr>

@@ -76,6 +76,7 @@ pub fn spawn_sync_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTrackerSta
                     "currentTitle": title,
                     "currentUrl": full_url,
                     "idleSec": idle_sec,
+                    "agentVersion": env!("CARGO_PKG_VERSION"),
                     "projectId": proj_id,
                     "todayActiveSec": today_sec,
                 },

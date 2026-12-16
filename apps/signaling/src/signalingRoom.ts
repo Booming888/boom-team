@@ -20,6 +20,7 @@ interface AgentSyncBody {
       currentTitle?: string | null;
       currentUrl?: string | null;
       idleSec?: number;
+      agentVersion?: string | null;
       projectId?: string | null;
       todayActiveSec?: number;
     };
@@ -74,6 +75,7 @@ export class SignalingRoom implements DurableObject {
         current_title TEXT,
         current_url TEXT,
         idle_sec INTEGER NOT NULL DEFAULT 0,
+        agent_version TEXT,
         project_id TEXT,
         today_active_sec INTEGER NOT NULL DEFAULT 0,
         last_seen_at INTEGER NOT NULL DEFAULT 0
@@ -118,6 +120,7 @@ export class SignalingRoom implements DurableObject {
       "ALTER TABLE presence_cache ADD COLUMN current_title TEXT",
       "ALTER TABLE presence_cache ADD COLUMN current_url TEXT",
       "ALTER TABLE presence_cache ADD COLUMN idle_sec INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE presence_cache ADD COLUMN agent_version TEXT",
       "ALTER TABLE synced_intervals ADD COLUMN window_title TEXT",
       "ALTER TABLE synced_intervals ADD COLUMN full_url TEXT",
       "ALTER TABLE synced_intervals ADD COLUMN idle_sec INTEGER NOT NULL DEFAULT 0",
@@ -145,8 +148,8 @@ export class SignalingRoom implements DurableObject {
       const pres = payload.presence ?? {};
       sql.exec(
         `INSERT INTO presence_cache (
-           employee_id, display_name, role, team_id, state, current_app, current_domain, current_title, current_url, idle_sec, project_id, today_active_sec, last_seen_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           employee_id, display_name, role, team_id, state, current_app, current_domain, current_title, current_url, idle_sec, agent_version, project_id, today_active_sec, last_seen_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(employee_id) DO UPDATE SET
            display_name = excluded.display_name,
            role = excluded.role,
@@ -157,6 +160,7 @@ export class SignalingRoom implements DurableObject {
            current_title = excluded.current_title,
            current_url = excluded.current_url,
            idle_sec = excluded.idle_sec,
+           agent_version = COALESCE(excluded.agent_version, presence_cache.agent_version),
            project_id = excluded.project_id,
            today_active_sec = excluded.today_active_sec,
            last_seen_at = excluded.last_seen_at`,
@@ -170,6 +174,7 @@ export class SignalingRoom implements DurableObject {
         pres.currentTitle ?? null,
         pres.currentUrl ?? null,
         Number(pres.idleSec ?? 0),
+        pres.agentVersion ?? null,
         pres.projectId ?? null,
         Number(pres.todayActiveSec ?? 0),
         now
@@ -268,6 +273,7 @@ export class SignalingRoom implements DurableObject {
         current_title: string | null;
         current_url: string | null;
         idle_sec: number | null;
+        agent_version: string | null;
         project_id: string | null;
         today_active_sec: number;
         last_seen_at: number;
@@ -296,6 +302,7 @@ export class SignalingRoom implements DurableObject {
         currentTitle: now - p.last_seen_at <= 90 ? p.current_title : null,
         currentUrl: now - p.last_seen_at <= 90 ? p.current_url : null,
         idleSec: now - p.last_seen_at <= 90 ? Number(p.idle_sec ?? 0) : 0,
+        agentVersion: p.agent_version ?? null,
         projectId: p.project_id,
         todayActiveSec: p.today_active_sec,
         lastSeenAt: p.last_seen_at,

@@ -100,7 +100,7 @@ export async function seedVirtualPeersIntoVault(): Promise<PeerPresence[]> {
       mode: "visible",
       idleThresholdSec: 300,
       screenshotIntervalSec: 600,
-      blurEnabled: true,
+      blurEnabled: false,
       retentionDays: 90,
     }),
     teams: [
@@ -224,8 +224,8 @@ export async function seedVirtualPeersIntoVault(): Promise<PeerPresence[]> {
     for (let idx = 0; idx < 3; idx++) {
       const capAt = midnight + (10 + idx * 2) * 3600 + 900;
       const shotId = `${p.emp.id}_shot_${idx}`;
-      const thumbB64 = renderWebpDataUrl(320, 180, `${p.emp.displayName} · ${p.liveApp}`, p.liveDom ?? "Desktop", accent, 3);
-      const fullB64 = renderWebpDataUrl(1280, 720, `${p.emp.displayName} · Full Proof #${idx + 1}`, `${p.liveApp} (${p.liveDom ?? "Local"})`, accent, 6);
+      const thumbB64 = renderWebpDataUrl(320, 180, `${p.emp.displayName} · ${p.liveApp}`, p.liveDom ?? "Desktop", accent, 0);
+      const fullB64 = renderWebpDataUrl(1280, 720, `${p.emp.displayName} · Full Proof #${idx + 1}`, `${p.liveApp} (${p.liveDom ?? "Local"})`, accent, 0);
       await saveFullScreenshotToOpfs(shotId, fullB64);
       shots.push({
         id: shotId,
@@ -233,7 +233,7 @@ export async function seedVirtualPeersIntoVault(): Promise<PeerPresence[]> {
         capturedAt: capAt,
         activeApp: p.liveApp,
         activeDomain: p.liveDom,
-        isBlurred: true,
+        isBlurred: false,
         thumbBase64: thumbB64,
       });
     }
@@ -268,6 +268,8 @@ export async function seedVirtualPeersIntoVault(): Promise<PeerPresence[]> {
       state: p.liveState,
       currentApp: p.liveApp,
       currentDomain: p.liveDom,
+      idleSec: p.liveState === "idle" ? 420 : 8,
+      agentVersion: "1.0.9",
       projectId: p.slots[0]?.proj ?? null,
       todayActiveSec: activeSec,
       lastSeenAt: nowSec,

@@ -126,7 +126,7 @@ export default function TeamAndAccountPage() {
 
   function copyInstallMessage(m: OrgMember) {
     const winUrl =
-      "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.8/PulseLite_1.0.0_x64-setup.exe";
+      "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.9/PulseLite_1.0.9_x64-setup.exe";
     const empCode = m.employeeCode || m.email || m.id;
     const deepLink = `pulselite://pair?company=${encodeURIComponent(companyId)}&emp=${encodeURIComponent(empCode)}`;
     const txt = [
@@ -350,6 +350,7 @@ export default function TeamAndAccountPage() {
                 </thead>
                 <tbody className="divide-y divide-[#E4E4E7]">
                   {members.map((m) => {
+                    const peer = livePeers.find((lp) => lp.employeeId === m.id);
                     const isLive = onlineIds.has(m.id);
                     const isPaired = Boolean(m.deviceId) || isLive;
                     return (
@@ -381,19 +382,32 @@ export default function TeamAndAccountPage() {
                           </select>
                         </td>
                         <td className="px-5 py-3">
-                          {isLive ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
-                              <CheckCircle2 className="w-3 h-3" /> Live
-                            </span>
-                          ) : isPaired ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-zinc-100 text-zinc-700 font-semibold">
-                              Connected (Offline)
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FFF3EB] text-[#FF6600] font-semibold">
-                              Pending Install
-                            </span>
-                          )}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {isLive ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
+                                <CheckCircle2 className="w-3 h-3" /> Live
+                              </span>
+                            ) : isPaired ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-zinc-100 text-zinc-700 font-semibold">
+                                Connected (Offline)
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FFF3EB] text-[#FF6600] font-semibold">
+                                Pending Install
+                              </span>
+                            )}
+                            {peer?.agentVersion && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${
+                                  peer.agentVersion >= "1.0.9"
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-amber-50 text-amber-700"
+                                }`}
+                              >
+                                v{peer.agentVersion}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-5 py-3 text-right">
                           <div className="inline-flex items-center gap-2">

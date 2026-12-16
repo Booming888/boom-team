@@ -8,7 +8,7 @@ import { useI18n } from "@/lib/i18n";
 import { pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
 
 const WINDOWS_EXE_URL =
-  "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.8/PulseLite_1.0.0_x64-setup.exe";
+  "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.9/PulseLite_1.0.9_x64-setup.exe";
 
 interface Props {
   open: boolean;

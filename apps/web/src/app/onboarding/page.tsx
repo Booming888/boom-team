@@ -23,7 +23,7 @@ import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote } from "@/lib/orgAp
 import { useWorkspace } from "@/lib/workspaceContext";
 
 const WINDOWS_EXE_URL =
-  "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.8/PulseLite_1.0.0_x64-setup.exe";
+  "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.9/PulseLite_1.0.9_x64-setup.exe";
 const MAC_DMG_URL =
   "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.4/PulseLite_1.0.0_universal.dmg";
 
@@ -37,7 +37,7 @@ export default function OnboardingPage() {
   const [workEnd, setWorkEnd] = useState("18:00");
   const [idleSec, setIdleSec] = useState(300);
   const [shotSec, setShotSec] = useState(600);
-  const [blurEnabled, setBlurEnabled] = useState(true);
+  const [blurEnabled, setBlurEnabled] = useState(false);
 
   const [newEmpCode, setNewEmpCode] = useState("");
   const [newName, setNewName] = useState("");
