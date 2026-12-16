@@ -23,7 +23,7 @@ import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote } from "@/lib/orgAp
 import { useWorkspace } from "@/lib/workspaceContext";
 
 const WINDOWS_EXE_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.0/BOOM-TEAM_1.1.0_x64-setup.exe";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.1/BOOM-TEAM_1.1.1_x64-setup.exe";
 const MAC_DMG_URL =
   "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.0/BOOM-TEAM_1.1.0_universal.dmg";
 

@@ -142,6 +142,10 @@ export async function applyOrgConfigToVault(
   currentUser: OrgMember,
   signalingUrl: string
 ): Promise<void> {
+  if (token !== "sim-jwt-token" && typeof localStorage !== "undefined") {
+    localStorage.removeItem("pulselite_sim_enabled");
+    localStorage.removeItem("boomteam_sim_enabled");
+  }
   await db.transaction(
     "rw",
     db.sessions,

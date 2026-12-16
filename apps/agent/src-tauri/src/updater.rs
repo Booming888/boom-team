@@ -13,6 +13,28 @@ pub fn ensure_windows_autostart() {
         let Ok(exe_path) = std::env::current_exe() else {
             return;
         };
+        let exe_name = exe_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if exe_name != "pulselite-agent.exe" {
+            // Stop legacy PulseLite process cleanly when migrating to BOOM-TEAM.exe
+            let _ = std::process::Command::new("taskkill")
+                .args(["/F", "/IM", "pulselite-agent.exe"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+        }
+        let _ = std::process::Command::new("reg")
+            .args([
+                "delete",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                "/v",
+                "PulseLite",
+                "/f",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
         let cmd_val = format!("\"{}\"", exe_path.to_string_lossy());
         let _ = std::process::Command::new("reg")
             .args([

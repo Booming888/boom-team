@@ -104,11 +104,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     void (async () => {
-      if (isSimulatorEnabled()) {
+      const existingSess = await db.sessions.get("active");
+      const hasRealSession = Boolean(existingSess && existingSess.token !== "sim-jwt-token");
+      if (isSimulatorEnabled() && !hasRealSession) {
         setSimulatorActive(true);
         setSyncStatus("simulator");
         const peers = await seedVirtualPeersIntoVault();
         setLivePeers(peers);
+      } else if (hasRealSession && isSimulatorEnabled()) {
+        await disableVirtualSimulator();
       }
       await refreshVault();
     })();
@@ -152,6 +156,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, [simulatorActive]);
 
   const enterDemoMode = useCallback(async () => {
+    const existingSess = await db.sessions.get("active");
+    if (existingSess && existingSess.token !== "sim-jwt-token") {
+      // Preserve real company account data; never overwrite a signed-in workspace with sample demo data
+      await refreshVault();
+      return;
+    }
     webrtcSync.disconnect();
     const peers = await seedVirtualPeersIntoVault();
     setSimulatorActive(true);
