@@ -9,6 +9,7 @@ import {
   Project,
   ScreenshotMeta,
   TaskItem,
+  Team,
   TrackingPolicy,
 } from "@pulselite/protocol";
 
@@ -33,6 +34,7 @@ export interface WorkspaceSession {
   signalingUrl: string;
   currentUser: OrgMember;
   policy: TrackingPolicy;
+  teams?: Team[];
 }
 
 class PulseLiteManagerVault extends Dexie {
@@ -148,6 +150,7 @@ export async function applyOrgConfigToVault(
         signalingUrl,
         currentUser,
         policy: config.policy,
+        teams: config.teams,
       });
       await db.members.clear();
       await db.members.bulkPut(config.members);

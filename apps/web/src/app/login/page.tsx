@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { useRouter } from "next/navigation";
+import React, { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { OrgConfig, OrgMember } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
 import { applyOrgConfigToVault } from "@/lib/db";
@@ -9,10 +9,18 @@ import { useWorkspace } from "@/lib/workspaceContext";
 
 type Mode = "login" | "create" | "join";
 
-export default function LoginPage() {
+function LoginContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { refreshVault, toggleSimulator } = useWorkspace();
   const [mode, setMode] = useState<Mode>("create");
+
+  useEffect(() => {
+    const m = searchParams.get("mode");
+    if (m === "login" || m === "create" || m === "join") {
+      setMode(m);
+    }
+  }, [searchParams]);
   const [signalingUrl, setSignalingUrl] = useState(
     process.env.NEXT_PUBLIC_SIGNALING_URL || "http://127.0.0.1:8787"
   );
@@ -61,7 +69,7 @@ export default function LoginPage() {
 
       await applyOrgConfigToVault(json.config, json.token, json.member, signalingUrl);
       await refreshVault();
-      router.push("/dashboard");
+      router.push(mode === "create" ? "/onboarding" : "/dashboard");
     } catch (err) {
       setError(
         err instanceof Error
@@ -121,7 +129,7 @@ export default function LoginPage() {
                 type="text"
                 value={orgName}
                 onChange={(e) => setOrgName(e.target.value)}
-                placeholder="Acme Robotics"
+                placeholder="NFYO"
                 className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
                 required
               />
@@ -216,5 +224,13 @@ export default function LoginPage() {
         </div>
       </div>
     </AppShell>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginContent />
+    </Suspense>
   );
 }

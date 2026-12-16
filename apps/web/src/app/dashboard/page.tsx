@@ -1,23 +1,29 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Users, Video, PauseCircle, TrendingUp, Globe, Laptop } from "lucide-react";
+import Link from "next/link";
+import { Users, Video, PauseCircle, TrendingUp, Globe, Laptop, UserPlus, Copy } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { AddEmployeeModal } from "@/components/AddEmployeeModal";
 import { db, formatHms, StoredInterval, SyncWatermark } from "@/lib/db";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 export default function DashboardPage() {
   const {
+    session,
     scopedMembers,
     livePeers,
     selectedEmployeeId,
     simulatorActive,
     toggleSimulator,
+    refreshVault,
     vaultVersion,
   } = useWorkspace();
   const [intervals, setIntervals] = useState<StoredInterval[]>([]);
   const [watermarks, setWatermarks] = useState<Map<string, SyncWatermark>>(new Map());
   const [projectNames, setProjectNames] = useState<Map<string, string>>(new Map());
+  const [addEmpOpen, setAddEmpOpen] = useState(false);
+  const [copiedEmpId, setCopiedEmpId] = useState("");
 
   useEffect(() => {
     void (async () => {
@@ -65,15 +71,35 @@ export default function DashboardPage() {
               Live WebRTC P2P presence &amp; local-first employee telemetry overview.
             </p>
           </div>
-          {visibleMembers.length === 0 && (
-            <button
-              type="button"
-              onClick={() => void toggleSimulator()}
-              className="px-4 py-2 rounded-lg bg-[#4F46E5] text-white text-xs font-semibold hover:bg-indigo-700"
-            >
-              Load Virtual Employee Peers
-            </button>
-          )}
+          <div className="flex items-center gap-2 flex-wrap">
+            {session && session.currentUser.role !== "employee" && (
+              <>
+                <Link
+                  href="/onboarding"
+                  className="px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-slate-700 text-xs font-semibold hover:bg-[#F1F5F9]"
+                >
+                  Guided Rollout
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setAddEmpOpen(true)}
+                  data-testid="open-add-employee-btn"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#4F46E5] text-white text-xs font-semibold hover:bg-indigo-700"
+                >
+                  <UserPlus className="w-3.5 h-3.5" /> Add Employee
+                </button>
+              </>
+            )}
+            {visibleMembers.length === 0 && (
+              <button
+                type="button"
+                onClick={() => void toggleSimulator()}
+                className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+              >
+                Load Virtual Employee Peers
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Top 4 KPI Cards */}
@@ -142,7 +168,8 @@ export default function DashboardPage() {
                 {visibleMembers.map((m) => {
                   const p = peerMap.get(m.id);
                   const wm = watermarks.get(m.id);
-                  const state = p?.state ?? "offline";
+                  const isPendingSetup = !p && !m.deviceId && !wm;
+                  const state = p?.state ?? (isPendingSetup ? "pending_setup" : "offline");
                   const dotCls =
                     state === "active"
                       ? "bg-emerald-500"
@@ -150,7 +177,9 @@ export default function DashboardPage() {
                         ? "bg-sky-500"
                         : state === "idle"
                           ? "bg-amber-500"
-                          : "bg-slate-300";
+                          : state === "pending_setup"
+                            ? "bg-indigo-400"
+                            : "bg-slate-300";
                   const badgeCls =
                     state === "active"
                       ? "bg-emerald-50 text-emerald-700"
@@ -158,12 +187,19 @@ export default function DashboardPage() {
                         ? "bg-sky-50 text-sky-700"
                         : state === "idle"
                           ? "bg-amber-50 text-amber-700"
-                          : "bg-slate-100 text-slate-600";
+                          : state === "pending_setup"
+                            ? "bg-indigo-50 text-[#4F46E5]"
+                            : "bg-slate-100 text-slate-600";
                   const empSec =
                     p?.todayActiveSec ??
                     intervals
                       .filter((iv) => iv.employeeId === m.id && iv.state !== "idle")
                       .reduce((acc, iv) => acc + iv.durationSec, 0);
+
+                  const sig = session?.signalingUrl || process.env.NEXT_PUBLIC_SIGNALING_URL || "https://pulselite-signaling.bentleyhsh88.workers.dev";
+                  const pairLink = session
+                    ? `pulselite://pair?code=${encodeURIComponent(session.inviteCode)}&email=${encodeURIComponent(m.email)}&signaling=${encodeURIComponent(sig)}`
+                    : "";
 
                   return (
                     <tr key={m.id} className="hover:bg-[#F8FAFC]">
@@ -183,7 +219,7 @@ export default function DashboardPage() {
                       <td className="px-5 py-3.5">
                         <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${badgeCls}`}>
                           <span className={`w-1.5 h-1.5 rounded-full ${dotCls}`} />
-                          {state}
+                          {state === "pending_setup" ? "Pending Setup" : state}
                         </span>
                       </td>
                       <td className="px-5 py-3.5">
@@ -205,15 +241,30 @@ export default function DashboardPage() {
                         {formatHms(empSec)}
                       </td>
                       <td className="px-5 py-3.5">
-                        <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-600">
-                          {wm?.syncSource === "webrtc"
-                            ? "Live P2P"
-                            : wm?.syncSource === "drive"
-                              ? "Drive Synced"
-                              : wm?.syncSource === "simulator"
-                                ? "Virtual Peer"
-                                : "Cached Locally"}
-                        </span>
+                        {isPendingSetup && pairLink ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard.writeText(pairLink);
+                              setCopiedEmpId(m.id);
+                              setTimeout(() => setCopiedEmpId(""), 2000);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-semibold bg-indigo-50 text-[#4F46E5] hover:bg-indigo-100"
+                          >
+                            <Copy className="w-3 h-3" />
+                            {copiedEmpId === m.id ? "Copied Pair Link" : "Copy Pair Link"}
+                          </button>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-600">
+                            {wm?.syncSource === "webrtc"
+                              ? "Live P2P"
+                              : wm?.syncSource === "drive"
+                                ? "Drive Synced"
+                                : wm?.syncSource === "simulator"
+                                  ? "Virtual Peer"
+                                  : "Cached Locally"}
+                          </span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -230,6 +281,18 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+
+      {session && (
+        <AddEmployeeModal
+          open={addEmpOpen}
+          orgName={session.orgName}
+          inviteCode={session.inviteCode}
+          signalingUrl={session.signalingUrl}
+          teams={session.teams ?? [{ id: "default", name: "Core Team" }]}
+          onClose={() => setAddEmpOpen(false)}
+          onAdded={refreshVault}
+        />
+      )}
     </AppShell>
   );
 }

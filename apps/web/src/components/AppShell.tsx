@@ -15,12 +15,14 @@ import {
   Menu,
   X,
   Shield,
+  Rocket,
 } from "lucide-react";
 import { TopFilterBar } from "./TopFilterBar";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Real-Time Pulse", icon: Activity },
+  { href: "/onboarding", label: "Guided Setup", icon: Rocket },
   { href: "/timeline", label: "Activities & Timeline", icon: Clock },
   { href: "/timesheets", label: "Time & Attendance", icon: CalendarCheck },
   { href: "/screenshots", label: "Screenshots", icon: Camera },
@@ -54,7 +56,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }`}
       >
         <div>
-          <div className="h-16 px-5 flex items-center gap-2.5 border-b border-[#E2E8F0]">
+          <Link href="/" className="h-16 px-5 flex items-center gap-2.5 border-b border-[#E2E8F0] hover:bg-[#F8FAFC]">
             <div className="w-8 h-8 rounded-lg bg-[#4F46E5] text-white grid place-items-center font-bold text-sm">
               P
             </div>
@@ -62,7 +64,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="font-bold text-sm tracking-tight text-slate-900">PulseLite</div>
               <div className="text-[11px] text-slate-500 font-medium">Zero-Storage Edition</div>
             </div>
-          </div>
+          </Link>
 
           <nav className="p-3 space-y-1">
             {NAV_ITEMS.map((item) => {
