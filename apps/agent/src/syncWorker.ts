@@ -41,7 +41,10 @@ class AgentSyncWorker {
         return;
       }
 
-      const wsUrl = `${creds.signalingUrl.replace(/^http/, "ws").replace(/\/$/, "")}/ws?orgId=${encodeURIComponent(creds.orgId)}`;
+      const baseSigUrl = creds.signalingUrl.includes(".workers.dev")
+        ? "https://pulselite-web.pages.dev"
+        : creds.signalingUrl;
+      const wsUrl = `${baseSigUrl.replace(/^http/, "ws").replace(/\/$/, "")}/ws?orgId=${encodeURIComponent(creds.orgId)}`;
       const ws = new WebSocket(wsUrl);
       this.ws = ws;
 

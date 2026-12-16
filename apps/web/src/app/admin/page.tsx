@@ -17,7 +17,7 @@ import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 
 const SIGNALING_URL =
   process.env.NEXT_PUBLIC_SIGNALING_URL ||
-  "https://pulselite-signaling.bentleyhsh88.workers.dev";
+  "https://pulselite-web.pages.dev";
 
 interface AdminOrgSummary {
   orgId: string;

@@ -103,7 +103,7 @@ export default function TeamAndAccountPage() {
     setActivatingKey(true);
     setStatusMsg("");
     try {
-      const base = (session.signalingUrl || "https://pulselite-signaling.bentleyhsh88.workers.dev").replace(/\/$/, "");
+      const base = (session.signalingUrl?.includes(".workers.dev") ? "https://pulselite-web.pages.dev" : session.signalingUrl || "https://pulselite-web.pages.dev").replace(/\/$/, "");
       const res = await fetch(`${base}/api/org/activate-license`, {
         method: "POST",
         headers: {

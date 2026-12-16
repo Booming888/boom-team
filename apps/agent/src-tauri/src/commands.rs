@@ -173,42 +173,17 @@ pub async fn submit_manual_time(
     rx.await.map_err(|e| e.to_string())?
 }
 
-pub async fn pair_with_code_internal(
-    vault: VaultHandle,
-    signaling_url: String,
-    invite_code: String,
-    email: String,
+async fn persist_pair_response(
+    vault: &VaultHandle,
+    base: &str,
+    token: &str,
+    member: &serde_json::Value,
+    config: &serde_json::Value,
 ) -> Result<(), String> {
-    let company_code = invite_code.trim().to_uppercase();
-    let identifier = email.trim().to_string();
-    let base = signaling_url.trim_end_matches('/');
-    let client = reqwest::Client::new();
-    let resp = client
-        .post(format!("{base}/api/org/pair-device"))
-        .json(&serde_json::json!({
-            "companyId": company_code,
-            "inviteCode": company_code,
-            "employeeCode": identifier,
-            "email": identifier,
-            "deviceId": Uuid::new_v4().to_string(),
-        }))
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
-    if !body["ok"].as_bool().unwrap_or(false) {
-        return Err(body["error"].as_str().unwrap_or("Pairing failed").to_string());
-    }
-
-    let token = body["token"].as_str().unwrap_or_default();
-    let member = &body["member"];
-    let config = &body["config"];
-
     vault.set_kv("signaling_url", base).await?;
     vault.set_kv("device_token", token).await?;
     vault.set_kv("org_id", config["orgId"].as_str().unwrap_or_default()).await?;
-    vault.set_kv("org_name", config["name"].as_str().unwrap_or("PulseLite")).await?;
+    vault.set_kv("org_name", config["name"].as_str().unwrap_or("BOOM TEAM")).await?;
     vault.set_kv("employee_id", member["id"].as_str().unwrap_or_default()).await?;
     vault.set_kv("employee_name", member["displayName"].as_str().unwrap_or("Employee")).await?;
 
@@ -223,6 +198,147 @@ pub async fn pair_with_code_internal(
         .map_err(|e| e.to_string())?;
     rx.await.map_err(|e| e.to_string())??;
     Ok(())
+}
+
+#[cfg(windows)]
+fn detect_windows_proxy_url() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let en_out = std::process::Command::new("reg")
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+            "/v",
+            "ProxyEnable",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    let en_txt = String::from_utf8_lossy(&en_out.stdout);
+    if !en_txt.contains("0x1") {
+        return None;
+    }
+    let srv_out = std::process::Command::new("reg")
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+            "/v",
+            "ProxyServer",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    let srv_txt = String::from_utf8_lossy(&srv_out.stdout);
+    for line in srv_txt.lines() {
+        if line.contains("ProxyServer") {
+            let raw = line.split_whitespace().last()?.trim();
+            if raw.is_empty() {
+                return None;
+            }
+            // Handle "http=127.0.0.1:7890;https=127.0.0.1:7890" or "127.0.0.1:7890"
+            let picked = if raw.contains('=') {
+                raw.split(';')
+                    .find_map(|p| p.strip_prefix("https=").or_else(|| p.strip_prefix("http=")))
+                    .unwrap_or(raw)
+            } else {
+                raw
+            };
+            if picked.starts_with("http://") || picked.starts_with("https://") {
+                return Some(picked.to_string());
+            }
+            return Some(format!("http://{picked}"));
+        }
+    }
+    None
+}
+
+fn build_http_client() -> reqwest::Client {
+    let mut builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(15));
+    #[cfg(windows)]
+    {
+        if let Some(proxy_url) = detect_windows_proxy_url() {
+            if let Ok(p) = reqwest::Proxy::all(&proxy_url) {
+                builder = builder.proxy(p);
+            }
+        }
+    }
+    builder.build().unwrap_or_else(|_| reqwest::Client::new())
+}
+
+pub async fn pair_with_code_internal(
+    vault: VaultHandle,
+    signaling_url: String,
+    invite_code: String,
+    email: String,
+) -> Result<(), String> {
+    let company_code = invite_code.trim().to_uppercase();
+    let identifier = email.trim().to_string();
+    let client = build_http_client();
+
+    let mut candidates = Vec::new();
+    let requested = signaling_url.trim_end_matches('/').to_string();
+    if !requested.is_empty() && !requested.contains(".workers.dev") {
+        candidates.push(requested.clone());
+    }
+    if !candidates.iter().any(|c| c == "https://pulselite-web.pages.dev") {
+        candidates.push("https://pulselite-web.pages.dev".to_string());
+    }
+    if !requested.is_empty() && !candidates.iter().any(|c| c == &requested) {
+        candidates.push(requested);
+    }
+
+    let device_id = Uuid::new_v4().to_string();
+    let mut last_err = String::from("Unable to reach BOOM TEAM pairing server.");
+
+    for base in candidates {
+        let resp = match client
+            .post(format!("{base}/api/org/pair-device"))
+            .json(&serde_json::json!({
+                "companyId": company_code,
+                "inviteCode": company_code,
+                "employeeCode": identifier,
+                "email": identifier,
+                "deviceId": device_id,
+            }))
+            .send()
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                last_err = format!("{e}");
+                continue;
+            }
+        };
+
+        let body: serde_json::Value = match resp.json().await {
+            Ok(v) => v,
+            Err(e) => {
+                last_err = format!("{e}");
+                continue;
+            }
+        };
+
+        if !body["ok"].as_bool().unwrap_or(false) {
+            return Err(body["error"].as_str().unwrap_or("Pairing failed").to_string());
+        }
+
+        let token = body["token"].as_str().unwrap_or_default();
+        return persist_pair_response(&vault, &base, token, &body["member"], &body["config"]).await;
+    }
+
+    Err(last_err)
+}
+
+#[tauri::command]
+pub async fn complete_pairing(
+    state: State<'_, AppState>,
+    signaling_url: String,
+    token: String,
+    member: serde_json::Value,
+    config: serde_json::Value,
+) -> Result<(), String> {
+    let base = signaling_url.trim_end_matches('/');
+    persist_pair_response(&state.vault, base, &token, &member, &config).await
 }
 
 #[tauri::command]

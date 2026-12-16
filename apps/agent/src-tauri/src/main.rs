@@ -45,7 +45,7 @@ fn handle_deep_link(app: &tauri::AppHandle, url_str: &str) {
     }
     let mut company_id = String::new();
     let mut emp_id = String::new();
-    let mut signaling = "https://pulselite-signaling.bentleyhsh88.workers.dev".to_string();
+    let mut signaling = "https://pulselite-web.pages.dev".to_string();
     for (k, v) in parsed.query_pairs() {
         if k == "company" || k == "code" {
             company_id = v.trim().to_uppercase();
@@ -118,6 +118,7 @@ fn main() {
             commands::select_project_task,
             commands::submit_manual_time,
             commands::pair_with_code,
+            commands::complete_pairing,
             commands::get_sync_deltas,
             commands::mark_synced_through,
             commands::get_full_screenshot,

@@ -7,7 +7,11 @@ export async function pullRemoteOrgConfig(): Promise<OrgConfig | null> {
   if (!session?.signalingUrl || !session?.token || session.token === "sim-jwt-token") {
     return null;
   }
-  const res = await fetch(`${session.signalingUrl.replace(/\/$/, "")}/api/org/config`, {
+  const baseUrl = (session.signalingUrl.includes(".workers.dev")
+    ? "https://pulselite-web.pages.dev"
+    : session.signalingUrl
+  ).replace(/\/$/, "");
+  const res = await fetch(`${baseUrl}/api/org/config`, {
     headers: { Authorization: `Bearer ${session.token}` },
   });
   if (!res.ok) return null;
@@ -40,7 +44,11 @@ export async function pushCurrentVaultConfigToRemote(): Promise<{
   }
 
   try {
-    const res = await fetch(`${session.signalingUrl.replace(/\/$/, "")}/api/org/config`, {
+    const baseUrl = (session.signalingUrl.includes(".workers.dev")
+      ? "https://pulselite-web.pages.dev"
+      : session.signalingUrl
+    ).replace(/\/$/, "");
+    const res = await fetch(`${baseUrl}/api/org/config`, {
       method: "PUT",
       headers: {
         "Content-Type": "application/json",

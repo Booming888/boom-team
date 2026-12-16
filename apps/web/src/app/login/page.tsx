@@ -13,7 +13,7 @@ type Mode = "login" | "create" | "join";
 
 const DEFAULT_SIGNALING_URL =
   process.env.NEXT_PUBLIC_SIGNALING_URL ||
-  "https://pulselite-signaling.bentleyhsh88.workers.dev";
+  "https://pulselite-web.pages.dev";
 
 function makeRandomCompanyId(): string {
   return String(Math.floor(100000 + Math.random() * 900000));

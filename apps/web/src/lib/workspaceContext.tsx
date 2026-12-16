@@ -71,11 +71,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     if (simulatorActive || !session?.signalingUrl || !session?.orgId || !session?.token || session.token === "sim-jwt-token") {
       return;
     }
+    const effectiveSigUrl = session.signalingUrl.includes(".workers.dev")
+      ? "https://pulselite-web.pages.dev"
+      : session.signalingUrl;
+    if (effectiveSigUrl !== session.signalingUrl) {
+      void db.sessions.update("active", { signalingUrl: effectiveSigUrl });
+    }
     webrtcSync.setListeners({
       onPeers: (peers) => setLivePeers(peers),
       onSyncStatus: (st) => setSyncStatus(st),
     });
-    webrtcSync.connect(session.signalingUrl, session.orgId, session.token);
+    webrtcSync.connect(effectiveSigUrl, session.orgId, session.token);
     return () => {
       webrtcSync.disconnect();
     };

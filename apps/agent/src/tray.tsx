@@ -43,7 +43,8 @@ function TrayApp() {
   const [snap, setSnap] = useState<AgentSnapshot | null>(null);
   const [pairCode, setPairCode] = useState("");
   const [pairEmpId, setPairEmpId] = useState("");
-  const signalingUrl = "https://pulselite-signaling.bentleyhsh88.workers.dev";
+  const [pairing, setPairing] = useState(false);
+  const signalingUrl = "https://pulselite-web.pages.dev";
   const [manualOpen, setManualOpen] = useState(false);
   const [manualStart, setManualStart] = useState("12:30");
   const [manualEnd, setManualEnd] = useState("13:00");
@@ -83,15 +84,71 @@ function TrayApp() {
   async function handlePair(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
+    setPairing(true);
+    const companyCode = pairCode.trim().toUpperCase();
+    const empIdentifier = pairEmpId.trim();
+
+    let devId = "";
     try {
+      devId = localStorage.getItem("boomteam_device_id") || crypto.randomUUID();
+      localStorage.setItem("boomteam_device_id", devId);
+    } catch {
+      devId = `dev_${Date.now()}`;
+    }
+
+    const endpoints = [
+      "https://pulselite-web.pages.dev",
+      "https://pulselite-signaling.bentleyhsh88.workers.dev",
+    ];
+
+    try {
+      for (const base of endpoints) {
+        try {
+          const res = await fetch(`${base}/api/org/pair-device`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              companyId: companyCode,
+              inviteCode: companyCode,
+              employeeCode: empIdentifier,
+              email: empIdentifier,
+              deviceId: devId,
+            }),
+          });
+          const body = (await res.json()) as {
+            ok?: boolean;
+            error?: string;
+            token?: string;
+            member?: unknown;
+            config?: unknown;
+          };
+          if (!res.ok || !body.ok || !body.token) {
+            setErr(body.error || `Pairing rejected (HTTP ${res.status})`);
+            return;
+          }
+          await invoke("complete_pairing", {
+            signalingUrl: base,
+            token: body.token,
+            member: body.member,
+            config: body.config,
+          });
+          await refresh();
+          return;
+        } catch {
+          // Try next endpoint or fall back to Rust proxy client
+        }
+      }
+
       await invoke("pair_with_code", {
         signalingUrl,
-        inviteCode: pairCode.trim().toUpperCase(),
-        email: pairEmpId.trim(),
+        inviteCode: companyCode,
+        email: empIdentifier,
       });
       await refresh();
     } catch (ex) {
       setErr(String(ex));
+    } finally {
+      setPairing(false);
     }
   }
 
@@ -245,6 +302,7 @@ function TrayApp() {
           {err && <div style={{ fontSize: 11, color: "#DC2626" }}>{err}</div>}
           <button
             type="submit"
+            disabled={pairing}
             style={{
               background: "#FF6600",
               color: "#FFFFFF",
@@ -253,14 +311,18 @@ function TrayApp() {
               padding: "10px 12px",
               fontSize: 12,
               fontWeight: 700,
-              cursor: "pointer",
+              cursor: pairing ? "wait" : "pointer",
+              opacity: pairing ? 0.75 : 1,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               gap: 6,
             }}
           >
-            <Link2 size={14} /> {tx("Connect Computer", "立即连接电脑", "立即連線電腦")}
+            <Link2 size={14} />{" "}
+            {pairing
+              ? tx("Connecting...", "正在连接...", "正在連線...")
+              : tx("Connect Computer", "立即连接电脑", "立即連線電腦")}
           </button>
         </form>
       ) : manualOpen ? (
