@@ -16,12 +16,14 @@ import {
   Globe,
   Laptop,
   MousePointer,
+  Pencil,
   Search,
   Sparkles,
   TrendingUp,
   Video,
+  X,
 } from "lucide-react";
-import { ScreenshotMeta } from "@pulselite/protocol";
+import { OrgMember, ScreenshotMeta } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { ActivityTimelineChart } from "@/components/ActivityTimelineChart";
@@ -34,6 +36,7 @@ import {
   isInSelectedDate,
   StoredInterval,
 } from "@/lib/db";
+import { pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
 import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspaceContext";
 
@@ -68,10 +71,12 @@ function EmployeeProfileContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const {
+    session,
     scopedMembers,
     livePeers,
     dateFrom,
     dateTo,
+    refreshVault,
     vaultVersion,
   } = useWorkspace();
 
@@ -89,6 +94,49 @@ function EmployeeProfileContent() {
   const [evidenceFilter, setEvidenceFilter] = useState<EvidenceFilter>("all");
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [activeShot, setActiveShot] = useState<ScreenshotMeta | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editCode, setEditCode] = useState("");
+  const [editTeamId, setEditTeamId] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const canManage =
+    !session || session.currentUser.role === "owner" || session.currentUser.role === "admin";
+  const teams = session?.teams ?? [{ id: "default", name: "Core Team" }];
+
+  function openEditProfile() {
+    if (!member) return;
+    setEditName(member.displayName);
+    setEditEmail(member.email ?? "");
+    setEditCode(member.employeeCode ?? "");
+    setEditTeamId(member.teamId || teams[0]?.id || "default");
+    setEditOpen(true);
+  }
+
+  async function handleSaveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!member || !editName.trim()) return;
+    setSavingEdit(true);
+    try {
+      const updated: OrgMember = {
+        ...member,
+        displayName: editName.trim(),
+        email: editEmail.trim(),
+        employeeCode: editCode.trim() ? editCode.trim().toUpperCase() : member.employeeCode,
+        teamId: editTeamId || member.teamId,
+      };
+      await db.members.put(updated);
+      if (session && updated.id === session.currentUser.id) {
+        await db.sessions.update("active", { currentUser: updated });
+      }
+      await pushCurrentVaultConfigToRemote();
+      await refreshVault();
+      setEditOpen(false);
+    } finally {
+      setSavingEdit(false);
+    }
+  }
 
   useEffect(() => {
     setTimelineDay(dateTo);
@@ -529,6 +577,17 @@ ${JSON.stringify(payload, null, 2)}`;
                 <span className="px-2 py-0.5 rounded bg-zinc-100 text-zinc-800 font-mono text-xs font-bold">
                   {member.employeeCode || member.id}
                 </span>
+                {canManage && (
+                  <button
+                    type="button"
+                    data-testid="edit-profile-btn"
+                    onClick={openEditProfile}
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border border-[#E4E4E7] bg-white text-xs font-semibold text-zinc-700 hover:border-[#09090B]"
+                  >
+                    <Pencil className="w-3 h-3" />
+                    {tx("Edit Details", "编辑资料", "編輯資料")}
+                  </button>
+                )}
                 <span
                   className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold ${
                     liveState === "active"
@@ -555,6 +614,11 @@ ${JSON.stringify(payload, null, 2)}`;
                 </span>
               </div>
               <div className="text-xs text-zinc-500 mt-1">
+                {member.email && (
+                  <>
+                    <strong className="font-mono text-zinc-700">{member.email}</strong> ·{" "}
+                  </>
+                )}
                 {tx("Department:", "部门：", "部門：")} <strong className="text-zinc-700">{member.teamId}</strong> ·{" "}
                 {tx("Role:", "角色：", "角色：")} <strong className="text-zinc-700">{member.role}</strong> ·{" "}
                 {tx("Period:", "统计区间：", "統計區間：")}{" "}
@@ -1146,6 +1210,99 @@ ${JSON.stringify(payload, null, 2)}`;
         peerId={livePeer?.peerId}
         onClose={() => setActiveShot(null)}
       />
+
+      {editOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 grid place-items-center p-4">
+          <form
+            onSubmit={(e) => void handleSaveProfile(e)}
+            className="w-full max-w-md bg-white rounded-2xl border border-[#E4E4E7] shadow-2xl p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-[#09090B]">
+                {tx("Edit Employee Details", "编辑员工资料", "編輯員工資料")}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditOpen(false)}
+                className="p-1 text-zinc-400 hover:text-[#09090B]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-zinc-700 mb-1">
+                  {tx("Display Name", "员工姓名", "員工姓名")}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg bg-white text-sm"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-zinc-700 mb-1">
+                  {tx("Email (Optional)", "邮箱（可选）", "電子郵件（選填）")}
+                </label>
+                <input
+                  type="email"
+                  value={editEmail}
+                  onChange={(e) => setEditEmail(e.target.value)}
+                  placeholder="name@company.com"
+                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg bg-white text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-zinc-700 mb-1">
+                    {tx("Employee ID", "员工编号", "員工編號")}
+                  </label>
+                  <input
+                    type="text"
+                    value={editCode}
+                    onChange={(e) => setEditCode(e.target.value)}
+                    className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg bg-white text-sm font-mono uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-zinc-700 mb-1">
+                    {tx("Department", "所属部门", "所屬部門")}
+                  </label>
+                  <select
+                    value={editTeamId}
+                    onChange={(e) => setEditTeamId(e.target.value)}
+                    className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg bg-white text-sm"
+                  >
+                    {teams.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditOpen(false)}
+                className="px-4 py-2 rounded-lg border border-[#E4E4E7] text-xs font-semibold text-zinc-600 hover:bg-zinc-50"
+              >
+                {tx("Cancel", "取消", "取消")}
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="px-4 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#e55b00] disabled:opacity-60"
+              >
+                {savingEdit ? "..." : tx("Save Changes", "保存修改", "儲存變更")}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

@@ -8,11 +8,13 @@ import {
   Copy,
   KeyRound,
   LogOut,
+  Pencil,
   RefreshCw,
   Rocket,
   Trash2,
   UserPlus,
   Users,
+  X,
 } from "lucide-react";
 import { OrgMember, Role } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
@@ -34,6 +36,13 @@ export default function TeamAndAccountPage() {
   const [activatingKey, setActivatingKey] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
   const [copiedId, setCopiedId] = useState("");
+  const [editingMember, setEditingMember] = useState<OrgMember | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editCode, setEditCode] = useState("");
+  const [editTeamId, setEditTeamId] = useState("");
+  const [editRole, setEditRole] = useState<Role>("employee");
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const companyId = session?.inviteCode ?? "";
   const onlineIds = new Set(livePeers.map((p) => p.employeeId));
@@ -46,6 +55,47 @@ export default function TeamAndAccountPage() {
     await pushCurrentVaultConfigToRemote();
     await refreshVault();
     setStatusMsg(`Updated ${member.displayName}'s role to ${role}.`);
+  }
+
+  function openEditModal(member: OrgMember) {
+    setEditingMember(member);
+    setEditName(member.displayName);
+    setEditEmail(member.email ?? "");
+    setEditCode(member.employeeCode ?? "");
+    setEditTeamId(member.teamId || teams[0]?.id || "default");
+    setEditRole(member.role);
+  }
+
+  async function handleSaveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingMember || !editName.trim()) return;
+    setSavingEdit(true);
+    try {
+      const updated: OrgMember = {
+        ...editingMember,
+        displayName: editName.trim(),
+        email: editEmail.trim(),
+        employeeCode: editCode.trim() ? editCode.trim().toUpperCase() : editingMember.employeeCode,
+        teamId: editTeamId || editingMember.teamId,
+        role: editingMember.id === session?.currentUser.id ? editingMember.role : editRole,
+      };
+      await db.members.put(updated);
+      if (session && updated.id === session.currentUser.id) {
+        await db.sessions.update("active", { currentUser: updated });
+      }
+      await pushCurrentVaultConfigToRemote();
+      await refreshVault();
+      setStatusMsg(
+        tx(
+          `Updated details for ${updated.displayName}.`,
+          `已更新 ${updated.displayName} 的员工资料。`,
+          `已更新 ${updated.displayName} 的員工資料。`
+        )
+      );
+      setEditingMember(null);
+    } finally {
+      setSavingEdit(false);
+    }
   }
 
   async function handleRemoveMember(member: OrgMember) {
@@ -347,6 +397,18 @@ export default function TeamAndAccountPage() {
                         </td>
                         <td className="px-5 py-3 text-right">
                           <div className="inline-flex items-center gap-2">
+                            {canManage && (
+                              <button
+                                type="button"
+                                data-testid={`edit-member-${m.id}`}
+                                onClick={() => openEditModal(m)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#E4E4E7] bg-white hover:border-[#09090B] font-semibold"
+                                title={tx("Edit employee details", "编辑员工资料", "編輯員工資料")}
+                              >
+                                <Pencil className="w-3 h-3" />
+                                {tx("Edit", "编辑", "編輯")}
+                              </button>
+                            )}
                             {session && m.id !== session.currentUser.id && (
                               <button
                                 type="button"
@@ -385,6 +447,127 @@ export default function TeamAndAccountPage() {
           </div>
         </div>
       </AnalyticsGate>
+
+      {editingMember && (
+        <div className="fixed inset-0 z-50 bg-black/50 grid place-items-center p-4">
+          <form
+            onSubmit={(e) => void handleSaveEdit(e)}
+            data-testid="edit-employee-modal"
+            className="w-full max-w-md bg-white rounded-2xl border border-[#E4E4E7] shadow-2xl p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-[#09090B]">
+                {tx("Edit Employee Details", "编辑员工资料", "編輯員工資料")}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingMember(null)}
+                className="p-1 text-zinc-400 hover:text-[#09090B]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-zinc-700 mb-1">
+                  {tx("Display Name", "员工姓名", "員工姓名")}
+                </label>
+                <input
+                  type="text"
+                  required
+                  data-testid="edit-member-name"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg bg-white text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-zinc-700 mb-1">
+                  {tx("Email (Optional)", "邮箱（可选）", "電子郵件（選填）")}
+                </label>
+                <input
+                  type="email"
+                  data-testid="edit-member-email"
+                  value={editEmail}
+                  onChange={(e) => setEditEmail(e.target.value)}
+                  placeholder="name@company.com"
+                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg bg-white text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-zinc-700 mb-1">
+                    {tx("Employee ID", "员工编号", "員工編號")}
+                  </label>
+                  <input
+                    type="text"
+                    data-testid="edit-member-code"
+                    value={editCode}
+                    onChange={(e) => setEditCode(e.target.value)}
+                    placeholder="EMP-01"
+                    className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg bg-white text-sm font-mono uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-zinc-700 mb-1">
+                    {tx("Department", "所属部门", "所屬部門")}
+                  </label>
+                  <select
+                    value={editTeamId}
+                    onChange={(e) => setEditTeamId(e.target.value)}
+                    className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg bg-white text-sm"
+                  >
+                    {teams.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {editingMember.id !== session?.currentUser.id && (
+                <div>
+                  <label className="block font-semibold text-zinc-700 mb-1">
+                    {tx("Role", "权限角色", "權限角色")}
+                  </label>
+                  <select
+                    value={editRole}
+                    onChange={(e) => setEditRole(e.target.value as Role)}
+                    className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg bg-white text-sm"
+                  >
+                    <option value="owner">owner</option>
+                    <option value="admin">admin</option>
+                    <option value="team_manager">team_manager</option>
+                    <option value="employee">employee</option>
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingMember(null)}
+                className="px-4 py-2 rounded-lg border border-[#E4E4E7] text-xs font-semibold text-zinc-600 hover:bg-zinc-50"
+              >
+                {tx("Cancel", "取消", "取消")}
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                data-testid="save-member-edit-btn"
+                className="px-4 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#e55b00] disabled:opacity-60"
+              >
+                {savingEdit ? "..." : tx("Save Changes", "保存修改", "儲存變更")}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {session && (
         <AddEmployeeModal
