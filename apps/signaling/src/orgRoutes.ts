@@ -427,6 +427,51 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     return jsonResponse({ ok: true, config: nextConfig });
   }
 
+  if (path === "/api/agent/sync" && req.method === "POST") {
+    const claims = await authenticateRequest(req, env);
+    if (!claims) return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+
+    const payload = (await req.json().catch(() => ({}))) as {
+      knownConfigUpdatedAt?: number;
+      [key: string]: unknown;
+    };
+
+    const roomId = env.SIGNALING_ROOM.idFromName(claims.orgId);
+    const stub = env.SIGNALING_ROOM.get(roomId);
+    const doResp = await stub.fetch("https://do/do/agent-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ claims, payload }),
+    });
+    const doJson = (await doResp.json().catch(() => ({ ok: false }))) as Record<string, unknown>;
+
+    // Return updated orgConfig if manager edited policy/rules/projects since last agent fetch
+    let orgConfig: OrgConfig | null = null;
+    const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(claims.orgId));
+    if (rawOrg) {
+      const parsed = OrgConfigSchema.parse(JSON.parse(rawOrg));
+      if (parsed.updatedAt > Number(payload.knownConfigUpdatedAt ?? 0)) {
+        orgConfig = parsed;
+      }
+    }
+
+    return jsonResponse({ ...doJson, ok: Boolean(doJson.ok), orgConfig });
+  }
+
+  if (path === "/api/org/live-sync" && req.method === "GET") {
+    const claims = await authenticateRequest(req, env);
+    if (!claims) return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+
+    const since = url.searchParams.get("since") || "0";
+    const sinceShot = url.searchParams.get("sinceShot") || "0";
+    const roomId = env.SIGNALING_ROOM.idFromName(claims.orgId);
+    const stub = env.SIGNALING_ROOM.get(roomId);
+    const doUrl = `https://do/do/live-sync?since=${encodeURIComponent(since)}&sinceShot=${encodeURIComponent(sinceShot)}&sub=${encodeURIComponent(claims.sub)}&role=${encodeURIComponent(claims.role)}&teamId=${encodeURIComponent(claims.teamId)}`;
+    const doResp = await stub.fetch(doUrl);
+    const doJson = await doResp.json();
+    return jsonResponse(doJson);
+  }
+
   if (path === "/api/org/activate-license" && req.method === "POST") {
     const claims = await authenticateRequest(req, env);
     if (!claims) return jsonResponse({ ok: false, error: "Unauthorized" }, 401);

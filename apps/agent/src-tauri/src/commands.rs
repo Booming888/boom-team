@@ -2,7 +2,7 @@ use base64::Engine;
 use serde::Serialize;
 use std::fs;
 use std::sync::{Arc, RwLock};
-use tauri::State;
+use tauri::{Manager, State};
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
@@ -173,6 +173,32 @@ pub async fn submit_manual_time(
     rx.await.map_err(|e| e.to_string())?
 }
 
+#[cfg(windows)]
+pub fn register_windows_autostart() {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    if let Ok(exe_path) = std::env::current_exe() {
+        let exe_str = exe_path.to_string_lossy().to_string();
+        let _ = std::process::Command::new("reg")
+            .args([
+                "add",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                "/v",
+                "BOOMTEAMService",
+                "/t",
+                "REG_SZ",
+                "/d",
+                &format!("\"{exe_str}\""),
+                "/f",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+    }
+}
+
+#[cfg(not(windows))]
+pub fn register_windows_autostart() {}
+
 async fn persist_pair_response(
     vault: &VaultHandle,
     base: &str,
@@ -186,6 +212,10 @@ async fn persist_pair_response(
     vault.set_kv("org_name", config["name"].as_str().unwrap_or("BOOM TEAM")).await?;
     vault.set_kv("employee_id", member["id"].as_str().unwrap_or_default()).await?;
     vault.set_kv("employee_name", member["displayName"].as_str().unwrap_or("Employee")).await?;
+    if let Some(upd) = config["updatedAt"].as_i64() {
+        vault.set_kv("org_cfg_updated_at", &upd.to_string()).await?;
+    }
+    register_windows_autostart();
 
     let (ack, rx) = oneshot::channel();
     vault
@@ -252,7 +282,7 @@ fn detect_windows_proxy_url() -> Option<String> {
     None
 }
 
-fn build_http_client() -> reqwest::Client {
+pub fn build_http_client() -> reqwest::Client {
     let mut builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(15));
     #[cfg(windows)]
     {
@@ -327,6 +357,19 @@ pub async fn pair_with_code_internal(
     }
 
     Err(last_err)
+}
+
+#[tauri::command]
+pub fn hide_setup_window(app: tauri::AppHandle, state: State<'_, AppState>) {
+    if let Some(w) = app.get_webview_window("tray") {
+        let _ = w.hide();
+    }
+    let mode = state.vault.get_policy().mode;
+    if mode != "visible" {
+        if let Some(tray) = app.tray_by_id("main") {
+            let _ = tray.set_visible(false);
+        }
+    }
 }
 
 #[tauri::command]

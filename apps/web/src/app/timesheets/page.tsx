@@ -13,6 +13,7 @@ import {
   exportTimesheetCsv,
   formatHm,
   formatHms,
+  isInSelectedDate,
   StoredInterval,
 } from "@/lib/db";
 import { webrtcSync } from "@/lib/webrtcSync";
@@ -44,7 +45,8 @@ export default function TimesheetsPage() {
     selectedEmployeeId === "ALL"
       ? scopedMembers
       : scopedMembers.filter((m) => m.id === selectedEmployeeId);
-  const rows = buildTimesheetRows(visibleMembers, intervals);
+  const dateIntervals = intervals.filter((iv) => isInSelectedDate(iv.startedAt, selectedDate));
+  const rows = buildTimesheetRows(visibleMembers, dateIntervals);
   const memberNames = new Map(scopedMembers.map((m) => [m.id, m.displayName]));
 
   const canApprove =

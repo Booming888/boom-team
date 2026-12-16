@@ -1,7 +1,10 @@
 import {
+  ActivityInterval,
   DataChannelMessageSchema,
   fromIntervalTuple,
+  ManualTimeRequest,
   PeerPresence,
+  ScreenshotMeta,
   SignalingMessageSchema,
 } from "@pulselite/protocol";
 import { commitDeltaSync, db } from "./db";
@@ -10,6 +13,7 @@ import { saveFullScreenshotToOpfs } from "./opfs";
 type Listeners = {
   onPeers?: (peers: PeerPresence[]) => void;
   onSyncStatus?: (status: "disconnected" | "connecting" | "connected") => void;
+  onDataCommitted?: () => void;
 };
 
 const ICE_CONFIG: RTCConfiguration = {
@@ -25,6 +29,8 @@ export class WebRTCSyncManager {
     { total: number; parts: string[]; resolve: (b64: string) => void }
   >();
   private listeners: Listeners = {};
+  private edgePollTimer: ReturnType<typeof setInterval> | null = null;
+  private activeHttpConnected = false;
 
   setListeners(listeners: Listeners): void {
     this.listeners = listeners;
@@ -34,36 +40,133 @@ export class WebRTCSyncManager {
     this.disconnect();
     if (!signalingBaseUrl || !orgId || !token) return;
 
+    const cleanBase = signalingBaseUrl.replace(/\/$/, "");
     this.listeners.onSyncStatus?.("connecting");
-    const wsUrl = `${signalingBaseUrl.replace(/^http/, "ws").replace(/\/$/, "")}/ws?orgId=${encodeURIComponent(orgId)}`;
-    const ws = new WebSocket(wsUrl);
-    this.ws = ws;
 
-    ws.onopen = () => {
-      this.listeners.onSyncStatus?.("connected");
-      ws.send(
-        JSON.stringify({
-          type: "AUTH_HELLO",
-          token,
-          clientKind: "web",
-        })
-      );
-    };
+    // Start reliable HTTPS edge relay polling immediately (works through corporate NAT & without VPN)
+    void this.pullEdgeSync(cleanBase, token);
+    this.edgePollTimer = setInterval(() => {
+      void this.pullEdgeSync(cleanBase, token);
+    }, 10_000);
 
-    ws.onclose = () => {
-      this.listeners.onSyncStatus?.("disconnected");
-    };
+    try {
+      const wsUrl = `${cleanBase.replace(/^http/, "ws")}/ws?orgId=${encodeURIComponent(orgId)}`;
+      const ws = new WebSocket(wsUrl);
+      this.ws = ws;
 
-    ws.onerror = () => {
-      this.listeners.onSyncStatus?.("disconnected");
-    };
+      ws.onopen = () => {
+        this.listeners.onSyncStatus?.("connected");
+        ws.send(
+          JSON.stringify({
+            type: "AUTH_HELLO",
+            token,
+            clientKind: "web",
+          })
+        );
+      };
 
-    ws.onmessage = (evt) => {
-      void this.handleWsMessage(String(evt.data));
-    };
+      ws.onclose = () => {
+        if (!this.activeHttpConnected) {
+          this.listeners.onSyncStatus?.("disconnected");
+        }
+      };
+
+      ws.onerror = () => {
+        if (!this.activeHttpConnected) {
+          this.listeners.onSyncStatus?.("disconnected");
+        }
+      };
+
+      ws.onmessage = (evt) => {
+        void this.handleWsMessage(String(evt.data));
+      };
+    } catch {
+      // Edge HTTP polling continues smoothly even if WebSocket constructor is blocked
+    }
+  }
+
+  private async pullEdgeSync(baseUrl: string, token: string): Promise<void> {
+    try {
+      let loops = 0;
+      let committedAny = false;
+      let hasMore = true;
+
+      while (hasMore && loops < 12) {
+        loops += 1;
+        hasMore = false;
+        const [wms, memberCount] = await Promise.all([
+          db.watermarks.toArray(),
+          db.members.count(),
+        ]);
+        const ivTimestamps = wms.map((w) => w.lastSyncedIntervalAt).filter((n) => n > 0);
+        const minIvTs =
+          wms.length >= Math.max(1, memberCount) && ivTimestamps.length > 0
+            ? Math.min(...ivTimestamps)
+            : 0;
+        const since = Math.max(0, minIvTs - 120);
+        const maxShotTs = wms.reduce((acc, w) => Math.max(acc, w.lastSyncedScreenshotAt), 0);
+
+        const res = await fetch(
+          `${baseUrl}/api/org/live-sync?since=${since}&sinceShot=${maxShotTs}`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        if (!res.ok) break;
+        const json = (await res.json()) as {
+          ok?: boolean;
+          hasMore?: boolean;
+          peers?: PeerPresence[];
+          intervals?: ActivityInterval[];
+          screenshots?: ScreenshotMeta[];
+          manualRequests?: ManualTimeRequest[];
+        };
+        if (!json.ok) break;
+
+        this.activeHttpConnected = true;
+        this.listeners.onSyncStatus?.("connected");
+        if (json.peers) {
+          this.listeners.onPeers?.(json.peers);
+        }
+
+        const byEmp = new Map<
+          string,
+          { ivs: ActivityInterval[]; shots: ScreenshotMeta[]; reqs: ManualTimeRequest[] }
+        >();
+        const ensure = (id: string) => {
+          let bucket = byEmp.get(id);
+          if (!bucket) {
+            bucket = { ivs: [], shots: [], reqs: [] };
+            byEmp.set(id, bucket);
+          }
+          return bucket;
+        };
+
+        for (const iv of json.intervals ?? []) ensure(iv.employeeId).ivs.push(iv);
+        for (const s of json.screenshots ?? []) ensure(s.employeeId).shots.push(s);
+        for (const m of json.manualRequests ?? []) ensure(m.employeeId).reqs.push(m);
+
+        for (const [empId, b] of byEmp.entries()) {
+          if (b.ivs.length || b.shots.length || b.reqs.length) {
+            await commitDeltaSync(empId, b.ivs, b.shots, b.reqs, "edge");
+            committedAny = true;
+          }
+        }
+        hasMore = Boolean(json.hasMore);
+      }
+
+      if (committedAny) {
+        this.listeners.onDataCommitted?.();
+      }
+    } catch {
+      // Transient network hiccup; retry on next poll interval
+    }
   }
 
   disconnect(): void {
+    if (this.edgePollTimer) {
+      clearInterval(this.edgePollTimer);
+      this.edgePollTimer = null;
+    }
+    this.activeHttpConnected = false;
     if (this.ws) {
       this.ws.close();
       this.ws = null;
@@ -184,6 +287,7 @@ export class WebRTCSyncManager {
         msg.manualRequests,
         "webrtc"
       );
+      this.listeners.onDataCommitted?.();
 
       // Two-Phase ACK: only notify agent after atomic IndexedDB commit succeeds
       dc.send(

@@ -13,12 +13,12 @@
     "windows": [
       {
         "label": "tray",
-        "title": "PulseLite",
-        "width": 320,
+        "title": "BOOM TEAM Setup",
+        "width": 340,
         "height": 420,
         "resizable": false,
         "decorations": true,
-        "visible": true
+        "visible": false
       },
       {
         "label": "sync_worker",

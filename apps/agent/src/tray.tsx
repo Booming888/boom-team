@@ -44,6 +44,7 @@ function TrayApp() {
   const [pairCode, setPairCode] = useState("");
   const [pairEmpId, setPairEmpId] = useState("");
   const [pairing, setPairing] = useState(false);
+  const [pairSuccessMsg, setPairSuccessMsg] = useState("");
   const signalingUrl = "https://pulselite-web.pages.dev";
   const [manualOpen, setManualOpen] = useState(false);
   const [manualStart, setManualStart] = useState("12:30");
@@ -132,7 +133,17 @@ function TrayApp() {
             member: body.member,
             config: body.config,
           });
+          setPairSuccessMsg(
+            tx(
+              "Connected! Moving to silent background tracking...",
+              "连接成功！即将转为后台静默自动追踪...",
+              "連線成功！即將轉為背景靜默自動追蹤..."
+            )
+          );
           await refresh();
+          setTimeout(() => {
+            void invoke("hide_setup_window");
+          }, 1200);
           return;
         } catch {
           // Try next endpoint or fall back to Rust proxy client
@@ -144,7 +155,17 @@ function TrayApp() {
         inviteCode: companyCode,
         email: empIdentifier,
       });
+      setPairSuccessMsg(
+        tx(
+          "Connected! Moving to silent background tracking...",
+          "连接成功！即将转为后台静默自动追踪...",
+          "連線成功！即將轉為背景靜默自動追蹤..."
+        )
+      );
       await refresh();
+      setTimeout(() => {
+        void invoke("hide_setup_window");
+      }, 1200);
     } catch (ex) {
       setErr(String(ex));
     } finally {
@@ -299,6 +320,9 @@ function TrayApp() {
             style={{ padding: 8, fontSize: 12, borderRadius: 6, border: "1px solid #E4E4E7", fontFamily: "monospace" }}
             required
           />
+          {pairSuccessMsg && (
+            <div style={{ fontSize: 11, color: "#15803D", fontWeight: 700 }}>{pairSuccessMsg}</div>
+          )}
           {err && <div style={{ fontSize: 11, color: "#DC2626" }}>{err}</div>}
           <button
             type="submit"

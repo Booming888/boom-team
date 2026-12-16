@@ -80,12 +80,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     webrtcSync.setListeners({
       onPeers: (peers) => setLivePeers(peers),
       onSyncStatus: (st) => setSyncStatus(st),
+      onDataCommitted: () => {
+        void refreshVault();
+      },
     });
     webrtcSync.connect(effectiveSigUrl, session.orgId, session.token);
     return () => {
       webrtcSync.disconnect();
     };
-  }, [simulatorActive, session?.signalingUrl, session?.orgId, session?.token]);
+  }, [simulatorActive, session?.signalingUrl, session?.orgId, session?.token, refreshVault]);
 
   useEffect(() => {
     if (!simulatorActive) return;

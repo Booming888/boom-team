@@ -75,6 +75,7 @@ fn capture_and_save_blocking(
 
 pub fn spawn_capture_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTrackerState>>) {
     tokio::spawn(async move {
+        let mut first_run = true;
         loop {
             let policy = vault.get_policy();
             let interval_sec = policy.screenshot_interval_sec;
@@ -83,8 +84,11 @@ pub fn spawn_capture_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTracker
                 continue;
             }
 
-            let max_wait = (interval_sec as u64).max(60);
-            let wait_secs = {
+            let wait_secs = if first_run {
+                first_run = false;
+                20
+            } else {
+                let max_wait = (interval_sec as u64).max(60);
                 let mut rng = rand::thread_rng();
                 rng.gen_range(60..=max_wait)
             };

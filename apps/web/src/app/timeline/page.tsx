@@ -5,7 +5,7 @@ import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { HelpTip } from "@/components/HelpTip";
 import { ActivityTimelineChart } from "@/components/ActivityTimelineChart";
-import { db, formatHms, StoredInterval } from "@/lib/db";
+import { db, formatHms, isInSelectedDate, StoredInterval } from "@/lib/db";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 export default function TimelinePage() {
@@ -21,7 +21,9 @@ export default function TimelinePage() {
       ? scopedMembers
       : scopedMembers.filter((m) => m.id === selectedEmployeeId);
   const visibleIds = new Set(visibleMembers.map((m) => m.id));
-  const filteredIntervals = intervals.filter((iv) => visibleIds.has(iv.employeeId));
+  const filteredIntervals = intervals.filter(
+    (iv) => visibleIds.has(iv.employeeId) && isInSelectedDate(iv.startedAt, selectedDate)
+  );
 
   const appTotals = new Map<string, { sec: number; score: number }>();
   const domTotals = new Map<string, { sec: number; score: number }>();

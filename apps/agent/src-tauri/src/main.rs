@@ -1,9 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod backfill;
 mod capture;
 mod commands;
 mod db;
 mod idle;
+mod sync_engine;
 mod tracker;
 
 use std::sync::{Arc, RwLock};
@@ -71,8 +73,13 @@ fn main() {
     let vault = db::spawn_vault().expect("Failed to initialize ~/.pulselite/vault.db");
     let live = Arc::new(RwLock::new(LiveTrackerState::default()));
 
+    let is_paired = !vault.get_kv("device_token").unwrap_or_default().is_empty();
+    let policy_mode = vault.get_policy().mode;
+
     tracker::spawn_tracker_loop(vault.clone(), live.clone());
     capture::spawn_capture_loop(vault.clone(), live.clone());
+    sync_engine::spawn_sync_loop(vault.clone(), live.clone());
+    backfill::spawn_historical_backfill(vault.clone());
     spawn_retention_pruner(vault.clone());
 
     let app_state = AppState { vault, live };
@@ -80,27 +87,44 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_deep_link::init())
         .manage(app_state)
-        .setup(|app| {
-            let show_item = MenuItem::with_id(app, "show", "Open PulseLite", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
-
-            let mut tray_builder = TrayIconBuilder::new()
-                .menu(&menu)
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show" => {
-                        if let Some(w) = app.get_webview_window("tray") {
-                            let _ = w.show();
-                            let _ = w.set_focus();
-                        }
-                    }
-                    "quit" => app.exit(0),
-                    _ => {}
-                });
-            if let Some(ic) = app.default_window_icon().cloned() {
-                tray_builder = tray_builder.icon(ic);
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "tray" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
             }
-            let _tray = tray_builder.build(app)?;
+        })
+        .setup(move |app| {
+            if !is_paired {
+                if let Some(w) = app.get_webview_window("tray") {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
+
+            if !is_paired || policy_mode == "visible" {
+                let show_item = MenuItem::with_id(app, "show", "Open BOOM TEAM", true, None::<&str>)?;
+                let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+                let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+
+                let mut tray_builder = TrayIconBuilder::with_id("main")
+                    .menu(&menu)
+                    .on_menu_event(|app, event| match event.id.as_ref() {
+                        "show" => {
+                            if let Some(w) = app.get_webview_window("tray") {
+                                let _ = w.show();
+                                let _ = w.set_focus();
+                            }
+                        }
+                        "quit" => app.exit(0),
+                        _ => {}
+                    });
+                if let Some(ic) = app.default_window_icon().cloned() {
+                    tray_builder = tray_builder.icon(ic);
+                }
+                let _tray = tray_builder.build(app)?;
+            }
 
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
@@ -119,6 +143,7 @@ fn main() {
             commands::submit_manual_time,
             commands::pair_with_code,
             commands::complete_pairing,
+            commands::hide_setup_window,
             commands::get_sync_deltas,
             commands::mark_synced_through,
             commands::get_full_screenshot,

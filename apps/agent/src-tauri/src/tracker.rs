@@ -51,9 +51,54 @@ pub fn normalize_root_domain(raw_url: &str) -> Option<String> {
 
 fn is_browser_process(proc_name: &str) -> bool {
     let p = proc_name.to_lowercase();
-    ["chrome", "msedge", "brave", "arc", "safari", "firefox"]
-        .iter()
-        .any(|b| p.contains(b))
+    [
+        "chrome",
+        "msedge",
+        "brave",
+        "arc",
+        "safari",
+        "firefox",
+        "qqbrowser",
+        "360se",
+        "360chrome",
+        "sogou",
+        "opera",
+        "vivaldi",
+        "wechatappex",
+    ]
+    .iter()
+    .any(|b| p.contains(b))
+}
+
+fn infer_domain_from_title(title: &str) -> Option<String> {
+    let lower = title.to_lowercase();
+    let known = [
+        ("youtube", "youtube.com"),
+        ("bilibili", "bilibili.com"),
+        ("github", "github.com"),
+        ("google docs", "docs.google.com"),
+        ("google sheets", "sheets.google.com"),
+        ("gmail", "mail.google.com"),
+        ("chatgpt", "chatgpt.com"),
+        ("notion", "notion.so"),
+        ("figma", "figma.com"),
+        ("netflix", "netflix.com"),
+        ("taobao", "taobao.com"),
+        ("jd.com", "jd.com"),
+        ("douyin", "douyin.com"),
+        ("tiktok", "tiktok.com"),
+        ("weibo", "weibo.com"),
+        ("zhihu", "zhihu.com"),
+        ("xiaohongshu", "xiaohongshu.com"),
+        ("feishu", "feishu.cn"),
+        ("dingtalk", "dingtalk.com"),
+    ];
+    for (kw, dom) in known {
+        if lower.contains(kw) {
+            return Some(dom.to_string());
+        }
+    }
+    None
 }
 
 #[cfg(windows)]
@@ -65,7 +110,7 @@ fn foreground_window_and_domain() -> (Option<String>, Option<String>) {
         CUIAutomation, IUIAutomation, IUIAutomationValuePattern, TreeScope_Descendants, UIA_EditControlTypeId,
         UIA_ValuePatternId,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId};
     use windows::core::VARIANT;
 
     unsafe {
@@ -78,6 +123,14 @@ fn foreground_window_and_domain() -> (Option<String>, Option<String>) {
         if pid == 0 {
             return (None, None);
         }
+
+        let mut title_buf = vec![0u16; 256];
+        let title_len = GetWindowTextW(hwnd, &mut title_buf);
+        let win_title = if title_len > 0 {
+            String::from_utf16_lossy(&title_buf[..title_len as usize])
+        } else {
+            String::new()
+        };
 
         let mut proc_name: Option<String> = None;
         if let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
@@ -120,6 +173,10 @@ fn foreground_window_and_domain() -> (Option<String>, Option<String>) {
                     }
                 }
             }
+        }
+
+        if domain.is_none() && proc_name.as_deref().map(is_browser_process).unwrap_or(false) && !win_title.is_empty() {
+            domain = infer_domain_from_title(&win_title);
         }
 
         (proc_name, domain)

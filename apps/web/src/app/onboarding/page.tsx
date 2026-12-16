@@ -21,7 +21,7 @@ import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote } from "@/lib/orgAp
 import { useWorkspace } from "@/lib/workspaceContext";
 
 const WINDOWS_EXE_URL =
-  "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.6/PulseLite_1.0.0_x64-setup.exe";
+  "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.7/PulseLite_1.0.0_x64-setup.exe";
 const MAC_DMG_URL =
   "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.4/PulseLite_1.0.0_universal.dmg";
 

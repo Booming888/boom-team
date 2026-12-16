@@ -27,6 +27,7 @@ import {
   db,
   findUnclassifiedItems,
   formatHms,
+  isInSelectedDate,
   StoredInterval,
   SyncWatermark,
 } from "@/lib/db";
@@ -54,6 +55,7 @@ export default function DashboardPage() {
     session,
     scopedMembers,
     livePeers,
+    selectedDate,
     selectedEmployeeId,
     simulatorActive,
     refreshVault,
@@ -126,7 +128,12 @@ export default function DashboardPage() {
       ? scopedMembers
       : scopedMembers.filter((m) => m.id === selectedEmployeeId);
   const visibleIds = new Set(visibleMembers.map((m) => m.id));
-  const filteredIntervals = intervals.filter((iv) => visibleIds.has(iv.employeeId));
+  const filteredIntervals = intervals.filter(
+    (iv) => visibleIds.has(iv.employeeId) && isInSelectedDate(iv.startedAt, selectedDate)
+  );
+  const nowDt = new Date();
+  const todayIsoStr = `${nowDt.getFullYear()}-${String(nowDt.getMonth() + 1).padStart(2, "0")}-${String(nowDt.getDate()).padStart(2, "0")}`;
+  const viewingToday = selectedDate === todayIsoStr;
   const peerMap = new Map(livePeers.map((p) => [p.employeeId, p]));
 
   const activeNow = visibleMembers.filter((m) => peerMap.get(m.id)?.state === "active").length;
@@ -510,8 +517,8 @@ export default function DashboardPage() {
                     const isPendingSetup = !p && !m.deviceId && !wm;
                     const state = p?.state ?? (isPendingSetup ? "pending_setup" : "offline");
                     const empSec =
-                      p?.todayActiveSec ??
-                      intervals
+                      (viewingToday ? p?.todayActiveSec : undefined) ??
+                      filteredIntervals
                         .filter((iv) => iv.employeeId === m.id && iv.state !== "idle")
                         .reduce((acc, iv) => acc + iv.durationSec, 0);
 
@@ -593,8 +600,8 @@ export default function DashboardPage() {
                                   ? "bg-[#FFF3EB] text-[#FF6600]"
                                   : "bg-zinc-100 text-zinc-600";
                         const empSec =
-                          p?.todayActiveSec ??
-                          intervals
+                          (viewingToday ? p?.todayActiveSec : undefined) ??
+                          filteredIntervals
                             .filter((iv) => iv.employeeId === m.id && iv.state !== "idle")
                             .reduce((acc, iv) => acc + iv.durationSec, 0);
 
@@ -665,7 +672,7 @@ export default function DashboardPage() {
                                 </button>
                               ) : (
                                 <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-zinc-100 text-zinc-600">
-                                  {wm?.syncSource === "webrtc"
+                                  {wm?.syncSource === "webrtc" || wm?.syncSource === "edge"
                                     ? "Live Sync"
                                     : wm?.syncSource === "drive"
                                       ? "Drive Synced"

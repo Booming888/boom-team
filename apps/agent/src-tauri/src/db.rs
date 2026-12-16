@@ -17,7 +17,7 @@ pub struct PolicyConfig {
 impl Default for PolicyConfig {
     fn default() -> Self {
         Self {
-            mode: "visible".into(),
+            mode: "silent".into(),
             idle_threshold_sec: 300,
             screenshot_interval_sec: 600,
             blur_enabled: true,
@@ -74,6 +74,10 @@ pub enum DbWriteCmd {
         project_id: Option<String>,
         task_id: Option<String>,
         ack: oneshot::Sender<Result<(), String>>,
+    },
+    BulkInsertHistorical {
+        rows: Vec<(i64, i64, String, Option<String>, Option<String>, i64, Option<String>)>,
+        ack: oneshot::Sender<Result<usize, String>>,
     },
     InsertScreenshot {
         id: String,
@@ -265,6 +269,26 @@ pub fn spawn_vault() -> Result<VaultHandle, String> {
                         )
                         .map(|_| ())
                         .map_err(|e| e.to_string());
+                    let _ = ack.send(res);
+                }
+                DbWriteCmd::BulkInsertHistorical { rows, ack } => {
+                    let res = (|| -> Result<usize, String> {
+                        let tx = conn.transaction().map_err(|e| e.to_string())?;
+                        let mut inserted = 0usize;
+                        for (started_at, duration_sec, state, proc_name, domain, score, proj_id) in rows {
+                            let n = tx
+                                .execute(
+                                    "INSERT OR IGNORE INTO activity_intervals(
+                                        started_at, duration_sec, state, process_name, domain, productivity_score, project_id, task_id
+                                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)",
+                                    params![started_at, duration_sec.clamp(1, 60), state, proc_name, domain, score, proj_id],
+                                )
+                                .unwrap_or(0);
+                            inserted += n;
+                        }
+                        tx.commit().map_err(|e| e.to_string())?;
+                        Ok(inserted)
+                    })();
                     let _ = ack.send(res);
                 }
                 DbWriteCmd::InsertScreenshot {
@@ -628,6 +652,109 @@ impl VaultHandle {
             .map_err(|e| e.to_string())?;
         let manual_requests = mstmt
             .query_map(params![since_ts], |r| {
+                Ok(ManualRequestRow {
+                    id: r.get(0)?,
+                    employee_id: emp_id.clone(),
+                    start_at: r.get(1)?,
+                    end_at: r.get(2)?,
+                    project_id: r.get(3)?,
+                    reason: r.get(4)?,
+                    status: r.get(5)?,
+                    reviewed_by: r.get(6)?,
+                    updated_at: r.get(7)?,
+                })
+            })
+            .map_err(|e| e.to_string())?
+            .filter_map(|r| r.ok())
+            .collect();
+
+        Ok(SyncDeltasPayload {
+            employee_id: emp_id,
+            has_more,
+            intervals,
+            thumbnails,
+            manual_requests,
+        })
+    }
+
+    pub fn read_edge_sync_batch(
+        &self,
+        since_interval_ts: i64,
+        since_shot_ts: i64,
+    ) -> Result<SyncDeltasPayload, String> {
+        let conn = open_wal(&self.db_path)?;
+        let emp_id = self.get_kv("employee_id").unwrap_or_else(|| "local_emp".into());
+
+        let mut stmt = conn
+            .prepare(
+                "SELECT started_at, duration_sec, state, process_name, domain, productivity_score, project_id, task_id
+                 FROM activity_intervals WHERE started_at >= ?1 ORDER BY started_at ASC LIMIT 201",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut intervals: Vec<_> = stmt
+            .query_map(params![since_interval_ts], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, i64>(5)?,
+                    r.get::<_, Option<String>>(6)?,
+                    r.get::<_, Option<String>>(7)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?
+            .filter_map(|r| r.ok())
+            .collect();
+
+        let has_more = intervals.len() > 200;
+        if has_more {
+            intervals.truncate(200);
+        }
+
+        use base64::Engine;
+        let mut thumbnails = Vec::new();
+        let mut sstmt = conn
+            .prepare(
+                "SELECT id, captured_at, thumb_path, active_app, active_domain, is_blurred
+                 FROM screenshots WHERE captured_at > ?1 ORDER BY captured_at ASC LIMIT 8",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = sstmt
+            .query_map(params![since_shot_ts], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, i64>(5)? != 0,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        for (id, captured_at, tpath, app, dom, is_blurred) in rows.flatten() {
+            if let Ok(bytes) = fs::read(&tpath) {
+                thumbnails.push(ScreenshotMeta {
+                    id,
+                    employee_id: emp_id.clone(),
+                    captured_at,
+                    active_app: app,
+                    active_domain: dom,
+                    is_blurred,
+                    thumb_base64: Some(base64::engine::general_purpose::STANDARD.encode(bytes)),
+                });
+            }
+        }
+
+        let mut mstmt = conn
+            .prepare(
+                "SELECT id, start_at, end_at, project_id, reason, status, reviewed_by, updated_at
+                 FROM manual_time_requests WHERE updated_at > ?1 ORDER BY updated_at ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let manual_requests = mstmt
+            .query_map(params![since_interval_ts], |r| {
                 Ok(ManualRequestRow {
                     id: r.get(0)?,
                     employee_id: emp_id.clone(),

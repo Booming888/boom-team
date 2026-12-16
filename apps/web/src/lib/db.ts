@@ -24,7 +24,7 @@ export interface SyncWatermark {
   lastSyncedIntervalAt: number;
   lastSyncedScreenshotAt: number;
   lastSeenOnlineAt: number;
-  syncSource: "webrtc" | "drive" | "simulator" | "cached";
+  syncSource: "webrtc" | "edge" | "drive" | "simulator" | "cached";
 }
 
 export interface WorkspaceSession {
@@ -305,6 +305,14 @@ export function exportTimesheetCsv(rows: TimesheetRow[], dateLabel: string): str
   );
 
   return "\uFEFF" + [header, ...lines].join("\r\n") + "\r\n";
+}
+
+export function isInSelectedDate(epochSec: number, dateIso: string): boolean {
+  if (!dateIso) return true;
+  const startMs = new Date(`${dateIso}T00:00:00`).getTime();
+  if (!Number.isFinite(startMs)) return true;
+  const startSec = Math.floor(startMs / 1000);
+  return epochSec >= startSec && epochSec < startSec + 86400;
 }
 
 function ruleMatchesTarget(pattern: string, target: string): boolean {
