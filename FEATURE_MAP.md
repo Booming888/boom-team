@@ -152,5 +152,5 @@ Brand primary `#FF6600` (explicitly defined in `apps/web/src/app/globals.css`) i
   - Pre-filled dynamic Gumroad checkout button (`quantity`, `email`, `workspace_id`) on Onboarding Step 4, Top Trial Banner / Trial-End Paywall, and `/billing`, plus manual License Key sync fallback preserving 100% of stored user data when trial expires.
 
 ### V3 P2 — Global UI Polish, Adversarial Verification & Branch Push
-- [IN_PROGRESS] **V3-P2-1: Full Zero-Dead-Controls Audit & Responsive Verification (`1440px`, `1024px`, `390px`)**
-- [ ] **V3-P2-2: Adversarial E2E Crawl (6-Digit OTP, `/admin`, Cards/Table Toggle, Onboarding, Gumroad Webhooks, Expired Trial Paywall) & Push `autopilot/100x-live-sales-20261217`**
+- [VERIFIED] **V3-P2-1: Full Zero-Dead-Controls Audit & Responsive Verification (`1440px`, `1024px`, `390px`)**
+- [VERIFIED] **V3-P2-2: Adversarial E2E Crawl (6-Digit OTP, `/admin`, Cards/Table Toggle, Onboarding, Gumroad Webhooks, Expired Trial Paywall) & Push `autopilot/100x-live-sales-20261217`**

@@ -168,3 +168,25 @@
   - `pnpm lint`: 0 violations across 60 TypeScript/TSX files.
   - `pnpm test`: 11/11 tests passed (`@pulselite/protocol`: 8/8, `@pulselite/signaling`: 3/3).
   - `pnpm build`: all 4 packages built + 18 static Next.js routes exported cleanly.
+
+
+---
+
+## V3 Phase 5 & Phase 6 — Global UI Polish, Adversarial E2E Proof Dossier & Release Push
+- **Zero-Dead-Controls & Hygiene Audit:**
+  - `Select-String` across `apps/web/src/**/*.tsx` confirmed `0` dead `href="#"`, `0` empty `onClick`, `0` `console.log`, `0` stale `4-digit` / `v1.1.0` strings.
+  - `pnpm lint`: `0` violations across `60` TypeScript/TSX files (`0` `@ts-ignore`, `0` explicit `: any`, `0` `TODO`).
+- **Headless Chromium Playwright Adversarial E2E (`verify_autopilot_v3.py`, `exit 0`):**
+  - `[PASS]` All public, auth, onboarding, billing, admin, and analytics routes rendered HTTP 200 with zero `NaN`/`Infinity`.
+  - `[PASS]` `/login`: 6-box auto-advancing OTP input, backspace retreat, and incomplete-OTP validation alert.
+  - `[PASS]` `/admin`: Super Admin Portal Companies search, 1-click `+7d Trial` override, License Keys tab, and Webhook & Auth Audit Log tab.
+  - `[PASS]` Top Trial Banner, `/onboarding` Step 4, `/billing`, and Graceful Trial-End Paywall all generate exact dynamic Gumroad checkout URLs (`wanted=true&quantity=N&email=...&workspace_id=...`).
+  - `[PASS]` `/dashboard`: Default Rectangular `EmployeePulseCard` grid (5 cards, Mon–Sun sparkline bars, stacked `#22C55E/#818CF8/#EF4444/#D1D5DB` productivity bars, exact `7h 00m` & `100%` utilization), card click-through to `/employee?id=sim_alice`, and `localStorage`-persisted `Table` toggle.
+  - `[PASS]` Responsive Viewport Integrity across `1440px`, `1024px`, and `390px` across 12 routes with **0 horizontal overflow**.
+  - `[PASS]` Graceful Trial-End Paywall (`trial-end-paywall`) blocks expired-trial dashboard cleanly with pre-filled Gumroad CTA while preserving **100% of stored real IndexedDB activity rows**.
+  - `[ALL PASS]` **0 console errors, 0 uncaught page errors, 0 HTTP >=400 errors.**
+- **Final Release Gate:**
+  - `pnpm typecheck`: `exit 0` (5/5 packages)
+  - `pnpm lint`: `exit 0` (0 violations across 60 files)
+  - `pnpm test`: `exit 0` (11/11 tests passed: `@pulselite/protocol` 8/8, `@pulselite/signaling` 3/3)
+  - `pnpm build`: `exit 0` (4/4 packages + 18 static Next.js routes exported)
