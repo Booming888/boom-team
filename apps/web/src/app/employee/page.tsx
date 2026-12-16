@@ -141,7 +141,7 @@ function EmployeeProfileContent() {
 
   useEffect(() => {
     setTimelineDay(dateTo);
-  }, [dateTo]);
+  }, [dateFrom, dateTo]);
 
   useEffect(() => {
     void (async () => {

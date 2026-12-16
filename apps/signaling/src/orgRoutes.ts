@@ -362,7 +362,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         plan: "free",
         status: "active",
         maxSeats: 25,
-        expiresAt: now + 3 * 86400, // 3-day free trial; billing starts Day 4 via Gumroad
+        expiresAt: now + 7 * 86400, // 7-day free trial; billing starts Day 8 via Gumroad
         activatedAt: now,
       },
       policy: TrackingPolicySchema.parse({}),

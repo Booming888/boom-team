@@ -262,8 +262,19 @@ pub fn spawn_historical_backfill(vault: VaultHandle) {
         .await
         .unwrap_or_default();
 
+        let today_midnight = chrono::Local::now()
+            .date_naive()
+            .and_hms_opt(0, 0, 0)
+            .and_then(|dt| dt.and_local_timezone(chrono::Local).earliest())
+            .map(|dt| dt.timestamp())
+            .unwrap_or_else(|| chrono::Utc::now().timestamp());
+
         let mut by_bucket: HashMap<i64, (String, Option<String>, Option<String>, Option<String>)> = HashMap::new();
         for (bucket, proc_name, dom, title, full) in raw_items {
+            // Keep Today 100% accurate from real live foreground + HID tracking only
+            if bucket >= today_midnight {
+                continue;
+            }
             match by_bucket.get(&bucket) {
                 Some((_, Some(_), _, Some(_))) if full.is_none() => {}
                 _ => {

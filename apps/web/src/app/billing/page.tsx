@@ -9,7 +9,6 @@ import {
   KeyRound,
   RefreshCw,
   ShieldCheck,
-  Sparkles,
   Timer,
   Users,
 } from "lucide-react";
@@ -23,7 +22,6 @@ import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 type BillingCycle = "monthly" | "annual";
-type TierId = "analytics" | "insights" | "enterprise";
 
 export default function BillingPage() {
   const { tx } = useI18n();
@@ -37,7 +35,6 @@ export default function BillingPage() {
   const trackedEmployees = members.filter((m) => m.role !== "owner" || Boolean(m.deviceId)).length;
   const [seatCount, setSeatCount] = useState<number>(Math.max(5, trackedEmployees || 5));
   const [cycle, setCycle] = useState<BillingCycle>("monthly");
-  const [selectedTier, setSelectedTier] = useState<TierId>("analytics");
 
   useEffect(() => {
     if (trackedEmployees > 0) {
@@ -48,11 +45,8 @@ export default function BillingPage() {
   const status = getTrialStatus(session, simulatorActive);
   const pairedCount = members.filter((m) => Boolean(m.deviceId)).length;
 
-  const analyticsUnit = cycle === "annual" ? 8 : 10;
-  const insightsUnit = cycle === "annual" ? 19 : 24;
-  const activeUnit =
-    selectedTier === "insights" ? insightsUnit : selectedTier === "analytics" ? analyticsUnit : 32;
-  const estimatedMonthly = seatCount * activeUnit;
+  const unitPrice = cycle === "annual" ? 8 : 10;
+  const estimatedMonthly = seatCount * unitPrice;
 
   function buildGumroadCheckoutUrl(qty: number): string {
     const sep = GUMROAD_CHECKOUT_URL.includes("?") ? "&" : "?";
@@ -106,9 +100,9 @@ export default function BillingPage() {
       setLicenseKey("");
       setMsg(
         tx(
-          `Subscription activated! Plan: ${json.license.plan.toUpperCase()} (${json.license.maxSeats} employee seats).`,
-          `订阅已激活！当前方案：${json.license.plan.toUpperCase()}（${json.license.maxSeats} 个员工席位）。`,
-          `訂閱已啟用！目前方案：${json.license.plan.toUpperCase()}（${json.license.maxSeats} 個員工席位）。`
+          `Subscription activated! (${json.license.maxSeats} employee seats).`,
+          `订阅已激活！（共 ${json.license.maxSeats} 个员工席位）。`,
+          `訂閱已啟用！（共 ${json.license.maxSeats} 個員工席位）。`
         )
       );
     } catch {
@@ -167,21 +161,21 @@ export default function BillingPage() {
   return (
     <AppShell>
       <AnalyticsGate requireSetup={false}>
-        <div className="space-y-6" data-testid="billing-page">
+        <div className="space-y-6 max-w-4xl mx-auto" data-testid="billing-page">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h1 className="text-xl sm:text-2xl font-black text-[#09090B]">
                 {tx(
                   "Subscription & Plan Manager",
-                  "订阅方案与按员工人数计费管理",
-                  "訂閱方案與按員工人數計費管理"
+                  "订阅方案与 7 天免费试用管理",
+                  "訂閱方案與 7 天免費試用管理"
                 )}
               </h1>
               <p className="text-xs sm:text-sm text-zinc-500 mt-0.5">
                 {tx(
-                  "Per-employee monthly pricing (admins & managers are free). First 3 days free; billed Day 4 via Gumroad.",
-                  "按被追踪员工人数按月计费（管理员与老板席位免费）。前 3 天免费试用，第 4 天起通过 Gumroad 自动扣费。",
-                  "按被追蹤員工人數按月計費（管理員與老闆席位免費）。前 3 天免費試用，第 4 天起透過 Gumroad 自動扣費。"
+                  "Simple per-employee pricing ($10/employee/mo). First 7 days free; billed Day 8 via Gumroad.",
+                  "简单透明的单一定价（$10 / 员工 / 月，老板与管理员免费）。前 7 天免费试用，第 8 天起通过 Gumroad 自动计费。",
+                  "簡單透明的單一定價（$10 / 員工 / 月，老闆與管理員免費）。前 7 天免費試用，第 8 天起透過 Gumroad 自動計費。"
                 )}
               </p>
             </div>
@@ -212,32 +206,28 @@ export default function BillingPage() {
                     <Timer className="w-4 h-4 text-[#FF6600]" />
                   )}
                   {status.isPaid
-                    ? tx("ACTIVE PAID SUBSCRIPTION", "已激活付费订阅", "已啟用付費訂閱")
+                    ? tx("ACTIVE SUBSCRIPTION", "已激活付费订阅", "已啟用付費訂閱")
                     : status.trialExpired
                       ? tx(
-                          "3-DAY FREE TRIAL ENDED (DAY 4+)",
-                          "3 天免费试用已结束（第 4 天起需订阅）",
-                          "3 天免費試用已結束（第 4 天起需訂閱）"
+                          "7-DAY FREE TRIAL ENDED (DAY 8+)",
+                          "7 天免费试用已结束（第 8 天起需订阅）",
+                          "7 天免費試用已結束（第 8 天起需訂閱）"
                         )
-                      : tx("3-DAY FREE TRIAL ACTIVE", "3 天免费试用进行中", "3 天免費試用進行中")}
+                      : tx("7-DAY FREE TRIAL ACTIVE", "7 天免费试用进行中", "7 天免費試用進行中")}
                 </div>
                 <div className="text-lg sm:text-xl font-black text-[#09090B]">
                   {status.isPaid
-                    ? `${status.planLabel.toUpperCase()} Plan · ${status.maxSeats} ${tx(
-                        "Employee Seats",
-                        "个员工席位",
-                        "個員工席位"
-                      )}`
+                    ? `BOOM TEAM · ${status.maxSeats} ${tx("Employee Seats", "个员工席位", "個員工席位")}`
                     : status.trialExpired
                       ? tx(
-                          "Upgrade via Gumroad to unlock tracking",
+                          "Subscribe via Gumroad to unlock tracking",
                           "请通过 Gumroad 订阅以恢复监控",
                           "請透過 Gumroad 訂閱以恢復監控"
                         )
                       : tx(
-                          `${status.daysLeft}d ${status.hoursLeft}h remaining before Day 4 billing`,
-                          `距离第 4 天计费还剩 ${status.daysLeft} 天 ${status.hoursLeft} 小时`,
-                          `距離第 4 天計費還剩 ${status.daysLeft} 天 ${status.hoursLeft} 小時`
+                          `${status.daysLeft}d ${status.hoursLeft}h remaining before Day 8 billing`,
+                          `距离第 8 天计费还剩 ${status.daysLeft} 天 ${status.hoursLeft} 小时`,
+                          `距離第 8 天計費還剩 ${status.daysLeft} 天 ${status.hoursLeft} 小時`
                         )}
                 </div>
                 <div className="text-xs text-zinc-600 flex items-center gap-3 flex-wrap">
@@ -285,8 +275,8 @@ export default function BillingPage() {
                     <CreditCard className="w-4 h-4 text-[#FF6600]" />
                     {tx(
                       `Subscribe ${seatCount} Seats ($${estimatedMonthly}/mo)`,
-                      `订阅 ${seatCount} 人套餐（$${estimatedMonthly}/月）`,
-                      `訂閱 ${seatCount} 人方案（$${estimatedMonthly}/月）`
+                      `订阅 ${seatCount} 人（$${estimatedMonthly}/月）`,
+                      `訂閱 ${seatCount} 人（$${estimatedMonthly}/月）`
                     )}
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
@@ -295,7 +285,7 @@ export default function BillingPage() {
             </div>
           </div>
 
-          {/* Per-Employee Interactive Cost Calculator */}
+          {/* Single Simple Per-Employee Plan Card + Calculator */}
           <div
             className="bg-white border border-[#E4E4E7] rounded-2xl p-5 sm:p-6 space-y-5"
             data-testid="seat-calculator"
@@ -304,16 +294,16 @@ export default function BillingPage() {
               <div>
                 <h2 className="text-base font-black text-[#09090B]">
                   {tx(
-                    "Per-Employee Monthly Calculator",
-                    "按员工人数实时计算月费",
-                    "按員工人數即時計算月費"
+                    "BOOM TEAM — All-Inclusive Per-Employee Plan",
+                    "BOOM TEAM 全功能按员工人数订阅方案",
+                    "BOOM TEAM 全功能按員工人數訂閱方案"
                   )}
                 </h2>
                 <p className="text-xs text-zinc-500 mt-0.5">
                   {tx(
-                    "Select how many employee computers you want to monitor. Admins & CEOs are always free.",
-                    "选择需要追踪电脑活动的员工数量。老板与管理员账号永远免费。",
-                    "選擇需要追蹤電腦活動的員工數量。老闆與管理員帳號永遠免費。"
+                    "One simple plan with every feature unlocked. Pay only for tracked employees.",
+                    "单一清晰方案，包含全部效率分析、截图与 AI 审计功能，仅按被追踪员工数计费。",
+                    "單一清晰方案，包含全部效率分析、截圖與 AI 審計功能，僅按被追蹤員工數計費。"
                   )}
                 </p>
               </div>
@@ -326,7 +316,7 @@ export default function BillingPage() {
                     cycle === "monthly" ? "bg-[#09090B] text-white" : "text-zinc-600"
                   }`}
                 >
-                  {tx("Monthly", "按月付费", "按月付費")}
+                  {tx("Monthly ($10/seat)", "按月付 ($10/人)", "按月付 ($10/人)")}
                 </button>
                 <button
                   type="button"
@@ -335,19 +325,19 @@ export default function BillingPage() {
                     cycle === "annual" ? "bg-[#FF6600] text-white" : "text-zinc-600"
                   }`}
                 >
-                  {tx("Annual (-20%)", "按年付（省 20%）", "按年付（省 20%）")}
+                  {tx("Annual ($8/seat · -20%)", "按年付 ($8/人 · 省20%)", "按年付 ($8/人 · 省20%)")}
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center bg-[#FAFAFA] border border-[#E4E4E7] rounded-xl p-4">
-              <div className="md:col-span-7 space-y-2">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center bg-[#FAFAFA] border border-[#E4E4E7] rounded-2xl p-5">
+              <div className="md:col-span-7 space-y-3">
                 <div className="flex items-center justify-between text-xs font-bold">
                   <span className="text-zinc-700">
                     {tx("Number of Tracked Employees", "需要监控的员工人数", "需要監控的員工人數")}
                   </span>
                   <span className="font-mono text-[#FF6600] text-sm">
-                    {seatCount} {tx("seats", "人", "人")}
+                    {seatCount} {tx("employees", "名员工", "名員工")}
                   </span>
                 </div>
                 <input
@@ -360,7 +350,7 @@ export default function BillingPage() {
                 />
                 <div className="flex items-center gap-2 pt-1">
                   <label className="text-xs text-zinc-500">
-                    {tx("Exact seats:", "精确人数：", "精確人數：")}
+                    {tx("Exact employees:", "精确人数：", "精確人數：")}
                   </label>
                   <input
                     type="number"
@@ -372,167 +362,56 @@ export default function BillingPage() {
                     className="w-24 min-h-[40px] px-3 py-1 border border-[#E4E4E7] rounded-lg bg-white font-mono text-base sm:text-sm font-bold"
                   />
                 </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 text-xs text-zinc-600">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                    {tx("Live team dashboard & 24h timelines", "实时看板与 24 小时工作轨迹", "即時看板與 24 小時工作軌跡")}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                    {tx("Excel/file titles, URLs & screenshots", "文档文件名、网址与清晰截图", "文件檔名、網址與清晰截圖")}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                    {tx("Mouse idle & procrastination alerts", "键鼠活跃度与摸鱼预警", "鍵鼠活躍度與摸魚預警")}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                    {tx("Free unlimited manager/CEO seats", "老板与管理员席位永久免费", "老闆與管理員席位永遠免費")}
+                  </div>
+                </div>
               </div>
 
-              <div className="md:col-span-5 flex flex-col sm:flex-row md:flex-col items-start sm:items-center md:items-end justify-between gap-2 border-t md:border-t-0 md:border-l border-[#E4E4E7] pt-3 md:pt-0 md:pl-5">
-                <div className="md:text-right">
-                  <div className="text-[11px] font-bold uppercase text-zinc-500">
-                    {tx("Estimated Recurring Total", "预计月度费用", "預計月度費用")}
-                  </div>
-                  <div className="text-2xl sm:text-3xl font-black font-mono text-[#09090B]">
+              <div className="md:col-span-5 bg-[#09090B] text-white rounded-2xl p-5 space-y-3">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                  {tx("Monthly Subscription Total", "每月订阅总价", "每月訂閱總價")}
+                </div>
+                <div className="flex items-baseline gap-1.5">
+                  <span className="text-3xl sm:text-4xl font-black font-mono text-[#FF6600]">
                     ${estimatedMonthly}
-                    <span className="text-xs font-sans font-semibold text-zinc-500">/mo</span>
-                  </div>
-                  <div className="text-[11px] text-emerald-700 font-semibold">
-                    {tx(
-                      "$0 due today · 3-Day Free Trial",
-                      "今日 $0 · 含 3 天免费试用",
-                      "今日 $0 · 含 3 天免費試用"
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* 3 Insightful-style Plan Tiers */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div
-                onClick={() => setSelectedTier("analytics")}
-                className={`cursor-pointer rounded-2xl p-5 space-y-3 border-2 transition-all ${
-                  selectedTier === "analytics"
-                    ? "border-[#FF6600] bg-[#FFF3EB]/40"
-                    : "border-[#E4E4E7] bg-white"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase text-zinc-500">
-                    {tx("Starter", "基础版", "基礎版")}
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-700 text-[10px] font-bold">
-                    {tx("3-Day Trial", "3天试用", "3天試用")}
-                  </span>
-                </div>
-                <div className="text-xl font-black text-[#09090B]">Analytics</div>
-                <div className="flex items-baseline gap-1">
-                  <span className="text-3xl font-black font-mono text-[#09090B]">
-                    ${analyticsUnit}
-                  </span>
-                  <span className="text-xs text-zinc-500">
-                    / {tx("employee / mo", "员工 / 月", "員工 / 月")}
-                  </span>
-                </div>
-                <ul className="space-y-2 text-xs text-zinc-600 pt-2">
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                    {tx("Real-time employee status & timelines", "实时员工状态与 24 小时轨迹", "即時員工狀態與 24 小時軌跡")}
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                    {tx("Exact Excel files, URLs & clear screenshots", "精准 Excel 文件名、网址与清晰截图", "精準 Excel 檔名、網址與清晰截圖")}
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                    {tx("Auto-timesheets, mouse idle & CSV export", "自动考勤、键鼠活跃度与 CSV 导出", "自動考勤、鍵鼠活躍度與 CSV 匯出")}
-                  </li>
-                </ul>
-                <a
-                  href={buildGumroadCheckoutUrl(seatCount)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-2 inline-flex items-center justify-center gap-1.5 min-h-[44px] w-full rounded-xl bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800"
-                >
-                  {tx(`Start ${seatCount}-Seat Trial`, `开启 ${seatCount} 人试用`, `開啟 ${seatCount} 人試用`)}{" "}
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              </div>
-
-              <div
-                onClick={() => setSelectedTier("insights")}
-                className={`cursor-pointer rounded-2xl p-5 space-y-3 border-2 transition-all bg-[#09090B] text-white ${
-                  selectedTier === "insights" ? "border-[#FF6600] ring-2 ring-[#FF6600]/30" : "border-zinc-800"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FF6600] text-white text-[10px] font-extrabold uppercase">
-                    <Sparkles className="w-3 h-3" /> {tx("Recommended", "推荐方案", "推薦方案")}
-                  </span>
-                  <span className="text-[11px] text-zinc-400 font-mono">
-                    {seatCount} × ${insightsUnit} = ${seatCount * insightsUnit}/mo
-                  </span>
-                </div>
-                <div className="text-xl font-black">Insights AI</div>
-                <div className="flex items-baseline gap-1">
-                  <span className="text-3xl font-black font-mono text-[#FF6600]">
-                    ${insightsUnit}
                   </span>
                   <span className="text-xs text-zinc-400">
-                    / {tx("employee / mo", "员工 / 月", "員工 / 月")}
+                    / {tx("month", "月", "月")} ({seatCount} × ${unitPrice})
                   </span>
                 </div>
-                <ul className="space-y-2 text-xs text-zinc-300 pt-2">
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-[#FF6600] shrink-0" />
-                    {tx("Everything in Analytics + AI Audit", "包含基础版全部功能 + AI 审计", "包含基礎版全部功能 + AI 審計")}
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-[#FF6600] shrink-0" />
-                    {tx("Procrastination & distraction alerts", "摸鱼与分心自动预警提示", "摸魚與分心自動預警提示")}
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-[#FF6600] shrink-0" />
-                    {tx("35-day rolling deep evidence history", "35 天跨月深度历史证据追踪", "35 天跨月深度歷史證據追蹤")}
-                  </li>
-                </ul>
+                <div className="text-xs text-emerald-400 font-semibold">
+                  {tx(
+                    "$0 due today · 7-Day Free Trial via Gumroad",
+                    "今日 $0 · 含 7 天 Gumroad 免费试用",
+                    "今日 $0 · 含 7 天 Gumroad 免費試用"
+                  )}
+                </div>
                 <a
                   href={buildGumroadCheckoutUrl(seatCount)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="mt-2 inline-flex items-center justify-center gap-1.5 min-h-[44px] w-full rounded-xl bg-[#FF6600] text-white text-xs font-bold hover:bg-[#e55b00]"
+                  className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full rounded-xl bg-[#FF6600] text-white text-xs font-bold hover:bg-[#e55b00]"
                 >
-                  {tx(`Subscribe ${seatCount} Seats on Gumroad`, `前往 Gumroad 订阅 ${seatCount} 人`, `前往 Gumroad 訂閱 ${seatCount} 人`)}{" "}
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              </div>
-
-              <div
-                onClick={() => setSelectedTier("enterprise")}
-                className={`cursor-pointer rounded-2xl p-5 space-y-3 border-2 transition-all ${
-                  selectedTier === "enterprise"
-                    ? "border-[#FF6600] bg-[#FFF3EB]/40"
-                    : "border-[#E4E4E7] bg-white"
-                }`}
-              >
-                <div className="text-xs font-bold uppercase text-zinc-500">
-                  {tx("50+ Employees", "50+ 员工团队", "50+ 員工團隊")}
-                </div>
-                <div className="text-xl font-black text-[#09090B]">Enterprise</div>
-                <div className="flex items-baseline gap-1">
-                  <span className="text-3xl font-black font-mono text-[#09090B]">$32</span>
-                  <span className="text-xs text-zinc-500">
-                    / {tx("employee / mo", "员工 / 月", "員工 / 月")}
-                  </span>
-                </div>
-                <ul className="space-y-2 text-xs text-zinc-600 pt-2">
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                    {tx("Multi-department manager RBAC", "多部门主管分级隔离权限", "多部門主管分級隔離權限")}
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                    {tx("Unlimited custom AI categorization rules", "无限自定义 AI 效率分类规则", "無限自訂 AI 效率分類規則")}
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                    {tx("Priority BOOM TECH onboarding support", "BOOM TECH 专属部署支持", "BOOM TECH 專屬部署支援")}
-                  </li>
-                </ul>
-                <a
-                  href={buildGumroadCheckoutUrl(Math.max(50, seatCount))}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-2 inline-flex items-center justify-center gap-1.5 min-h-[44px] w-full rounded-xl border border-[#E4E4E7] bg-white text-[#09090B] text-xs font-bold hover:border-[#09090B]"
-                >
-                  {tx("Select 50+ Seat Pack", "选择 50+ 企业版", "選擇 50+ 企業版")}{" "}
+                  {tx(
+                    `Start 7-Day Free Trial (${seatCount} Seats)`,
+                    `开启 7 天免费试用（${seatCount} 人）`,
+                    `開啟 7 天免費試用（${seatCount} 人）`
+                  )}{" "}
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
               </div>

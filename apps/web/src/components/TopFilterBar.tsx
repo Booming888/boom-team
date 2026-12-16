@@ -2,14 +2,16 @@
 
 import React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Calendar, Users, Radio, ArrowRight, UserCheck, Rocket, BookOpen } from "lucide-react";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 import { DatePreset, useWorkspace } from "@/lib/workspaceContext";
 
 export function TopFilterBar() {
   const router = useRouter();
+  const pathname = usePathname();
   const { tx } = useI18n();
+  const onEmployeePage = pathname === "/employee";
   const {
     session,
     scopedMembers,
@@ -44,8 +46,8 @@ export function TopFilterBar() {
 
   const presets: Array<{ id: DatePreset; label: string }> = [
     { id: "today", label: tx("Today", "今天", "今天") },
-    { id: "week", label: tx("Week", "近7天", "近7天") },
-    { id: "month", label: tx("Month", "近30天", "近30天") },
+    { id: "week", label: tx("7 Days", "近7天", "近7天") },
+    { id: "month", label: tx("30 Days", "近30天", "近30天") },
   ];
 
   return (
@@ -60,7 +62,7 @@ export function TopFilterBar() {
                   type="button"
                   data-testid={`range-${pr.id}`}
                   onClick={() => setDatePreset(pr.id)}
-                  className={`px-2 py-1 rounded-md transition-colors ${
+                  className={`min-h-[32px] px-2.5 py-1 rounded-md transition-colors ${
                     datePreset === pr.id
                       ? "bg-[#09090B] text-white"
                       : "text-zinc-600 hover:text-[#09090B]"
@@ -71,43 +73,56 @@ export function TopFilterBar() {
               ))}
             </div>
 
-            <div className="flex items-center gap-1 bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg px-2 py-1">
+            <div className="flex items-center gap-1.5 bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg px-2.5 py-1 min-h-[36px]">
               <Calendar className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+              <span className="text-[10px] font-bold uppercase text-zinc-400 hidden sm:inline">
+                {tx("From", "从", "從")}
+              </span>
               <input
                 type="date"
                 aria-label="Start Date"
                 value={dateFrom}
-                onChange={(e) => setDateRange(e.target.value, dateTo)}
-                className="bg-transparent text-[11px] font-medium text-zinc-800 focus:outline-none tabular-nums"
+                onChange={(e) => {
+                  const nextFrom = e.target.value;
+                  setDateRange(nextFrom, nextFrom > dateTo ? nextFrom : dateTo);
+                }}
+                className="bg-transparent text-xs font-semibold text-zinc-800 focus:outline-none tabular-nums cursor-pointer"
               />
-              <span className="text-[10px] text-zinc-400">-</span>
+              <span className="text-[10px] font-bold uppercase text-zinc-400">
+                {tx("To", "至", "至")}
+              </span>
               <input
                 type="date"
                 aria-label="End Date"
                 value={dateTo}
-                onChange={(e) => setDateRange(dateFrom, e.target.value)}
-                className="bg-transparent text-[11px] font-medium text-zinc-800 focus:outline-none tabular-nums"
+                onChange={(e) => {
+                  const nextTo = e.target.value;
+                  setDateRange(nextTo < dateFrom ? nextTo : dateFrom, nextTo);
+                }}
+                className="bg-transparent text-xs font-semibold text-zinc-800 focus:outline-none tabular-nums cursor-pointer"
               />
             </div>
 
-            <div className="flex items-center gap-1.5 bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg px-2.5 py-1.5">
-              <Users className="w-3.5 h-3.5 text-zinc-400" />
-              <select
-                aria-label="Employee Filter"
-                value={selectedEmployeeId}
-                onChange={(e) => setSelectedEmployeeId(e.target.value)}
-                className="bg-transparent text-xs font-medium text-zinc-800 focus:outline-none max-w-[130px] sm:max-w-none"
-              >
-                <option value="ALL">
-                  {tx(`All Staff (${scopedMembers.length})`, `全部员工 (${scopedMembers.length})`, `全部員工 (${scopedMembers.length})`)}
-                </option>
-                {scopedMembers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.employeeCode ? `${m.employeeCode} · ` : ""}{m.displayName}
+            {!onEmployeePage && (
+              <div className="flex items-center gap-1.5 bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg px-2.5 py-1.5 min-h-[36px]">
+                <Users className="w-3.5 h-3.5 text-zinc-400" />
+                <select
+                  aria-label="Employee Filter"
+                  value={selectedEmployeeId}
+                  onChange={(e) => setSelectedEmployeeId(e.target.value)}
+                  className="bg-transparent text-xs font-semibold text-zinc-800 focus:outline-none max-w-[140px] sm:max-w-none cursor-pointer"
+                >
+                  <option value="ALL">
+                    {tx(`All Staff (${scopedMembers.length})`, `全部员工 (${scopedMembers.length})`, `全部員工 (${scopedMembers.length})`)}
                   </option>
-                ))}
-              </select>
-            </div>
+                  {scopedMembers.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.employeeCode ? `${m.employeeCode} · ` : ""}{m.displayName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </>
         ) : session ? (
           <Link

@@ -22,6 +22,7 @@ import {
   Play,
   Home,
   LogIn,
+  LogOut,
 } from "lucide-react";
 import { TopFilterBar } from "./TopFilterBar";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
@@ -39,28 +40,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { tx } = useI18n();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { session, simulatorActive, analyticsUnlocked, enterDemoMode } = useWorkspace();
+  const { session, simulatorActive, analyticsUnlocked, enterDemoMode, signOutWorkspace } = useWorkspace();
   const trial = getTrialStatus(session, simulatorActive);
 
   const monitoringItems: NavItem[] = [
-    { href: "/dashboard", label: tx("Real-Time Team", "实时团队看板", "即時團隊看板"), icon: Activity },
-    { href: "/timeline", label: tx("Daily Timelines", "24小时轨迹", "24小時軌跡"), icon: Clock },
-    { href: "/timesheets", label: tx("Timesheets & Attendance", "考勤与工时表", "考勤與工時表"), icon: CalendarCheck },
+    { href: "/dashboard", label: tx("Team Overview", "团队总览看板", "團隊總覽看板"), icon: Activity },
+    { href: "/timeline", label: tx("24h Timelines", "24小时轨迹", "24小時軌跡"), icon: Clock },
+    { href: "/timesheets", label: tx("Attendance & Timesheets", "考勤与工时表", "考勤與工時表"), icon: CalendarCheck },
     { href: "/screenshots", label: tx("Screenshots", "截图凭据库", "截圖憑證庫"), icon: Camera },
   ];
 
   const orgItems: NavItem[] = [
-    { href: "/projects", label: tx("Projects & Tasks", "项目与任务", "專案與任務"), icon: FolderKanban },
-    { href: "/team", label: tx("Team & Employees", "团队与账号", "團隊與帳號"), icon: Users },
-    { href: "/billing", label: tx("Subscription & Billing", "订阅与计费管理", "訂閱與計費管理"), icon: CreditCard },
+    { href: "/onboarding", label: tx("Setup & Download App", "设置向导与下载客户端", "設定精靈與下載客戶端"), icon: Rocket },
+    { href: "/team", label: tx("Team & Employees", "员工与账号管理", "員工與帳號管理"), icon: Users },
+    { href: "/projects", label: tx("Projects & Tasks", "项目与任务归类", "專案與任務歸類"), icon: FolderKanban },
     { href: "/settings", label: tx("Settings & AI Rules", "规则与 AI 分类", "規則與 AI 分類"), icon: Settings },
+    { href: "/billing", label: tx("Plan & Billing", "订阅与 7 天试用", "訂閱與 7 天試用"), icon: CreditCard },
   ];
 
   const setupItems: NavItem[] = [
-    { href: "/onboarding", label: tx("1. Setup Checklist", "1. 引导设置步骤", "1. 引導設定步驟"), icon: Rocket },
-    { href: "/team", label: tx("2. Company & Employees", "2. 公司与员工编号", "2. 公司與員工編號"), icon: Users },
-    { href: "/download", label: tx("3. Install Desktop App", "3. 安装桌面软件", "3. 安裝桌面軟件"), icon: Download },
-    { href: "/billing", label: tx("4. Plan & 3-Day Trial", "4. 3天试用与订阅", "4. 3天試用與訂閱"), icon: CreditCard },
+    { href: "/onboarding", label: tx("1. Setup & Download App", "1. 设置与下载客户端", "1. 設定與下載客戶端"), icon: Rocket },
+    { href: "/team", label: tx("2. Employees & IDs", "2. 员工与编号", "2. 員工與編號"), icon: Users },
+    { href: "/billing", label: tx("3. 7-Day Free Trial Plan", "3. 7天免费试用", "3. 7天免費試用"), icon: CreditCard },
   ];
 
   function renderLinks(items: NavItem[]) {
@@ -191,18 +192,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
                 <div className="space-y-1">
                   <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                    {tx("Organization", "团队与分类管理", "團隊與分類管理")}
+                    {tx("Manage & Setup", "团队管理与设置", "團隊管理與設定")}
                   </div>
                   {renderLinks(orgItems)}
-                </div>
-
-                <div className="space-y-1">
-                  <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                    {tx("Rollout & Help", "安装与说明手册", "安裝與說明手冊")}
-                  </div>
                   {renderLinks([
-                    { href: "/onboarding", label: tx("Setup Checklist", "设置向导", "設定精靈"), icon: Rocket },
-                    { href: "/download", label: tx("Download Desktop App", "下载电脑客户端", "下載電腦客戶端"), icon: Download },
                     { href: "/glossary", label: tx("Glossary & Guide", "名词与图表说明", "名詞與圖表說明"), icon: BookOpen },
                   ])}
                 </div>
@@ -234,20 +227,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     )}
             </Link>
           )}
-          <Link
-            href={session ? "/team" : "/login"}
-            className="p-4 text-xs text-zinc-400 hover:bg-zinc-900 block"
-          >
-            <div className="flex items-center gap-1.5 font-semibold text-white mb-1">
-              <Shield className="w-3.5 h-3.5 text-[#FF6600]" />
-              {session ? session.currentUser.displayName : tx("Not Signed In", "未登录", "未登入")}
-            </div>
-            <div className="truncate">
-              {session
-                ? `${session.orgName} · ID: ${session.inviteCode}`
-                : tx("Create Company or Sign In", "创建公司或登录", "建立公司或登入")}
-            </div>
-          </Link>
+          <div className="p-4 text-xs text-zinc-400 space-y-2.5">
+            <Link href={session ? "/team" : "/login"} className="block hover:text-white">
+              <div className="flex items-center gap-1.5 font-semibold text-white mb-0.5">
+                <Shield className="w-3.5 h-3.5 text-[#FF6600]" />
+                {session ? session.currentUser.displayName : tx("Not Signed In", "未登录", "未登入")}
+              </div>
+              <div className="truncate">
+                {session
+                  ? `${session.orgName} · ID: ${session.inviteCode}`
+                  : tx("Create Company or Sign In", "创建公司或登录", "建立公司或登入")}
+              </div>
+            </Link>
+            {session ? (
+              <button
+                type="button"
+                onClick={() => {
+                  void signOutWorkspace().then(() => router.push("/login?mode=login"));
+                }}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-xs font-semibold text-zinc-200 hover:border-[#FF6600] hover:text-white"
+              >
+                <LogOut className="w-3.5 h-3.5 text-[#FF6600]" />
+                {tx("Sign Out / Switch Account", "退出登录 / 切换账号", "登出 / 切換帳號")}
+              </button>
+            ) : (
+              <Link
+                href="/login?mode=login"
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#e55b00]"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                {tx("Sign In", "登录账号", "登入帳號")}
+              </Link>
+            )}
+          </div>
         </div>
       </aside>
 

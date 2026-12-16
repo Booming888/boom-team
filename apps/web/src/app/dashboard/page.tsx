@@ -22,6 +22,7 @@ import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { AddEmployeeModal } from "@/components/AddEmployeeModal";
 import { HelpTip } from "@/components/HelpTip";
+import { TeamComparisonChart } from "@/components/TeamComparisonChart";
 import {
   computeProcrastinationAlerts,
   db,
@@ -441,7 +442,7 @@ export default function DashboardPage() {
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <div className="flex items-center gap-2">
                       <h2 className="font-bold text-sm text-[#09090B]">
-                        {tx("Work Quality Breakdown", "团队工作质量分布", "團隊工作品質分佈")}
+                        {tx("Team Productivity Comparison & Work Quality", "全员工作时长对比与效率分布图", "全員工時對比與效率分佈圖")}
                       </h2>
                       <HelpTip entryId="unproductive" />
                     </div>
@@ -459,6 +460,7 @@ export default function DashboardPage() {
                       </Link>
                     )}
                   </div>
+                  <TeamComparisonChart members={visibleMembers} intervals={filteredIntervals} />
 
                   <div className="h-3.5 w-full rounded-full bg-zinc-100 overflow-hidden flex">
                     <div style={{ width: `${pctOfTotal(prodSec)}%` }} className="bg-[#10B981]" title="Productive" />
@@ -517,11 +519,10 @@ export default function DashboardPage() {
                     const wm = watermarks.get(m.id);
                     const isPendingSetup = !p && !m.deviceId && !wm;
                     const state = p?.state ?? (isPendingSetup ? "pending_setup" : "offline");
-                    const empSec =
-                      (viewingToday ? p?.todayActiveSec : undefined) ??
-                      filteredIntervals
-                        .filter((iv) => iv.employeeId === m.id && iv.state !== "idle")
-                        .reduce((acc, iv) => acc + iv.durationSec, 0);
+                    const intervalWorkSec = filteredIntervals
+                      .filter((iv) => iv.employeeId === m.id && iv.state !== "idle")
+                      .reduce((acc, iv) => acc + iv.durationSec, 0);
+                    const empSec = intervalWorkSec > 0 ? intervalWorkSec : viewingToday ? (p?.todayActiveSec ?? 0) : 0;
 
                     return (
                       <div key={m.id} className="p-4 space-y-2">
@@ -604,11 +605,10 @@ export default function DashboardPage() {
                                 : state === "pending_setup"
                                   ? "bg-[#FFF3EB] text-[#FF6600]"
                                   : "bg-zinc-100 text-zinc-600";
-                        const empSec =
-                          (viewingToday ? p?.todayActiveSec : undefined) ??
-                          filteredIntervals
-                            .filter((iv) => iv.employeeId === m.id && iv.state !== "idle")
-                            .reduce((acc, iv) => acc + iv.durationSec, 0);
+                        const intervalWorkSec = filteredIntervals
+                          .filter((iv) => iv.employeeId === m.id && iv.state !== "idle")
+                          .reduce((acc, iv) => acc + iv.durationSec, 0);
+                        const empSec = intervalWorkSec > 0 ? intervalWorkSec : viewingToday ? (p?.todayActiveSec ?? 0) : 0;
 
                         const empCode = m.employeeCode || m.email || m.id;
                         const pairLink = session

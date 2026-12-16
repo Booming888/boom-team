@@ -29,9 +29,9 @@ export function getTrialStatus(
       (!lic.expiresAt || lic.expiresAt > now)
   );
 
-  // Default 3-day free trial (72 hours from workspace creation / activation)
+  // Default 7-day free trial (168 hours from workspace creation / activation)
   const anchor = lic?.activatedAt || session?.currentUser?.joinedAt || now;
-  const trialEndsAt = lic?.expiresAt || anchor + 3 * 86400;
+  const trialEndsAt = lic?.expiresAt || anchor + 7 * 86400;
   const remainingSec = Math.max(0, trialEndsAt - now);
   const daysLeft = Math.floor(remainingSec / 86400);
   const hoursLeft = Math.floor((remainingSec % 86400) / 3600);

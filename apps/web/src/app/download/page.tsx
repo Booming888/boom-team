@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { Download, Link2, CheckCircle2, Copy } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useI18n } from "@/lib/i18n";
@@ -9,12 +10,12 @@ import { useWorkspace } from "@/lib/workspaceContext";
 type OsTarget = "windows" | "macos" | "linux";
 
 const WINDOWS_EXE_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.1/BOOM-TEAM_1.1.1_x64-setup.exe";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.2/BOOM-TEAM_1.1.2_x64-setup.exe";
 const MAC_DMG_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.1/BOOM-TEAM_1.1.1_universal.dmg";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.2/BOOM-TEAM_1.1.2_universal.dmg";
 const RELEASES_BASE =
   process.env.NEXT_PUBLIC_AGENT_RELEASES_BASE_URL ||
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.1";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.2";
 
 export default function DownloadPage() {
   const { tx } = useI18n();
@@ -33,8 +34,8 @@ export default function DownloadPage() {
   const INSTALLERS: Record<OsTarget, { label: string; file: string; dlName: string; url: string; note: string }> = {
     windows: {
       label: "Windows 10 / 11 (x64)",
-      file: "BOOM-TEAM_1.1.1_x64-setup.exe",
-      dlName: "BOOM-TEAM_1.1.1_x64-setup.exe",
+      file: "BOOM-TEAM_1.1.2_x64-setup.exe",
+      dlName: "BOOM-TEAM_1.1.2_x64-setup.exe",
       url: WINDOWS_EXE_URL,
       note: tx(
         "Includes EN / 简中 / 繁中 tray app, Company ID + Employee ID pairing, and active window tracking.",
@@ -82,17 +83,25 @@ export default function DownloadPage() {
   return (
     <AppShell>
       <div className="space-y-6 max-w-4xl">
-        <div>
-          <h1 className="text-xl font-bold text-[#09090B]">
-            {tx("Download BOOM TEAM Desktop App", "下载 BOOM TEAM 电脑客户端", "下載 BOOM TEAM 電腦客戶端")}
-          </h1>
-          <p className="text-xs text-zinc-500 mt-0.5">
-            {tx(
-              "Lightweight desktop agent with English, 简体中文 & 繁體中文 tray language switch.",
-              "轻量后台客户端，内置英文、简体中文与繁體中文切换。",
-              "輕量背景桌面端，內建英文、簡體中文與繁體中文切換。"
-            )}
-          </p>
+        <div className="flex items-center justify-between flex-wrap gap-3">
+          <div>
+            <h1 className="text-xl font-bold text-[#09090B]">
+              {tx("Download BOOM TEAM Desktop App", "下载 BOOM TEAM 电脑客户端", "下載 BOOM TEAM 電腦客戶端")}
+            </h1>
+            <p className="text-xs text-zinc-500 mt-0.5">
+              {tx(
+                "Lightweight desktop agent with English, 简体中文 & 繁體中文 tray language switch.",
+                "轻量后台客户端，内置英文、简体中文与繁體中文切换。",
+                "輕量背景桌面端，內建英文、簡體中文與繁體中文切換。"
+              )}
+            </p>
+          </div>
+          <Link
+            href="/onboarding"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl bg-[#FF6600] text-white text-xs font-bold hover:bg-[#e55b00]"
+          >
+            {tx("Open All-in-One Guided Setup →", "打开一站式引导设置与安装 →", "開啟一站式引導設定與安裝 →")}
+          </Link>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

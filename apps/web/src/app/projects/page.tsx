@@ -86,6 +86,45 @@ export default function ProjectsPage() {
           </p>
         </div>
 
+        {/* Beginner-Friendly 3-Step Guide */}
+        <div className="bg-[#FFF3EB] border border-[#FFD5B8] rounded-2xl p-4 sm:p-5 space-y-2">
+          <div className="text-xs font-extrabold uppercase tracking-wider text-[#FF6600]">
+            {tx("How Projects & Tasks Work (3 Steps)", "项目与任务设置说明（3 步自动统计项目工时）", "專案與任務設定說明（3 步自動統計專案工時）")}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-zinc-700">
+            <div className="bg-white/80 rounded-xl p-3 border border-[#FFD5B8]/60">
+              <strong className="text-[#09090B] block mb-1">
+                {tx("1. Create a Project", "1. 创建项目名称", "1. 建立專案名稱")}
+              </strong>
+              {tx(
+                "Add the client or internal project (e.g. 'Q4 Sales Quotes') and optional hourly rate.",
+                "例如“外贸客户报价”或“官网改版”，可填写时薪以便核算项目成本。",
+                "例如「外貿客戶報價」或「官網改版」，可填寫時薪以便核算專案成本。"
+              )}
+            </div>
+            <div className="bg-white/80 rounded-xl p-3 border border-[#FFD5B8]/60">
+              <strong className="text-[#09090B] block mb-1">
+                {tx("2. Set Auto-Match Rule (Optional)", "2. 设置自动匹配规则（选填）", "2. 設定自動匹配規則（選填）")}
+              </strong>
+              {tx(
+                "Enter app or domain patterns like '*.figma.com|Figma' or 'EXCEL.EXE'. Matching work is tagged automatically.",
+                "填写软件或网站关键词（如 *.figma.com|Figma 或 EXCEL.EXE），员工打开即自动归入该项目。",
+                "填寫軟體或網站關鍵字（如 *.figma.com|Figma 或 EXCEL.EXE），員工開啟即自動歸入該專案。"
+              )}
+            </div>
+            <div className="bg-white/80 rounded-xl p-3 border border-[#FFD5B8]/60">
+              <strong className="text-[#09090B] block mb-1">
+                {tx("3. Add Tasks & View Reports", "3. 添加子任务并查看报表", "3. 新增子任務並檢視報表")}
+              </strong>
+              {tx(
+                "Add specific deliverables under each project. Employees can also switch tasks in their tray app.",
+                "在项目下拆分具体任务，员工也可在桌面托盘切换当前任务，工时会自动汇总到考勤表。",
+                "在專案下拆分具體任務，員工也可在桌面系統匣切換目前任務，工時會自動彙總至考勤表。"
+              )}
+            </div>
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <form onSubmit={(e) => void addProject(e)} className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3">
             <h2 className="font-semibold text-sm text-slate-900">

@@ -39,9 +39,9 @@ export function AnalyticsGate({ children, requireSetup = true }: Props) {
         </div>
         <h1 className="text-xl font-black text-[#09090B]">
           {tx(
-            "Your 3-Day Free Trial Has Ended",
-            "您的 3 天免费试用已结束（第 4 天起需订阅）",
-            "您的 3 天免費試用已結束（第 4 天起需訂閱）"
+            "Your 7-Day Free Trial Has Ended",
+            "您的 7 天免费试用已结束（第 8 天起需订阅）",
+            "您的 7 天免費試用已結束（第 8 天起需訂閱）"
           )}
         </h1>
         <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed max-w-md mx-auto">
@@ -103,7 +103,7 @@ export function AnalyticsGate({ children, requireSetup = true }: Props) {
         <div className="flex flex-col items-center gap-3 pt-2">
           <GuidedArrow
             direction="down"
-            label={tx("Start your 3-day free trial here", "点击此处开启 3 天免费试用", "點擊此處開啟 3 天免費試用")}
+            label={tx("Start your 7-day free trial here", "点击此处开启 7 天免费试用", "點擊此處開啟 7 天免費試用")}
           />
           <div className="flex items-center justify-center gap-3 flex-wrap">
             <Link

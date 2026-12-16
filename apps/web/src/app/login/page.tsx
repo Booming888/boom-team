@@ -183,7 +183,7 @@ function LoginContent() {
       <div className="max-w-md mx-auto mt-4 sm:mt-8 bg-white border border-[#E4E4E7] rounded-2xl p-5 sm:p-6 space-y-5 shadow-sm">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#FFF3EB] text-[#FF6600] text-[11px] font-bold">
-            {tx("3-DAY FREE TRIAL · BOOM TECH", "3 天免费试用 · BOOM TECH", "3 天免費試用 · BOOM TECH")}
+            {tx("7-DAY FREE TRIAL · BOOM TECH", "7 天免费试用 · BOOM TECH", "7 天免費試用 · BOOM TECH")}
           </span>
           <LanguageSwitcher />
         </div>
@@ -199,9 +199,9 @@ function LoginContent() {
           <p className="text-xs sm:text-sm text-zinc-500 mt-1">
             {mode === "create"
               ? tx(
-                  "Step 1: Verify your email with a 4-digit code to launch your 3-day free workspace.",
-                  "第 1 步：通过 4 位邮箱验证码验证身份，立即开启 3 天免费试用。",
-                  "第 1 步：透過 4 位信箱驗證碼驗證身分，立即開啟 3 天免費試用。"
+                  "Step 1: Verify your email with a 4-digit code to launch your 7-day free workspace.",
+                  "第 1 步：通过 4 位邮箱验证码验证身份，立即开启 7 天免费试用。",
+                  "第 1 步：透過 4 位信箱驗證碼驗證身分，立即開啟 7 天免費試用。"
                 )
               : mode === "join"
                 ? tx(
@@ -467,7 +467,7 @@ function LoginContent() {
             {loading
               ? tx("Please wait...", "处理中...", "處理中...")
               : mode === "create"
-                ? tx("Verify & Start 3-Day Free Trial", "验证并开启 3 天免费试用", "驗證並開啟 3 天免費試用")
+                ? tx("Verify & Start 7-Day Free Trial", "验证并开启 7 天免费试用", "驗證並開啟 7 天免費試用")
                 : mode === "join"
                   ? tx("Join Company Workspace", "加入公司工作区", "加入公司工作區")
                   : tx("Sign In to Dashboard", "登录管理控制台", "登入管理控制台")}
