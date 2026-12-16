@@ -985,3 +985,227 @@ export function summarizeEmployeeCardMetrics(
     lastSeenTs,
   };
 }
+
+export type TimelineVisualCategory =
+  | "productive"
+  | "meeting"
+  | "neutral"
+  | "idle"
+  | "unproductive";
+
+export interface MiniTimelineBlock {
+  startSec: number;
+  endSec: number;
+  durationSec: number;
+  startPct: number;
+  widthPct: number;
+  startHm: string;
+  endHm: string;
+  category: TimelineVisualCategory;
+  label: string;
+}
+
+export interface CardTopActivity {
+  label: string;
+  app: string;
+  domain: string | null;
+  durationSec: number;
+  sharePct: number;
+  score: 1 | 0 | -1;
+  isMeeting: boolean;
+}
+
+export interface EmployeeHolisticSnapshot extends EmployeeCardMetrics {
+  rangeTotalSec: number;
+  rangeFormatted: string;
+  meetingSec: number;
+  manualSec: number;
+  focusedOnlySec: number;
+  meetingPct: number;
+  activeInputPct: number;
+  maxIdleSecObserved: number;
+  clockIn: string;
+  clockOut: string;
+  shiftSpanSec: number;
+  activeDays: number;
+  riskLevel: "high" | "medium" | "none";
+  anchorDateIso: string;
+  timelineBlocks: MiniTimelineBlock[];
+  topActivities: CardTopActivity[];
+}
+
+function classifyIntervalVisualCategory(iv: SanitizedInterval): TimelineVisualCategory {
+  if (iv.state === "idle") return "idle";
+  if (iv.state === "meeting") return "meeting";
+  if (iv.state === "manual_approved") return "productive";
+  if (iv.productivityScore > 0) return "productive";
+  if (iv.productivityScore < 0) return "unproductive";
+  return "neutral";
+}
+
+function intervalDisplayLabel(iv: SanitizedInterval): string {
+  const title = iv.windowTitle?.trim();
+  if (title) return title;
+  if (iv.domain?.trim()) return iv.domain.trim();
+  if (iv.processName?.trim()) return iv.processName.trim();
+  return iv.state === "manual_approved" ? "Manual Entry" : "System Activity";
+}
+
+/**
+ * Computes a complete Notion-style holistic employee analytics snapshot for
+ * dashboard cards using the exact same centralized normalization & summary
+ * formulas as /employee, /timesheets, and /timeline.
+ */
+export function buildEmployeeHolisticSnapshot(
+  allEmployeeIntervals: ReadonlyArray<RawIntervalLike>,
+  anchorDateIso: string,
+  rangeFromIso?: string,
+  rangeToIso?: string
+): EmployeeHolisticSnapshot {
+  const normalized = normalizeEmployeeTimeline(allEmployeeIntervals);
+  const baseCard = summarizeEmployeeCardMetrics(
+    normalized,
+    anchorDateIso,
+    rangeFromIso,
+    rangeToIso
+  );
+
+  const bounds = parseLocalDateBounds(anchorDateIso);
+  const effectiveFrom = rangeFromIso || anchorDateIso;
+  const effectiveTo = rangeToIso || anchorDateIso;
+
+  const rangeIntervals: SanitizedInterval[] = [];
+  const anchorIntervals: SanitizedInterval[] = [];
+  const activeDaySet = new Set<string>();
+  let firstRangeTs = 0;
+  let lastRangeEndTs = 0;
+
+  for (const iv of normalized) {
+    const dIso = formatLocalDateIso(iv.startedAt);
+    if (isInDateRange(iv.startedAt, effectiveFrom, effectiveTo)) {
+      rangeIntervals.push(iv);
+      activeDaySet.add(dIso);
+      if (firstRangeTs === 0 || iv.startedAt < firstRangeTs) firstRangeTs = iv.startedAt;
+      const endTs = iv.startedAt + iv.durationSec;
+      if (endTs > lastRangeEndTs) lastRangeEndTs = endTs;
+    }
+    if (bounds && iv.startedAt >= bounds.startSec && iv.startedAt < bounds.endExclusiveSec) {
+      anchorIntervals.push(iv);
+    }
+  }
+
+  const rangeSummary = summarizeIntervals(rangeIntervals);
+  const rangeTotalSec = rangeSummary.totalTrackedSec;
+
+  // Risk calculation aligned 1:1 with computeProcrastinationAlerts
+  const wasted = rangeSummary.unproductiveSec + rangeSummary.idleSec;
+  const isHighRisk =
+    rangeSummary.unproductiveSec >= 1800 ||
+    wasted >= 2700 ||
+    (rangeTotalSec >= 1800 && wasted / rangeTotalSec >= 0.4);
+  const isMedRisk =
+    !isHighRisk &&
+    (rangeSummary.unproductiveSec >= 900 ||
+      wasted >= 1200 ||
+      (rangeTotalSec >= 1800 && wasted / rangeTotalSec >= 0.25));
+  const riskLevel: "high" | "medium" | "none" = isHighRisk
+    ? "high"
+    : isMedRisk
+      ? "medium"
+      : "none";
+
+  // Build compact merged 24-hour timeline blocks on anchorDateIso
+  const timelineBlocks: MiniTimelineBlock[] = [];
+  if (bounds && anchorIntervals.length > 0) {
+    const daySpan = Math.max(1, bounds.endExclusiveSec - bounds.startSec);
+    const sorted = [...anchorIntervals].sort((a, b) => a.startedAt - b.startedAt);
+
+    for (const iv of sorted) {
+      const cat = classifyIntervalVisualCategory(iv);
+      const startSec = Math.max(bounds.startSec, iv.startedAt);
+      const endSec = Math.min(bounds.endExclusiveSec, iv.startedAt + iv.durationSec);
+      if (endSec <= startSec) continue;
+      const lbl = intervalDisplayLabel(iv);
+
+      const prev = timelineBlocks[timelineBlocks.length - 1];
+      if (prev && prev.category === cat && startSec - prev.endSec <= 60) {
+        prev.endSec = Math.max(prev.endSec, endSec);
+        prev.durationSec = prev.endSec - prev.startSec;
+        prev.widthPct = Math.max(
+          0.35,
+          +((prev.durationSec / daySpan) * 100).toFixed(2)
+        );
+        prev.endHm = formatHm(prev.endSec);
+      } else {
+        const dur = endSec - startSec;
+        timelineBlocks.push({
+          startSec,
+          endSec,
+          durationSec: dur,
+          startPct: +(((startSec - bounds.startSec) / daySpan) * 100).toFixed(2),
+          widthPct: Math.max(0.35, +((dur / daySpan) * 100).toFixed(2)),
+          startHm: formatHm(startSec),
+          endHm: formatHm(endSec),
+          category: cat,
+          label: lbl,
+        });
+      }
+    }
+  }
+
+  // Top 3 specific apps, files, or domains (exact parity with /employee topTitles)
+  const actMap = new Map<
+    string,
+    { label: string; app: string; domain: string | null; durationSec: number; score: 1 | 0 | -1; isMeeting: boolean }
+  >();
+  let activeActivityTotal = 0;
+  for (const iv of rangeIntervals) {
+    if (iv.state === "idle") continue;
+    activeActivityTotal += iv.durationSec;
+    const label = intervalDisplayLabel(iv);
+    const key = label.toLowerCase();
+    const existing = actMap.get(key);
+    if (existing) {
+      existing.durationSec += iv.durationSec;
+    } else {
+      actMap.set(key, {
+        label,
+        app: iv.processName || "System",
+        domain: iv.domain,
+        durationSec: iv.durationSec,
+        score: iv.productivityScore,
+        isMeeting: iv.state === "meeting",
+      });
+    }
+  }
+
+  const topActivities: CardTopActivity[] = Array.from(actMap.values())
+    .sort((a, b) => b.durationSec - a.durationSec)
+    .slice(0, 3)
+    .map((a) => ({
+      ...a,
+      sharePct: safePct(a.durationSec, activeActivityTotal || rangeTotalSec),
+    }));
+
+  const focusedOnlySec = rangeSummary.productiveSec + rangeSummary.manualSec;
+
+  return {
+    ...baseCard,
+    rangeTotalSec,
+    rangeFormatted: formatShortHm(rangeTotalSec),
+    meetingSec: rangeSummary.meetingSec,
+    manualSec: rangeSummary.manualSec,
+    focusedOnlySec,
+    meetingPct: safePct(rangeSummary.meetingSec, rangeTotalSec),
+    activeInputPct: rangeSummary.activeInputPct,
+    maxIdleSecObserved: rangeSummary.maxIdleSecObserved,
+    clockIn: formatHm(firstRangeTs),
+    clockOut: formatHm(lastRangeEndTs),
+    shiftSpanSec: rangeSummary.shiftSpanSec,
+    activeDays: activeDaySet.size,
+    riskLevel,
+    anchorDateIso,
+    timelineBlocks,
+    topActivities,
+  };
+}

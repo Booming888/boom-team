@@ -190,6 +190,7 @@ export async function applyOrgConfigToVault(
 
 export {
   buildDailyBreakdown,
+  buildEmployeeHolisticSnapshot,
   buildGumroadCheckoutUrl,
   buildTimesheetRows,
   calculateSubscriptionPricing,
@@ -218,16 +219,20 @@ export {
   validateManualTimeWindow,
 } from "@pulselite/protocol";
 export type {
+  CardTopActivity,
   DailyBreakdownRow,
   EmployeeCardMetrics,
+  EmployeeHolisticSnapshot,
   GumroadCheckoutParams,
   IntervalSummary,
+  MiniTimelineBlock,
   PeriodDelta,
   ProcrastinationAlert,
   RawIntervalLike,
   SanitizedInterval,
   SparklineDayPoint,
   SubscriptionPricing,
+  TimelineVisualCategory,
   TimesheetRow,
   UnclassifiedItem,
 } from "@pulselite/protocol";

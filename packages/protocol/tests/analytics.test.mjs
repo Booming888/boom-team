@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildDailyBreakdown,
+  buildEmployeeHolisticSnapshot,
   buildGumroadCheckoutUrl,
   buildTimesheetRows,
   calculateSubscriptionPricing,
@@ -297,4 +298,47 @@ test("formatShortHm and summarizeEmployeeCardMetrics produce exact Mon-Sun spark
   assert.equal(emptyCard.weeklySec, 0);
   assert.equal(emptyCard.utilizationPct, 0);
   assert.equal(emptyCard.sparkline.length, 7);
+});
+
+test("buildEmployeeHolisticSnapshot merges 24h mini-timeline blocks, ranks top 3 apps/docs & matches alerts", () => {
+  const base = localEpoch(2026, 12, 16, 9, 0, 0);
+  const intervals = [
+    // Two adjacent productive blocks 09:00-09:30 and 09:30-10:00 -> should merge into 1 block (3600s)
+    { employeeId: "u_e1", startedAt: base, durationSec: 1800, state: "active", processName: "Code.exe", domain: "github.com", windowTitle: "analytics.ts — VS Code", productivityScore: 1, idleSec: 5 },
+    { employeeId: "u_e1", startedAt: base + 1800, durationSec: 1800, state: "active", processName: "Code.exe", domain: "github.com", windowTitle: "analytics.ts — VS Code", productivityScore: 1, idleSec: 10 },
+    // Meeting 10:00-11:00 (3600s)
+    { employeeId: "u_e1", startedAt: base + 3600, durationSec: 3600, state: "meeting", processName: "zoom.exe", domain: "zoom.us", windowTitle: "Design Review — Zoom", productivityScore: 1, idleSec: 30 },
+    // Distraction 11:00-12:00 (3600s) -> triggers high risk
+    { employeeId: "u_e1", startedAt: base + 7200, durationSec: 3600, state: "active", processName: "chrome.exe", domain: "youtube.com", windowTitle: "YouTube — Gaming Mix", productivityScore: -1, idleSec: 5 },
+  ];
+
+  const snap = buildEmployeeHolisticSnapshot(intervals, "2026-12-16", "2026-12-16", "2026-12-16");
+  assert.equal(snap.rangeTotalSec, 10800);
+  assert.equal(snap.focusedOnlySec, 3600);
+  assert.equal(snap.meetingSec, 3600);
+  assert.equal(snap.unproductiveSec, 3600);
+  assert.equal(snap.utilizationPct, 67);
+  assert.equal(snap.clockIn, "09:00");
+  assert.equal(snap.clockOut, "12:00");
+  assert.equal(snap.activeDays, 1);
+  assert.equal(snap.riskLevel, "high");
+
+  // Adjacent productive blocks merged -> 3 blocks total (productive, meeting, unproductive)
+  assert.equal(snap.timelineBlocks.length, 3);
+  assert.equal(snap.timelineBlocks[0].category, "productive");
+  assert.equal(snap.timelineBlocks[0].durationSec, 3600);
+  assert.equal(snap.timelineBlocks[1].category, "meeting");
+  assert.equal(snap.timelineBlocks[2].category, "unproductive");
+
+  // Top 3 activities ranked cleanly
+  assert.equal(snap.topActivities.length, 3);
+  assert.equal(snap.topActivities[0].durationSec, 3600);
+
+  // Empty employee snapshot is safe (0 NaN)
+  const emptySnap = buildEmployeeHolisticSnapshot([], "2026-12-16", "2026-12-16", "2026-12-16");
+  assert.equal(emptySnap.rangeTotalSec, 0);
+  assert.equal(emptySnap.timelineBlocks.length, 0);
+  assert.equal(emptySnap.topActivities.length, 0);
+  assert.equal(emptySnap.riskLevel, "none");
+  assert.equal(emptySnap.clockIn, "--:--");
 });

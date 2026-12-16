@@ -7,6 +7,8 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Columns2,
+  Columns3,
   Copy,
   Download,
   FileJson,
@@ -15,6 +17,7 @@ import {
   LayoutGrid,
   PauseCircle,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Table2,
   TrendingUp,
@@ -22,15 +25,23 @@ import {
   Users,
   Video,
 } from "lucide-react";
+import { ScreenshotMeta } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { AddEmployeeModal } from "@/components/AddEmployeeModal";
-import { CardLiveState, EmployeePulseCard } from "@/components/EmployeePulseCard";
+import {
+  CardLiveState,
+  CardPropertiesConfig,
+  DEFAULT_CARD_PROPERTIES,
+  EmployeePulseCard,
+} from "@/components/EmployeePulseCard";
 import { HelpTip } from "@/components/HelpTip";
+import { ScreenshotLightbox } from "@/components/ScreenshotLightbox";
 import { EmptyStateCard, KpiSkeletonGrid, TableSkeleton } from "@/components/StatePrimitives";
 import { TeamComparisonChart } from "@/components/TeamComparisonChart";
 import { useToast } from "@/components/ToastProvider";
 import {
+  buildEmployeeHolisticSnapshot,
   buildTimesheetRows,
   compareSemver,
   computePeriodDelta,
@@ -41,7 +52,6 @@ import {
   formatHms,
   isInDateRange,
   safePct,
-  summarizeEmployeeCardMetrics,
   summarizeIntervals,
 } from "@/lib/db";
 import { useI18n } from "@/lib/i18n";
@@ -50,8 +60,9 @@ import { useWorkspace } from "@/lib/workspaceContext";
 
 type WidgetId = "kpis" | "alerts" | "breakdown" | "roster";
 type StatusFilter = "all" | "active" | "meeting" | "idle" | "offline" | "pending_setup";
-type SortCol = "name" | "state" | "tracked" | "productivePct";
+type SortCol = "name" | "state" | "tracked" | "productivePct" | "unproductive";
 type RosterViewMode = "cards" | "table";
+type CardDensity = "wide" | "compact";
 
 interface WidgetPref {
   id: WidgetId;
@@ -66,6 +77,8 @@ const DEFAULT_LAYOUT: WidgetPref[] = [
 ];
 const LAYOUT_STORAGE_KEY = "boomteam_dash_layout_v2";
 const ROSTER_VIEW_STORAGE_KEY = "boomteam_roster_view_v1";
+const CARD_PROPS_STORAGE_KEY = "boomteam_card_props_v1";
+const CARD_DENSITY_STORAGE_KEY = "boomteam_card_density_v1";
 
 export default function DashboardPage() {
   const { tx } = useI18n();
@@ -83,15 +96,26 @@ export default function DashboardPage() {
     refreshVault,
   } = useWorkspace();
 
-  const { loading, intervals, appRules, projects, watermarks: watermarkList } = useTelemetryData();
+  const {
+    loading,
+    intervals,
+    screenshots,
+    appRules,
+    projects,
+    watermarks: watermarkList,
+  } = useTelemetryData();
 
   const [addEmpOpen, setAddEmpOpen] = useState(false);
   const [copiedEmpId, setCopiedEmpId] = useState("");
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [layout, setLayout] = useState<WidgetPref[]>(DEFAULT_LAYOUT);
+  const [previewShot, setPreviewShot] = useState<ScreenshotMeta | null>(null);
 
-  // Roster interactive search, status filter, sort, and persistent Cards [Default] / Table view
+  // Roster interactive search, status filter, sort, Notion-style Card Properties, density, and persistent Cards [Default] / Table view
   const [rosterView, setRosterView] = useState<RosterViewMode>("cards");
+  const [cardDensity, setCardDensity] = useState<CardDensity>("wide");
+  const [cardPropsOpen, setCardPropsOpen] = useState(false);
+  const [cardProperties, setCardProperties] = useState<CardPropertiesConfig>(DEFAULT_CARD_PROPERTIES);
   const [rosterSearch, setRosterSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [sortCol, setSortCol] = useState<SortCol>("tracked");
@@ -110,10 +134,28 @@ export default function DashboardPage() {
       if (savedView === "cards" || savedView === "table") {
         setRosterView(savedView);
       }
+      const savedDensity = localStorage.getItem(CARD_DENSITY_STORAGE_KEY);
+      if (savedDensity === "wide" || savedDensity === "compact") {
+        setCardDensity(savedDensity);
+      }
+      const savedProps = localStorage.getItem(CARD_PROPS_STORAGE_KEY);
+      if (savedProps) {
+        const parsedProps = JSON.parse(savedProps) as Partial<CardPropertiesConfig>;
+        setCardProperties({ ...DEFAULT_CARD_PROPERTIES, ...parsedProps });
+      }
     } catch {
       // Ignore storage error
     }
   }, []);
+
+  useEffect(() => {
+    if (!cardPropsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCardPropsOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [cardPropsOpen]);
 
   function updateRosterView(nextView: RosterViewMode) {
     setRosterView(nextView);
@@ -122,6 +164,27 @@ export default function DashboardPage() {
     } catch {
       // Ignore storage error
     }
+  }
+
+  function updateCardDensity(nextDensity: CardDensity) {
+    setCardDensity(nextDensity);
+    try {
+      localStorage.setItem(CARD_DENSITY_STORAGE_KEY, nextDensity);
+    } catch {
+      // Ignore storage error
+    }
+  }
+
+  function toggleCardProperty(key: keyof CardPropertiesConfig) {
+    setCardProperties((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem(CARD_PROPS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
   }
 
   function updateLayout(next: WidgetPref[]) {
@@ -230,25 +293,35 @@ export default function DashboardPage() {
       intervalsByEmp.set(iv.employeeId, arr);
     }
 
+    const shotsByEmp = new Map<string, ScreenshotMeta[]>();
+    for (const s of screenshots) {
+      if (!visibleIds.has(s.employeeId)) continue;
+      if (!isInDateRange(s.capturedAt, dateFrom, dateTo)) continue;
+      const arr = shotsByEmp.get(s.employeeId) ?? [];
+      arr.push(s);
+      shotsByEmp.set(s.employeeId, arr);
+    }
+
     const rows = visibleMembers.map((m) => {
       const p = peerMap.get(m.id);
       const wm = watermarks.get(m.id);
       const isPendingSetup = !p && !m.deviceId && !wm;
-      const state: CardLiveState = (p?.state === "active" ||
-        p?.state === "meeting" ||
-        p?.state === "idle"
-        ? p.state
-        : isPendingSetup
-          ? "pending_setup"
-          : "offline");
+      const state: CardLiveState =
+        p?.state === "active" || p?.state === "meeting" || p?.state === "idle"
+          ? p.state
+          : isPendingSetup
+            ? "pending_setup"
+            : "offline";
       const empRangeIntervals = filteredIntervals.filter((iv) => iv.employeeId === m.id);
       const empSummary = summarizeIntervals(empRangeIntervals);
-      const cardMetrics = summarizeEmployeeCardMetrics(
+      const holisticSnapshot = buildEmployeeHolisticSnapshot(
         intervalsByEmp.get(m.id) ?? [],
         dateTo,
         dateFrom,
         dateTo
       );
+      const empShots = (shotsByEmp.get(m.id) ?? []).sort((a, b) => b.capturedAt - a.capturedAt);
+      const latestScreenshot = empShots[0] ?? null;
       const empSec =
         empSummary.totalTrackedSec > 0
           ? empSummary.totalTrackedSec
@@ -263,7 +336,9 @@ export default function DashboardPage() {
         isPendingSetup,
         state,
         empSec,
-        cardMetrics,
+        holisticSnapshot,
+        latestScreenshot,
+        screenshotCount: empShots.length,
         productivityPct: empSummary.productivityPct,
       };
     });
@@ -279,6 +354,7 @@ export default function DashboardPage() {
         r.peer?.currentApp,
         r.peer?.currentDomain,
         r.peer?.currentTitle,
+        ...r.holisticSnapshot.topActivities.map((a) => a.label),
       ]
         .filter(Boolean)
         .join(" ")
@@ -291,10 +367,14 @@ export default function DashboardPage() {
       if (sortCol === "name") return a.member.displayName.localeCompare(b.member.displayName) * dir;
       if (sortCol === "state") return a.state.localeCompare(b.state) * dir;
       if (sortCol === "productivePct") return (a.productivityPct - b.productivityPct) * dir;
+      if (sortCol === "unproductive") {
+        return (a.holisticSnapshot.unproductiveSec - b.holisticSnapshot.unproductiveSec) * dir;
+      }
       return (a.empSec - b.empSec) * dir;
     });
   }, [
     intervals,
+    screenshots,
     visibleIds,
     visibleMembers,
     peerMap,
@@ -767,18 +847,143 @@ export default function DashboardPage() {
                             : tx("Synced to local browser vault", "已同步至本地控制台", "已同步至本地控制台")}
                         </span>
                       </div>
-                      <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
-                        <div className="relative flex-1 sm:flex-initial sm:w-60">
+                      <div className="flex items-center gap-2 flex-wrap w-full lg:w-auto">
+                        <div className="relative flex-1 sm:flex-initial sm:w-56">
                           <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
                           <input
                             type="text"
                             value={rosterSearch}
                             onChange={(e) => setRosterSearch(e.target.value)}
                             data-testid="roster-search-input"
-                            placeholder={tx("Filter employee, app, domain...", "搜索员工、软件或网站...", "搜尋員工、軟體或網站...")}
+                            placeholder={tx("Filter employee, app, file...", "搜索员工、软件或文档...", "搜尋員工、軟件或文件...")}
                             className="w-full pl-8 pr-3 py-1.5 border border-[#E5E7EB] rounded-lg text-xs bg-[#F8F9FC] focus:bg-white"
                           />
                         </div>
+
+                        {/* Card & Table Sort Selector */}
+                        <select
+                          aria-label={tx("Sort employees", "排序方式", "排序方式")}
+                          data-testid="roster-sort-select"
+                          value={`${sortCol}:${sortDir}`}
+                          onChange={(e) => {
+                            const [col, dir] = e.target.value.split(":") as [SortCol, "asc" | "desc"];
+                            setSortCol(col);
+                            setSortDir(dir);
+                          }}
+                          className="px-2.5 py-1.5 border border-[#E5E7EB] rounded-lg text-xs font-semibold bg-[#F8F9FC] text-zinc-700 hover:border-[#FF6600]"
+                        >
+                          <option value="tracked:desc">{tx("Sort: Most Tracked", "排序：工时最高", "排序：工時最高")}</option>
+                          <option value="productivePct:desc">{tx("Sort: Highest Focus %", "排序：高效比最高", "排序：高效比最高")}</option>
+                          <option value="productivePct:asc">{tx("Sort: Lowest Focus %", "排序：高效比最低", "排序：高效比最低")}</option>
+                          <option value="unproductive:desc">{tx("Sort: Most Distraction", "排序：分心最多", "排序：分心最多")}</option>
+                          <option value="state:asc">{tx("Sort: Live Status", "排序：在线状态", "排序：在線狀態")}</option>
+                          <option value="name:asc">{tx("Sort: Name A–Z", "排序：姓名 A–Z", "排序：姓名 A–Z")}</option>
+                        </select>
+
+                        {/* Notion-Style Card Properties Toggle + Grid Density */}
+                        {rosterView === "cards" && (
+                          <>
+                            <div className="relative">
+                              <button
+                                type="button"
+                                data-testid="card-properties-btn"
+                                onClick={() => setCardPropsOpen((v) => !v)}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-colors ${
+                                  cardPropsOpen
+                                    ? "bg-[#09090B] text-white border-[#09090B]"
+                                    : "bg-white text-zinc-700 border-[#E5E7EB] hover:border-[#FF6600]"
+                                }`}
+                              >
+                                <SlidersHorizontal className="w-3.5 h-3.5 text-[#FF6600]" />
+                                {tx("Card Elements", "卡片元素", "卡片元素")}
+                              </button>
+
+                              {cardPropsOpen && (
+                                <div
+                                  data-testid="card-properties-popover"
+                                  className="absolute right-0 mt-2 w-60 rounded-xl bg-white border border-[#E5E7EB] shadow-xl p-3 space-y-2 z-30"
+                                >
+                                  <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500 uppercase px-1">
+                                    <span>{tx("Show on Each Card", "每张员工卡片显示", "每張員工卡片顯示")}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setCardProperties(DEFAULT_CARD_PROPERTIES);
+                                        try {
+                                          localStorage.setItem(
+                                            CARD_PROPS_STORAGE_KEY,
+                                            JSON.stringify(DEFAULT_CARD_PROPERTIES)
+                                          );
+                                        } catch {
+                                          // ignore
+                                        }
+                                      }}
+                                      className="text-[#FF6600] hover:underline normal-case"
+                                    >
+                                      {tx("Reset", "重置", "重設")}
+                                    </button>
+                                  </div>
+                                  {(
+                                    [
+                                      { key: "showCover", label: tx("Latest Screen Cover", "最新屏幕预览封面", "最新螢幕預覽封面") },
+                                      { key: "showKpis", label: tx("4-Metric KPI Grid", "四维工时效率指标", "四維工時效率指標") },
+                                      { key: "showTimeline24h", label: tx("24h Activity Strip", "24 小时工作轨迹条", "24 小時工作軌跡條") },
+                                      { key: "showSparkline", label: tx("7-Day Mon–Sun Chart", "本周 7 天趋势图", "本週 7 天趨勢圖") },
+                                      { key: "showTopApps", label: tx("Top 3 Apps & Files", "主要软件与文档清单", "主要軟件與文件清單") },
+                                    ] as Array<{ key: keyof CardPropertiesConfig; label: string }>
+                                  ).map((item) => (
+                                    <label
+                                      key={item.key}
+                                      className="flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-[#F8F9FC] text-xs font-semibold text-zinc-700 cursor-pointer"
+                                    >
+                                      <span>{item.label}</span>
+                                      <input
+                                        type="checkbox"
+                                        data-testid={`card-prop-${item.key}`}
+                                        checked={cardProperties[item.key]}
+                                        onChange={() => toggleCardProperty(item.key)}
+                                        className="accent-[#FF6600]"
+                                      />
+                                    </label>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+
+                            <div
+                              className="hidden xl:inline-flex items-center rounded-lg border border-[#E5E7EB] bg-[#F8F9FC] p-0.5 text-xs font-bold shrink-0"
+                              role="group"
+                              aria-label={tx("Card column density", "卡片列数", "卡片欄數")}
+                            >
+                              <button
+                                type="button"
+                                data-testid="card-density-wide"
+                                onClick={() => updateCardDensity("wide")}
+                                title={tx("2-Column Holistic Cards", "双列全景大卡片", "雙欄全景大卡片")}
+                                className={`p-1.5 rounded-md ${
+                                  cardDensity === "wide"
+                                    ? "bg-[#09090B] text-white"
+                                    : "text-zinc-500 hover:text-[#09090B]"
+                                }`}
+                              >
+                                <Columns2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="card-density-compact"
+                                onClick={() => updateCardDensity("compact")}
+                                title={tx("3-Column Grid Cards", "三列紧凑卡片", "三欄緊湊卡片")}
+                                className={`p-1.5 rounded-md ${
+                                  cardDensity === "compact"
+                                    ? "bg-[#09090B] text-white"
+                                    : "text-zinc-500 hover:text-[#09090B]"
+                                }`}
+                              >
+                                <Columns3 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </>
+                        )}
 
                         {/* Persistent View Switcher: Cards [Default] | Table */}
                         <div
@@ -875,39 +1080,57 @@ export default function DashboardPage() {
                   ) : rosterView === "cards" ? (
                     <div
                       data-testid="roster-cards-grid"
-                      className="p-4 sm:p-5 bg-[#F8F9FC]/60 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
+                      className={`p-4 sm:p-5 bg-[#F8F9FC]/70 grid grid-cols-1 gap-4 sm:gap-5 ${
+                        cardDensity === "wide"
+                          ? "xl:grid-cols-2"
+                          : "md:grid-cols-2 xl:grid-cols-3"
+                      }`}
                     >
-                      {rosterRows.map(({ member: m, peer: p, wm, state, cardMetrics }) => {
-                        const empCode = m.employeeCode || m.email || m.id;
-                        const pairLink = session
-                          ? `boomteam://pair?company=${encodeURIComponent(session.inviteCode)}&emp=${encodeURIComponent(empCode)}`
-                          : "";
-                        return (
-                          <EmployeePulseCard
-                            key={m.id}
-                            member={m}
-                            peer={p}
-                            watermark={wm}
-                            state={state}
-                            metrics={cardMetrics}
-                            pairLink={pairLink}
-                            copiedEmpId={copiedEmpId}
-                            onCopyPairLink={(memberObj, link) => {
-                              void navigator.clipboard.writeText(link);
-                              setCopiedEmpId(memberObj.id);
-                              pushToast(
-                                tx(
-                                  `Copied pairing link for ${memberObj.displayName}.`,
-                                  `已复制 ${memberObj.displayName} 的配对链接。`,
-                                  `已複製 ${memberObj.displayName} 的配對連結。`
-                                ),
-                                "success"
-                              );
-                              setTimeout(() => setCopiedEmpId(""), 2000);
-                            }}
-                          />
-                        );
-                      })}
+                      {rosterRows.map(
+                        ({
+                          member: m,
+                          peer: p,
+                          wm,
+                          state,
+                          holisticSnapshot,
+                          latestScreenshot,
+                          screenshotCount,
+                        }) => {
+                          const empCode = m.employeeCode || m.email || m.id;
+                          const pairLink = session
+                            ? `boomteam://pair?company=${encodeURIComponent(session.inviteCode)}&emp=${encodeURIComponent(empCode)}`
+                            : "";
+                          return (
+                            <EmployeePulseCard
+                              key={m.id}
+                              member={m}
+                              peer={p}
+                              watermark={wm}
+                              state={state}
+                              snapshot={holisticSnapshot}
+                              latestScreenshot={latestScreenshot}
+                              screenshotCount={screenshotCount}
+                              cardProperties={cardProperties}
+                              pairLink={pairLink}
+                              copiedEmpId={copiedEmpId}
+                              onInspectScreenshot={(shot) => setPreviewShot(shot)}
+                              onCopyPairLink={(memberObj, link) => {
+                                void navigator.clipboard.writeText(link);
+                                setCopiedEmpId(memberObj.id);
+                                pushToast(
+                                  tx(
+                                    `Copied pairing link for ${memberObj.displayName}.`,
+                                    `已复制 ${memberObj.displayName} 的配对链接。`,
+                                    `已複製 ${memberObj.displayName} 的配對連結。`
+                                  ),
+                                  "success"
+                                );
+                                setTimeout(() => setCopiedEmpId(""), 2000);
+                              }}
+                            />
+                          );
+                        }
+                      )}
                     </div>
                   ) : (
                     <>
@@ -1107,6 +1330,12 @@ export default function DashboardPage() {
           onAdded={refreshVault}
         />
       )}
+
+      <ScreenshotLightbox
+        screenshot={previewShot}
+        peerId={previewShot ? peerMap.get(previewShot.employeeId)?.peerId : undefined}
+        onClose={() => setPreviewShot(null)}
+      />
     </AppShell>
   );
 }

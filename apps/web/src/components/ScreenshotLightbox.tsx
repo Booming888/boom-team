@@ -63,10 +63,21 @@ export function ScreenshotLightbox({ screenshot, peerId, onClose }: Props) {
     };
   }, [screenshot, peerId]);
 
+  useEffect(() => {
+    if (!screenshot) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [screenshot, onClose]);
+
   if (!screenshot) return null;
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 bg-slate-900/75 flex items-center justify-center p-4"
       onClick={onClose}
     >
@@ -88,6 +99,7 @@ export function ScreenshotLightbox({ screenshot, peerId, onClose }: Props) {
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close screenshot preview"
             className="p-1.5 rounded-lg hover:bg-[#F1F5F9] text-slate-500"
           >
             <X className="w-4 h-4" />

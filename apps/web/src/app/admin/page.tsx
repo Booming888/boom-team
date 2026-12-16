@@ -194,12 +194,19 @@ export default function SuperAdminPortalPage() {
     [authMode, buildAuthHeaders]
   );
 
-  // Auto-unlock when signed in with an ADMIN_EMAILS / isSuperAdmin account
+  // Auto-unlock only when signed in with an authenticated Super Admin JWT (skip demo tokens & non-admins)
   useEffect(() => {
     if (unlocked) return;
-    if (!session?.token || session.token === "sim-jwt-token") return;
+    if (
+      !session?.token ||
+      session.token === "sim-jwt-token" ||
+      session.token === "demo-sandbox-token" ||
+      !session.currentUser?.isSuperAdmin
+    ) {
+      return;
+    }
     void loadOverview({ mode: "jwt", silent: true });
-  }, [session?.token, unlocked, loadOverview]);
+  }, [session?.token, session?.currentUser?.isSuperAdmin, unlocked, loadOverview]);
 
   function handleLockConsole() {
     setAdminSecret("");
