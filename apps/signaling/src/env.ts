@@ -2,13 +2,15 @@ export interface Env {
   ORG_CONFIG_KV: KVNamespace;
   SIGNALING_ROOM: DurableObjectNamespace;
   JWT_SECRET?: string;
+  ADMIN_SECRET?: string;
+  GUMROAD_PRODUCT_ID?: string;
   ENVIRONMENT?: string;
 }
 
 export const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Admin-Secret",
 };
 
 export function jsonResponse(

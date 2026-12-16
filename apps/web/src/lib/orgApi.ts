@@ -49,6 +49,7 @@ export async function pushCurrentVaultConfigToRemote(): Promise<{
       body: JSON.stringify({
         name: session.orgName,
         setupCompleted: session.setupCompleted ?? false,
+        rulesVersion: session.rulesVersion ?? 1,
         policy: session.policy,
         teams: session.teams ?? [{ id: "default", name: "Core Team" }],
         members,

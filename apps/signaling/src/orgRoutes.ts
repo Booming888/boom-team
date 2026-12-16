@@ -1,5 +1,6 @@
 import {
   DEFAULT_APP_CATALOG,
+  LicenseInfo,
   OrgConfig,
   OrgConfigSchema,
   OrgMember,
@@ -15,6 +16,38 @@ interface StoredAuthRecord {
   memberId: string;
   salt: string;
   passwordHash: string;
+}
+
+interface IssuedLicenseRecord {
+  keyId: string;
+  plan: "free" | "pro" | "enterprise";
+  maxSeats: number;
+  status: "unused" | "active" | "revoked";
+  assignedOrgId: string | null;
+  assignedOrgName: string | null;
+  gumroadOrderId?: string;
+  note?: string;
+  createdAt: number;
+  expiresAt: number | null;
+}
+
+function licenseKvKey(keyId: string): string {
+  return `license:${keyId.trim().toUpperCase()}`;
+}
+
+function isMasterAdmin(req: Request, env: Env): boolean {
+  const expected = env.ADMIN_SECRET || "boomteam-master-admin-2026";
+  const provided = req.headers.get("X-Admin-Secret") || "";
+  return Boolean(provided) && provided === expected;
+}
+
+function randomLicenseKey(): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const randSeg = () => {
+    const arr = crypto.getRandomValues(new Uint8Array(4));
+    return Array.from(arr).map((n) => chars[n % chars.length]).join("");
+  };
+  return `BOOM-${randSeg()}-${randSeg()}-${randSeg()}`;
 }
 
 function orgKvKey(orgId: string): string {
@@ -106,6 +139,14 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       name: orgName,
       inviteCode,
       setupCompleted: false,
+      rulesVersion: 1,
+      license: {
+        keyId: "",
+        plan: "free",
+        status: "active",
+        maxSeats: 100,
+        expiresAt: null,
+      },
       policy: TrackingPolicySchema.parse({}),
       teams: [{ id: "default", name: "Core Team" }],
       members: [owner],
@@ -128,6 +169,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       ],
       appRules: DEFAULT_APP_CATALOG,
       updatedAt: now,
+      createdAt: now,
     };
 
     const { salt, hash } = await hashPassword(password);
@@ -371,6 +413,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       ...current,
       name: body.name ?? current.name,
       setupCompleted: body.setupCompleted ?? current.setupCompleted,
+      rulesVersion: body.rulesVersion ?? current.rulesVersion ?? 1,
       policy: body.policy ?? current.policy,
       teams: body.teams ?? current.teams,
       members: body.members ?? current.members,
@@ -382,6 +425,236 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
 
     await env.ORG_CONFIG_KV.put(orgKvKey(claims.orgId), JSON.stringify(nextConfig));
     return jsonResponse({ ok: true, config: nextConfig });
+  }
+
+  if (path === "/api/org/activate-license" && req.method === "POST") {
+    const claims = await authenticateRequest(req, env);
+    if (!claims) return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+    if (claims.role !== "owner" && claims.role !== "admin") {
+      return jsonResponse({ ok: false, error: "Only owners/admins can activate subscription keys." }, 403);
+    }
+
+    const body = (await req.json().catch(() => ({}))) as { keyId?: string };
+    const keyId = String(body.keyId || "").trim().toUpperCase();
+    if (!keyId) {
+      return jsonResponse({ ok: false, error: "License key (金鑰ID) is required." }, 400);
+    }
+
+    const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(claims.orgId));
+    if (!rawOrg) return jsonResponse({ ok: false, error: "Organization not found." }, 404);
+    const config = OrgConfigSchema.parse(JSON.parse(rawOrg));
+
+    const now = Math.floor(Date.now() / 1000);
+    let nextLicense: LicenseInfo | null = null;
+
+    const rawLic = await env.ORG_CONFIG_KV.get(licenseKvKey(keyId));
+    if (rawLic) {
+      const lic = JSON.parse(rawLic) as IssuedLicenseRecord;
+      if (lic.status === "revoked") {
+        return jsonResponse({ ok: false, error: "This license key has been revoked." }, 403);
+      }
+      if (lic.assignedOrgId && lic.assignedOrgId !== config.orgId) {
+        return jsonResponse(
+          { ok: false, error: "This license key is already bound to another company." },
+          409
+        );
+      }
+      lic.status = "active";
+      lic.assignedOrgId = config.orgId;
+      lic.assignedOrgName = config.name;
+      await env.ORG_CONFIG_KV.put(licenseKvKey(keyId), JSON.stringify(lic));
+
+      nextLicense = {
+        keyId: lic.keyId,
+        plan: lic.plan,
+        status: "active",
+        maxSeats: lic.maxSeats,
+        expiresAt: lic.expiresAt,
+        activatedAt: now,
+      };
+    } else if (env.GUMROAD_PRODUCT_ID) {
+      const form = new URLSearchParams();
+      form.set("product_id", env.GUMROAD_PRODUCT_ID);
+      form.set("license_key", keyId);
+      const gmRes = await fetch("https://api.gumroad.com/v2/licenses/verify", {
+        method: "POST",
+        body: form,
+      });
+      const gmJson = (await gmRes.json().catch(() => ({}))) as {
+        success?: boolean;
+        purchase?: { refunded?: boolean; chargebacked?: boolean; subscription_ended_at?: string | null };
+      };
+      if (
+        gmRes.ok &&
+        gmJson.success &&
+        !gmJson.purchase?.refunded &&
+        !gmJson.purchase?.chargebacked
+      ) {
+        const rec: IssuedLicenseRecord = {
+          keyId,
+          plan: "pro",
+          maxSeats: 50,
+          status: "active",
+          assignedOrgId: config.orgId,
+          assignedOrgName: config.name,
+          createdAt: now,
+          expiresAt: null,
+        };
+        await env.ORG_CONFIG_KV.put(licenseKvKey(keyId), JSON.stringify(rec));
+        nextLicense = {
+          keyId,
+          plan: "pro",
+          status: "active",
+          maxSeats: 50,
+          expiresAt: null,
+          activatedAt: now,
+        };
+      }
+    }
+
+    if (!nextLicense) {
+      return jsonResponse(
+        { ok: false, error: `Invalid or unrecognized license key "${keyId}".` },
+        404
+      );
+    }
+
+    config.license = nextLicense;
+    config.updatedAt = now;
+    await env.ORG_CONFIG_KV.put(orgKvKey(config.orgId), JSON.stringify(config));
+    return jsonResponse({ ok: true, license: nextLicense, config });
+  }
+
+  // Master Developer Admin Routes
+  if (path.startsWith("/api/admin/")) {
+    if (!isMasterAdmin(req, env)) {
+      return jsonResponse({ ok: false, error: "Invalid Master Admin secret." }, 403);
+    }
+
+    if (path === "/api/admin/overview" && req.method === "GET") {
+      const [orgList, licList] = await Promise.all([
+        env.ORG_CONFIG_KV.list({ prefix: "org:" }),
+        env.ORG_CONFIG_KV.list({ prefix: "license:" }),
+      ]);
+
+      const orgValues = await Promise.all(
+        orgList.keys.map((k) => env.ORG_CONFIG_KV.get(k.name))
+      );
+      const licValues = await Promise.all(
+        licList.keys.map((k) => env.ORG_CONFIG_KV.get(k.name))
+      );
+
+      const organizations = orgValues
+        .filter((v): v is string => Boolean(v))
+        .map((raw) => {
+          const c = OrgConfigSchema.parse(JSON.parse(raw));
+          const pairedDevices = c.members.filter((m) => Boolean(m.deviceId)).length;
+          return {
+            orgId: c.orgId,
+            name: c.name,
+            inviteCode: c.inviteCode,
+            setupCompleted: Boolean(c.setupCompleted),
+            rulesVersion: c.rulesVersion ?? 1,
+            rulesCount: c.appRules.length,
+            memberCount: c.members.length,
+            pairedDeviceCount: pairedDevices,
+            ownerEmail: c.members.find((m) => m.role === "owner")?.email || "",
+            license: c.license ?? {
+              keyId: "",
+              plan: "free",
+              status: "active",
+              maxSeats: 100,
+              expiresAt: null,
+            },
+            createdAt: c.createdAt ?? c.updatedAt,
+            updatedAt: c.updatedAt,
+          };
+        })
+        .sort((a, b) => b.updatedAt - a.updatedAt);
+
+      const licenses = licValues
+        .filter((v): v is string => Boolean(v))
+        .map((raw) => JSON.parse(raw) as IssuedLicenseRecord)
+        .sort((a, b) => b.createdAt - a.createdAt);
+
+      return jsonResponse({ ok: true, organizations, licenses });
+    }
+
+    if (path === "/api/admin/licenses" && req.method === "POST") {
+      const body = (await req.json().catch(() => ({}))) as {
+        keyId?: string;
+        plan?: "free" | "pro" | "enterprise";
+        maxSeats?: number;
+        daysValid?: number | null;
+        note?: string;
+        gumroadOrderId?: string;
+      };
+      const keyId = (body.keyId || "").trim().toUpperCase() || randomLicenseKey();
+      const now = Math.floor(Date.now() / 1000);
+      const expiresAt =
+        body.daysValid && Number(body.daysValid) > 0
+          ? now + Number(body.daysValid) * 86400
+          : null;
+
+      const record: IssuedLicenseRecord = {
+        keyId,
+        plan: body.plan || "pro",
+        maxSeats: Math.max(1, Number(body.maxSeats || 25)),
+        status: "unused",
+        assignedOrgId: null,
+        assignedOrgName: null,
+        gumroadOrderId: body.gumroadOrderId?.trim() || undefined,
+        note: body.note?.trim() || undefined,
+        createdAt: now,
+        expiresAt,
+      };
+      await env.ORG_CONFIG_KV.put(licenseKvKey(keyId), JSON.stringify(record));
+      return jsonResponse({ ok: true, license: record }, 201);
+    }
+
+    if (path === "/api/admin/licenses" && req.method === "DELETE") {
+      const keyId = url.searchParams.get("keyId")?.trim().toUpperCase() || "";
+      if (!keyId) return jsonResponse({ ok: false, error: "keyId required" }, 400);
+      const rawLic = await env.ORG_CONFIG_KV.get(licenseKvKey(keyId));
+      if (rawLic) {
+        const lic = JSON.parse(rawLic) as IssuedLicenseRecord;
+        lic.status = "revoked";
+        await env.ORG_CONFIG_KV.put(licenseKvKey(keyId), JSON.stringify(lic));
+      }
+      return jsonResponse({ ok: true, revoked: keyId });
+    }
+
+    if (path === "/api/admin/org-subscription" && req.method === "PATCH") {
+      const body = (await req.json().catch(() => ({}))) as {
+        orgId?: string;
+        plan?: "free" | "pro" | "enterprise";
+        status?: "active" | "suspended";
+        maxSeats?: number;
+        keyId?: string;
+      };
+      if (!body.orgId) return jsonResponse({ ok: false, error: "orgId required" }, 400);
+      const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(body.orgId));
+      if (!rawOrg) return jsonResponse({ ok: false, error: "Organization not found" }, 404);
+      const config = OrgConfigSchema.parse(JSON.parse(rawOrg));
+      const cur = config.license ?? {
+        keyId: "",
+        plan: "free",
+        status: "active",
+        maxSeats: 100,
+        expiresAt: null,
+      };
+      config.license = {
+        ...cur,
+        plan: body.plan ?? cur.plan,
+        status: body.status ?? cur.status,
+        maxSeats: body.maxSeats ?? cur.maxSeats,
+        keyId: body.keyId !== undefined ? body.keyId : cur.keyId,
+        activatedAt: cur.activatedAt ?? Math.floor(Date.now() / 1000),
+      };
+      config.updatedAt = Math.floor(Date.now() / 1000);
+      await env.ORG_CONFIG_KV.put(orgKvKey(config.orgId), JSON.stringify(config));
+      return jsonResponse({ ok: true, orgId: config.orgId, license: config.license });
+    }
   }
 
   if (path === "/api/org/member-role" && req.method === "PATCH") {

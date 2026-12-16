@@ -73,11 +73,23 @@ export const TaskItemSchema = z.object({
 });
 export type TaskItem = z.infer<typeof TaskItemSchema>;
 
+export const LicenseInfoSchema = z.object({
+  keyId: z.string().optional().default(""),
+  plan: z.enum(["free", "pro", "enterprise"]).default("free"),
+  status: z.enum(["active", "suspended"]).default("active"),
+  maxSeats: z.number().int().min(1).default(100),
+  expiresAt: z.number().int().nullable().optional().default(null),
+  activatedAt: z.number().int().optional(),
+});
+export type LicenseInfo = z.infer<typeof LicenseInfoSchema>;
+
 export const OrgConfigSchema = z.object({
   orgId: z.string().min(1),
   name: z.string().min(1),
   inviteCode: z.string().trim().min(3).max(24),
   setupCompleted: z.boolean().optional().default(false),
+  rulesVersion: z.number().int().min(1).optional().default(1),
+  license: LicenseInfoSchema.optional(),
   policy: TrackingPolicySchema,
   teams: z.array(TeamSchema),
   members: z.array(OrgMemberSchema),
@@ -85,6 +97,7 @@ export const OrgConfigSchema = z.object({
   tasks: z.array(TaskItemSchema),
   appRules: z.array(AppRuleSchema),
   updatedAt: z.number().int(),
+  createdAt: z.number().int().optional(),
 });
 export type OrgConfig = z.infer<typeof OrgConfigSchema>;
 

@@ -6,10 +6,10 @@ import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
   Copy,
+  KeyRound,
   LogOut,
   RefreshCw,
   Rocket,
-  Shield,
   Trash2,
   UserPlus,
   Users,
@@ -18,15 +18,20 @@ import { OrgMember, Role } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { AddEmployeeModal } from "@/components/AddEmployeeModal";
+import { HelpTip } from "@/components/HelpTip";
 import { db } from "@/lib/db";
 import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
+import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 export default function TeamAndAccountPage() {
   const router = useRouter();
+  const { tx } = useI18n();
   const { session, members, livePeers, signOutWorkspace, refreshVault } = useWorkspace();
   const [addOpen, setAddOpen] = useState(false);
   const [newTeamName, setNewTeamName] = useState("");
+  const [licenseKeyInput, setLicenseKeyInput] = useState("");
+  const [activatingKey, setActivatingKey] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
   const [copiedId, setCopiedId] = useState("");
 
@@ -90,6 +95,37 @@ export default function TeamAndAccountPage() {
   async function handleSignOut() {
     await signOutWorkspace();
     router.push("/login?mode=login");
+  }
+
+  async function handleActivateLicense(e: React.FormEvent) {
+    e.preventDefault();
+    if (!session || !licenseKeyInput.trim()) return;
+    setActivatingKey(true);
+    setStatusMsg("");
+    try {
+      const base = (session.signalingUrl || "https://pulselite-signaling.bentleyhsh88.workers.dev").replace(/\/$/, "");
+      const res = await fetch(`${base}/api/org/activate-license`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify({ keyId: licenseKeyInput.trim().toUpperCase() }),
+      });
+      const json = (await res.json()) as { ok?: boolean; error?: string; license?: { keyId: string; plan: string } };
+      if (!res.ok || !json.ok || !json.license) {
+        setStatusMsg(json.error || "License activation failed.");
+        return;
+      }
+      await db.sessions.update("active", { license: json.license as never });
+      await refreshVault();
+      setLicenseKeyInput("");
+      setStatusMsg(`Activated ${json.license.plan.toUpperCase()} subscription (${json.license.keyId}).`);
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Network error");
+    } finally {
+      setActivatingKey(false);
+    }
   }
 
   return (
@@ -174,10 +210,42 @@ export default function TeamAndAccountPage() {
                   </div>
                 </div>
 
-                <div className="p-4 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7]">
-                  <div className="text-[11px] font-bold uppercase text-zinc-500">Plan Tier</div>
-                  <div className="text-sm font-bold text-[#09090B] mt-1.5">Free MVP Plan ($0/month)</div>
-                  <div className="text-[11px] text-zinc-500">Unlimited team seats in MVP</div>
+                <div className="p-4 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="text-[11px] font-bold uppercase text-zinc-500 inline-flex items-center gap-1">
+                      {tx("Subscription & License Key (金鑰ID)", "订阅状态与授权密钥 (金鑰ID)", "訂閱狀態與授權金鑰 (金鑰ID)")}
+                      <HelpTip entryId="license_key" />
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold uppercase">
+                      {session.license?.keyId ? `${session.license.plan} Active` : tx("Free Access", "当前全功能免费", "目前全功能免費")}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-zinc-500">
+                    {session.license?.keyId
+                      ? `Key: ${session.license.keyId} · Max ${session.license.maxSeats} seats`
+                      : tx(
+                          "All features are currently Free. When paid plans open via Gumroad, enter your 金鑰ID below:",
+                          "现阶段全功能免费开放。后续购买 Gumroad 订阅后可在此输入金鑰ID 激活：",
+                          "現階段全功能免費開放。日後購買 Gumroad 訂閱後可在此輸入金鑰ID 啟用："
+                        )}
+                  </div>
+                  <form onSubmit={(e) => void handleActivateLicense(e)} className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={licenseKeyInput}
+                      onChange={(e) => setLicenseKeyInput(e.target.value.toUpperCase())}
+                      placeholder="BOOM-XXXX-XXXX-XXXX"
+                      className="flex-1 px-2.5 py-1.5 border border-[#E4E4E7] rounded-lg text-xs font-mono bg-white uppercase"
+                    />
+                    <button
+                      type="submit"
+                      disabled={activatingKey}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800"
+                    >
+                      <KeyRound className="w-3 h-3 text-[#FF6600]" />
+                      {activatingKey ? "..." : tx("Activate", "激活", "啟用")}
+                    </button>
+                  </form>
                 </div>
 
                 <form onSubmit={(e) => void handleAddTeam(e)} className="p-4 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7]">

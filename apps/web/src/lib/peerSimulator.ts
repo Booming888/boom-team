@@ -95,6 +95,7 @@ export async function seedVirtualPeersIntoVault(): Promise<PeerPresence[]> {
     name: "Sample Workspace (Demo)",
     inviteCode: "DEMO-100",
     setupCompleted: true,
+    rulesVersion: 1,
     policy: TrackingPolicySchema.parse({
       mode: "visible",
       idleThresholdSec: 300,
@@ -174,7 +175,8 @@ export async function seedVirtualPeersIntoVault(): Promise<PeerPresence[]> {
       liveDom: "vercel.com",
       slots: [
         { startHr: 9, endHr: 12, state: "active", proc: "Code.exe", dom: "vercel.com", score: 1, proj: "proj_core", task: "task_rtc" },
-        { startHr: 13, endHr: 16, state: "active", proc: "windowsterminal.exe", dom: "dash.cloudflare.com", score: 1, proj: "proj_core", task: "task_rtc" },
+        { startHr: 13, endHr: 15, state: "active", proc: "windowsterminal.exe", dom: "dash.cloudflare.com", score: 1, proj: "proj_core", task: "task_rtc" },
+        { startHr: 15, endHr: 16, state: "active", proc: "custom-quoter.exe", dom: "erp.internal.local", score: 0, proj: "proj_core", task: "task_rtc" },
       ],
     },
   ];

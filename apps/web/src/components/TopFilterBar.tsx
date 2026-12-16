@@ -3,11 +3,13 @@
 import React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Calendar, Users, Radio, ArrowRight, UserCheck, Rocket } from "lucide-react";
+import { Calendar, Users, Radio, ArrowRight, UserCheck, Rocket, BookOpen } from "lucide-react";
+import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 export function TopFilterBar() {
   const router = useRouter();
+  const { tx } = useI18n();
   const {
     session,
     scopedMembers,
@@ -23,14 +25,14 @@ export function TopFilterBar() {
 
   const statusBadge =
     syncStatus === "connected"
-      ? { label: "Live Sync Active", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" }
+      ? { label: tx("Live Sync", "实时已连接", "即時已連線"), cls: "bg-emerald-50 text-emerald-700 border-emerald-200" }
       : syncStatus === "simulator"
-        ? { label: "Sample Example Data", cls: "bg-[#FFF3EB] text-[#FF6600] border-[#FFD5B8]" }
+        ? { label: tx("Sample Data", "演示示例数据", "範例展示資料"), cls: "bg-[#FFF3EB] text-[#FF6600] border-[#FFD5B8]" }
         : syncStatus === "connecting"
-          ? { label: "Connecting...", cls: "bg-amber-50 text-amber-700 border-amber-200" }
+          ? { label: tx("Connecting...", "连接中...", "連線中..."), cls: "bg-amber-50 text-amber-700 border-amber-200" }
           : session && !analyticsUnlocked
-            ? { label: "Setup In Progress", cls: "bg-[#FFF3EB] text-[#FF6600] border-[#FFD5B8]" }
-            : { label: "Ready to Sync", cls: "bg-zinc-100 text-zinc-600 border-zinc-200" };
+            ? { label: tx("Setup In Progress", "引导设置中", "設定進行中"), cls: "bg-[#FFF3EB] text-[#FF6600] border-[#FFD5B8]" }
+            : { label: tx("Ready", "就绪", "就緒"), cls: "bg-zinc-100 text-zinc-600 border-zinc-200" };
 
   async function exitDemoAndCreate() {
     await signOutWorkspace();
@@ -38,12 +40,12 @@ export function TopFilterBar() {
   }
 
   return (
-    <header className="h-16 bg-white border-b border-[#E4E4E7] px-6 flex items-center justify-between gap-4 sticky top-0 z-20">
-      <div className="flex items-center gap-3 flex-wrap">
+    <header className="min-h-16 py-2 bg-white border-b border-[#E4E4E7] px-4 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-20 flex-wrap">
+      <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
         {analyticsUnlocked ? (
           <>
-            <div className="flex items-center gap-2 bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg px-2.5 py-1.5">
-              <Calendar className="w-4 h-4 text-zinc-400" />
+            <div className="flex items-center gap-1.5 bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg px-2.5 py-1.5">
+              <Calendar className="w-3.5 h-3.5 text-zinc-400" />
               <input
                 type="date"
                 aria-label="Date Filter"
@@ -53,15 +55,17 @@ export function TopFilterBar() {
               />
             </div>
 
-            <div className="flex items-center gap-2 bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg px-2.5 py-1.5">
-              <Users className="w-4 h-4 text-zinc-400" />
+            <div className="flex items-center gap-1.5 bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg px-2.5 py-1.5">
+              <Users className="w-3.5 h-3.5 text-zinc-400" />
               <select
                 aria-label="Employee Filter"
                 value={selectedEmployeeId}
                 onChange={(e) => setSelectedEmployeeId(e.target.value)}
-                className="bg-transparent text-xs font-medium text-zinc-800 focus:outline-none"
+                className="bg-transparent text-xs font-medium text-zinc-800 focus:outline-none max-w-[140px] sm:max-w-none"
               >
-                <option value="ALL">All Employees ({scopedMembers.length})</option>
+                <option value="ALL">
+                  {tx(`All Staff (${scopedMembers.length})`, `全部员工 (${scopedMembers.length})`, `全部員工 (${scopedMembers.length})`)}
+                </option>
                 {scopedMembers.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.employeeCode ? `${m.employeeCode} · ` : ""}{m.displayName}
@@ -76,27 +80,39 @@ export function TopFilterBar() {
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFF3EB] border border-[#FFD5B8] text-xs font-bold text-[#FF6600] hover:bg-orange-100"
           >
             <Rocket className="w-3.5 h-3.5" />
-            Complete Setup to Unlock Analytics
+            {tx("Finish Setup to Unlock Analytics", "完成设置解锁监控看板", "完成設定解鎖監控看板")}
           </Link>
         ) : null}
 
         <span
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${statusBadge.cls}`}
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${statusBadge.cls}`}
         >
-          <Radio className="w-3.5 h-3.5" />
+          <Radio className="w-3 h-3" />
           {statusBadge.label}
         </span>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
+        <LanguageSwitcher />
+
+        <Link
+          href="/glossary"
+          className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E4E4E7] bg-[#FAFAFA] text-xs font-semibold text-zinc-700 hover:border-[#FF6600]"
+          title={tx("Glossary & Chart Guide", "名词与图表说明", "名詞與圖表說明")}
+        >
+          <BookOpen className="w-3.5 h-3.5 text-[#FF6600]" />
+          <span className="hidden md:inline">{tx("Glossary", "说明", "說明")}</span>
+        </Link>
+
         {simulatorActive ? (
           <button
             type="button"
             onClick={() => void exitDemoAndCreate()}
             data-testid="exit-demo-create-btn"
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
           >
-            Exit Demo &amp; Create Company <ArrowRight className="w-3.5 h-3.5" />
+            {tx("Exit Demo & Create Company", "退出演示并创建公司", "退出展示並建立公司")}{" "}
+            <ArrowRight className="w-3.5 h-3.5" />
           </button>
         ) : session ? (
           <Link
@@ -104,15 +120,15 @@ export function TopFilterBar() {
             className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800"
           >
             <UserCheck className="w-3.5 h-3.5 text-[#FF6600]" />
-            <span>{session.orgName}</span>
+            <span className="hidden sm:inline">{session.orgName}</span>
             <span className="font-mono text-[#FF6600] font-bold">ID: {session.inviteCode}</span>
           </Link>
         ) : (
           <Link
             href="/login?mode=create"
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
           >
-            Create Company Account <ArrowRight className="w-3.5 h-3.5" />
+            {tx("Create Account", "创建公司账号", "建立公司帳號")} <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         )}
       </div>

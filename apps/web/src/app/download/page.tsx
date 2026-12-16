@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Download, Link2, CheckCircle2, Copy } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 type OsTarget = "windows" | "macos" | "linux";
@@ -11,28 +12,8 @@ const RELEASES_BASE =
   process.env.NEXT_PUBLIC_AGENT_RELEASES_BASE_URL ||
   "https://github.com/Booming888/pulselite/releases/latest/download";
 
-const INSTALLERS: Record<OsTarget, { label: string; file: string; dlName: string; note: string }> = {
-  windows: {
-    label: "Windows 10 / 11 (x64)",
-    file: "PulseLite_1.0.0_x64-setup.exe",
-    dlName: "PulseLite_1.0.0_x64-setup.exe",
-    note: "Includes silent/visible tray mode and UIAutomation browser domain hooks.",
-  },
-  macos: {
-    label: "macOS Universal (Apple Silicon & Intel)",
-    file: "PulseLite_1.0.0_universal.dmg",
-    dlName: "PulseLite_1.0.0_universal.dmg",
-    note: "Grant Accessibility + Screen Recording permissions in System Settings.",
-  },
-  linux: {
-    label: "Linux (Ubuntu / Debian / AppImage)",
-    file: "PulseLite_1.0.0_amd64.AppImage",
-    dlName: "PulseLite_1.0.0_amd64.AppImage",
-    note: "Supports X11 + D-Bus Wayland session & PipeWire/PulseAudio meeting check.",
-  },
-};
-
 export default function DownloadPage() {
+  const { tx } = useI18n();
   const { session } = useWorkspace();
   const [os, setOs] = useState<OsTarget>("windows");
   const [copied, setCopied] = useState(false);
@@ -44,6 +25,39 @@ export default function DownloadPage() {
     else if (ua.includes("linux")) setOs("linux");
     else setOs("windows");
   }, []);
+
+  const INSTALLERS: Record<OsTarget, { label: string; file: string; dlName: string; note: string }> = {
+    windows: {
+      label: "Windows 10 / 11 (x64)",
+      file: "PulseLite_1.0.0_x64-setup.exe",
+      dlName: "PulseLite_1.0.0_x64-setup.exe",
+      note: tx(
+        "Includes EN / 简中 / 繁中 tray app, Company ID + Employee ID pairing, and active window tracking.",
+        "内置 英文 / 简中 / 繁中 三语托盘程序，支持公司 ID + 员工编号连接及高效窗口统计。",
+        "內建 英文 / 簡中 / 繁中 三語系統匣程式，支援公司 ID + 員工編號配對及視窗追蹤。"
+      ),
+    },
+    macos: {
+      label: "macOS Universal (Apple Silicon & Intel)",
+      file: "PulseLite_1.0.0_universal.dmg",
+      dlName: "PulseLite_1.0.0_universal.dmg",
+      note: tx(
+        "Grant Accessibility + Screen Recording permissions in System Settings after opening.",
+        "安装后请在 macOS 系统设置中授权“辅助功能”与“屏幕录制”权限。",
+        "安裝後請於 macOS 系統設定中允許「輔助使用」與「螢幕錄製」權限。"
+      ),
+    },
+    linux: {
+      label: "Linux (Ubuntu / Debian / AppImage)",
+      file: "PulseLite_1.0.0_amd64.AppImage",
+      dlName: "PulseLite_1.0.0_amd64.AppImage",
+      note: tx(
+        "Supports X11, Wayland, and PulseAudio/PipeWire active call detection.",
+        "支持 X11/Wayland 桌面与音频通话状态识别。",
+        "支援 X11/Wayland 桌面環境與通話狀態偵測。"
+      ),
+    },
+  };
 
   const companyId = session?.inviteCode ?? "";
   const empCode = session?.currentUser.employeeCode || session?.currentUser.email || "EMP-001";
@@ -62,9 +76,15 @@ export default function DownloadPage() {
     <AppShell>
       <div className="space-y-6 max-w-4xl">
         <div>
-          <h1 className="text-xl font-bold text-[#09090B]">Download Desktop Agent &amp; 1-Click Pairing</h1>
+          <h1 className="text-xl font-bold text-[#09090B]">
+            {tx("Download BOOM TEAM Desktop App", "下载 BOOM TEAM 电脑客户端", "下載 BOOM TEAM 電腦客戶端")}
+          </h1>
           <p className="text-xs text-zinc-500 mt-0.5">
-            Lightweight background agent storing all telemetry locally on each workstation until synced.
+            {tx(
+              "Lightweight desktop agent with English, 简体中文 & 繁體中文 tray language switch.",
+              "轻量后台客户端，内置英文、简体中文与繁體中文切换。",
+              "輕量背景桌面端，內建英文、簡體中文與繁體中文切換。"
+            )}
           </p>
         </div>
 
@@ -84,7 +104,7 @@ export default function DownloadPage() {
                   <span className="text-xs font-bold text-[#09090B]">{info.label}</span>
                   {active && (
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FF6600] text-white">
-                      Recommended
+                      {tx("Recommended", "推荐下载", "推薦下載")}
                     </span>
                   )}
                 </div>
@@ -95,7 +115,7 @@ export default function DownloadPage() {
                   download={info.dlName}
                   className="mt-4 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
                 >
-                  <Download className="w-3.5 h-3.5" /> Download Installer
+                  <Download className="w-3.5 h-3.5" /> {tx("Download Installer", "立即下载安装包", "立即下載安裝包")}
                 </a>
               </div>
             );
@@ -103,24 +123,41 @@ export default function DownloadPage() {
         </div>
 
         <div className="bg-white border border-[#E4E4E7] rounded-xl p-6 space-y-4">
-          <h2 className="font-semibold text-sm text-[#09090B]">3-Step Workstation Pairing</h2>
+          <h2 className="font-semibold text-sm text-[#09090B]">
+            {tx("3-Step Workstation Pairing", "员工电脑 3 步快速配对", "員工電腦 3 步快速配對")}
+          </h2>
           <div className="space-y-2.5 text-xs text-zinc-700">
             <div className="flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
               <span>
-                <strong>Step 1:</strong> Install and open <code>{INSTALLERS[os].file}</code> on the employee computer.
+                <strong>Step 1:</strong>{" "}
+                {tx(
+                  `Install and open ${INSTALLERS[os].file} on the employee computer.`,
+                  `在员工电脑双击运行并安装 ${INSTALLERS[os].file}。`,
+                  `在員工電腦雙擊執行並安裝 ${INSTALLERS[os].file}。`
+                )}
               </span>
             </div>
             <div className="flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
               <span>
-                <strong>Step 2:</strong> On macOS, grant <em>Screen Recording</em> and <em>Accessibility</em> permissions so website names and blurred proof captures work.
+                <strong>Step 2:</strong>{" "}
+                {tx(
+                  "Choose your preferred language (EN / 简中 / 繁中) at the top-right of the tray window.",
+                  "可在电脑端右上角随时切换「EN / 简中 / 繁中」语言。",
+                  "可在電腦端右上角隨時切換「EN / 簡中 / 繁中」語言。"
+                )}
               </span>
             </div>
             <div className="flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
               <span>
-                <strong>Step 3:</strong> Enter your <strong>Company Account ID</strong> and that employee&apos;s assigned <strong>Employee ID</strong> (e.g. <code>EMP-001</code>) in the tray app, or send them their 1-click link from Team &amp; Employees.
+                <strong>Step 3:</strong>{" "}
+                {tx(
+                  "Enter your Company Account ID and that employee's assigned Employee ID (e.g. EMP-001), or use the 1-click link from Team & Employees.",
+                  "填入「公司账号 ID」与「员工编号（如 EMP-001）」点击连接即可开始追踪。",
+                  "填入「公司帳號 ID」與「員工編號（如 EMP-001）」點擊連線即可開始追蹤。"
+                )}
               </span>
             </div>
           </div>

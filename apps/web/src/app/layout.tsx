@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { LanguageProvider } from "@/lib/i18n";
 import { WorkspaceProvider } from "@/lib/workspaceContext";
 
 export const metadata: Metadata = {
-  title: "PulseLite — Zero-Cloud-Storage Workforce Intelligence",
+  title: "BOOM TEAM — Clear Team Productivity & Activity Tracking",
   description:
-    "Local-first workforce time-tracking and productivity intelligence platform replicating Insightful.io Basic Plan with WebRTC P2P delta sync.",
+    "See what your team actually worked on each day with live status, 24-hour timelines, attendance reports, and smart meeting detection.",
 };
 
 export default function RootLayout({
@@ -15,8 +16,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="antialiased min-h-screen bg-[#F8FAFC] text-slate-900">
-        <WorkspaceProvider>{children}</WorkspaceProvider>
+      <body className="antialiased min-h-screen bg-[#FAFAFA] text-[#09090B]">
+        <LanguageProvider>
+          <WorkspaceProvider>{children}</WorkspaceProvider>
+        </LanguageProvider>
       </body>
     </html>
   );

@@ -8,6 +8,11 @@ const CONFERENCING_KEYWORDS: &[&str] = &[
     "slack.exe",
     "webex.com",
     "discord.com",
+    "feishu.cn",
+    "larksuite.com",
+    "meeting.tencent.com",
+    "wemeetapp",
+    "dingtalk",
 ];
 
 pub fn hid_idle_seconds() -> u64 {

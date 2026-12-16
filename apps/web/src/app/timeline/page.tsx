@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
+import { HelpTip } from "@/components/HelpTip";
 import { ActivityTimelineChart } from "@/components/ActivityTimelineChart";
 import { db, formatHms, StoredInterval } from "@/lib/db";
 import { useWorkspace } from "@/lib/workspaceContext";
@@ -59,8 +60,11 @@ export default function TimelinePage() {
       <div className="space-y-6">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
-            <h1 className="text-xl font-bold text-slate-900">Activities &amp; 24-Hour Timeline</h1>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl font-bold text-[#09090B]">Activities &amp; 24-Hour Timeline</h1>
+              <HelpTip entryId="timeline_24h" />
+            </div>
+            <p className="text-xs text-zinc-500 mt-0.5">
               Chronological activity strips with Productive, Meeting, Neutral, Idle, and Unproductive breakdown.
             </p>
           </div>

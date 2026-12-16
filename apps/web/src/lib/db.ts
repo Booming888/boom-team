@@ -3,9 +3,11 @@ import {
   ActivityInterval,
   AppRule,
   DEFAULT_APP_CATALOG,
+  LicenseInfo,
   ManualTimeRequest,
   OrgConfig,
   OrgMember,
+  ProductivityScore,
   Project,
   ScreenshotMeta,
   TaskItem,
@@ -31,6 +33,8 @@ export interface WorkspaceSession {
   orgName: string;
   inviteCode: string;
   setupCompleted?: boolean;
+  rulesVersion?: number;
+  license?: LicenseInfo;
   token: string;
   signalingUrl: string;
   currentUser: OrgMember;
@@ -83,9 +87,13 @@ export async function commitDeltaSync(
     db.screenshots,
     db.manualRequests,
     db.watermarks,
+    db.appRules,
     async () => {
+      const rules = await db.appRules.toArray();
       if (intervals.length > 0) {
-        for (const item of intervals) {
+        for (const rawItem of intervals) {
+          const matched = matchAppRule(rawItem.processName, rawItem.domain, rules);
+          const item = matched ? { ...rawItem, productivityScore: matched.productivityScore } : rawItem;
           const existing = await db.intervals
             .where("[employeeId+startedAt]")
             .equals([item.employeeId, item.startedAt])
@@ -148,6 +156,8 @@ export async function applyOrgConfigToVault(
         orgName: config.name,
         inviteCode: config.inviteCode,
         setupCompleted: config.setupCompleted ?? false,
+        rulesVersion: config.rulesVersion ?? 1,
+        license: config.license,
         token,
         signalingUrl,
         currentUser,
@@ -295,4 +305,159 @@ export function exportTimesheetCsv(rows: TimesheetRow[], dateLabel: string): str
   );
 
   return "\uFEFF" + [header, ...lines].join("\r\n") + "\r\n";
+}
+
+function ruleMatchesTarget(pattern: string, target: string): boolean {
+  const pat = pattern.trim().toLowerCase();
+  const val = target.trim().toLowerCase();
+  if (!pat || !val) return false;
+  if (pat === val) return true;
+  if (pat.startsWith("*.")) {
+    const suffix = pat.slice(2);
+    return val === suffix || val.endsWith(`.${suffix}`);
+  }
+  return false;
+}
+
+export function matchAppRule(
+  processName: string | null,
+  domain: string | null,
+  rules: AppRule[]
+): AppRule | null {
+  if (domain) {
+    for (const r of rules) {
+      if (ruleMatchesTarget(r.pattern, domain)) return r;
+    }
+  }
+  if (processName) {
+    for (const r of rules) {
+      if (ruleMatchesTarget(r.pattern, processName)) return r;
+    }
+  }
+  return null;
+}
+
+export async function reclassifyAllStoredIntervals(
+  overrideRules?: AppRule[]
+): Promise<{ updatedCount: number }> {
+  const rules = overrideRules ?? (await db.appRules.toArray());
+  let updatedCount = 0;
+  await db.transaction("rw", db.intervals, async () => {
+    const all = await db.intervals.toArray();
+    for (const iv of all) {
+      const matched = matchAppRule(iv.processName, iv.domain, rules);
+      const nextScore: ProductivityScore = matched ? matched.productivityScore : iv.productivityScore;
+      if (iv.pk !== undefined && nextScore !== iv.productivityScore) {
+        await db.intervals.update(iv.pk, { productivityScore: nextScore });
+        updatedCount += 1;
+      }
+    }
+  });
+  return { updatedCount };
+}
+
+export interface UnclassifiedItem {
+  identifier: string;
+  kind: "domain" | "app";
+  totalSec: number;
+  intervalCount: number;
+}
+
+export function findUnclassifiedItems(
+  intervals: StoredInterval[],
+  rules: AppRule[]
+): UnclassifiedItem[] {
+  const map = new Map<string, UnclassifiedItem>();
+  for (const iv of intervals) {
+    const matched = matchAppRule(iv.processName, iv.domain, rules);
+    if (matched) continue;
+    const id = iv.domain?.trim() || iv.processName?.trim();
+    if (!id) continue;
+    const kind: "domain" | "app" = iv.domain?.trim() ? "domain" : "app";
+    const key = `${kind}:${id.toLowerCase()}`;
+    const existing = map.get(key);
+    if (existing) {
+      existing.totalSec += iv.durationSec;
+      existing.intervalCount += 1;
+    } else {
+      map.set(key, {
+        identifier: id,
+        kind,
+        totalSec: iv.durationSec,
+        intervalCount: 1,
+      });
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => b.totalSec - a.totalSec);
+}
+
+export interface ProcrastinationAlert {
+  employeeId: string;
+  displayName: string;
+  teamId: string;
+  risk: "high" | "medium";
+  unproductiveSec: number;
+  idleSec: number;
+  totalSec: number;
+  sharePct: number;
+  topDistractions: Array<{ name: string; sec: number }>;
+}
+
+export function computeProcrastinationAlerts(
+  members: OrgMember[],
+  intervals: StoredInterval[]
+): ProcrastinationAlert[] {
+  const alerts: ProcrastinationAlert[] = [];
+  for (const m of members) {
+    const mine = intervals.filter((iv) => iv.employeeId === m.id);
+    if (!mine.length) continue;
+    let totalSec = 0;
+    let unproductiveSec = 0;
+    let idleSec = 0;
+    const distMap = new Map<string, number>();
+
+    for (const iv of mine) {
+      totalSec += iv.durationSec;
+      if (iv.state === "idle") {
+        idleSec += iv.durationSec;
+      } else if (iv.productivityScore < 0) {
+        unproductiveSec += iv.durationSec;
+        const label = iv.domain || iv.processName || "Distraction";
+        distMap.set(label, (distMap.get(label) ?? 0) + iv.durationSec);
+      }
+    }
+
+    const wasted = unproductiveSec + idleSec;
+    const sharePct = totalSec > 0 ? Math.round((wasted / totalSec) * 100) : 0;
+    const isHigh =
+      unproductiveSec >= 1800 ||
+      wasted >= 2700 ||
+      (totalSec >= 1800 && wasted / totalSec >= 0.4);
+    const isMed =
+      !isHigh &&
+      (unproductiveSec >= 900 ||
+        wasted >= 1200 ||
+        (totalSec >= 1800 && wasted / totalSec >= 0.25));
+
+    if (isHigh || isMed) {
+      const topDistractions = Array.from(distMap.entries())
+        .map(([name, sec]) => ({ name, sec }))
+        .sort((a, b) => b.sec - a.sec)
+        .slice(0, 3);
+      alerts.push({
+        employeeId: m.id,
+        displayName: m.displayName,
+        teamId: m.teamId,
+        risk: isHigh ? "high" : "medium",
+        unproductiveSec,
+        idleSec,
+        totalSec,
+        sharePct,
+        topDistractions,
+      });
+    }
+  }
+  return alerts.sort((a, b) =>
+    a.risk === b.risk ? b.unproductiveSec + b.idleSec - (a.unproductiveSec + a.idleSec) : a.risk === "high" ? -1 : 1
+  );
 }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
+  BookOpen,
   Clock,
   CalendarCheck,
   Camera,
@@ -22,6 +23,7 @@ import {
   LogIn,
 } from "lucide-react";
 import { TopFilterBar } from "./TopFilterBar";
+import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 interface NavItem {
@@ -30,31 +32,32 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
 }
 
-const MONITORING_ITEMS: NavItem[] = [
-  { href: "/dashboard", label: "Real-Time Team", icon: Activity },
-  { href: "/timeline", label: "Daily Timelines", icon: Clock },
-  { href: "/timesheets", label: "Timesheets & Attendance", icon: CalendarCheck },
-  { href: "/screenshots", label: "Screenshots", icon: Camera },
-];
-
-const ORGANIZATION_ITEMS: NavItem[] = [
-  { href: "/projects", label: "Projects & Tasks", icon: FolderKanban },
-  { href: "/team", label: "Team & Employees", icon: Users },
-  { href: "/settings", label: "Settings & Rules", icon: Settings },
-];
-
-const SETUP_ITEMS: NavItem[] = [
-  { href: "/onboarding", label: "1. Setup Checklist", icon: Rocket },
-  { href: "/team", label: "2. Company & Employees", icon: Users },
-  { href: "/download", label: "3. Install Desktop App", icon: Download },
-  { href: "/settings", label: "4. Tracking Rules", icon: Settings },
-];
-
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { tx } = useI18n();
   const [mobileOpen, setMobileOpen] = useState(false);
   const { session, simulatorActive, analyticsUnlocked, enterDemoMode } = useWorkspace();
+
+  const monitoringItems: NavItem[] = [
+    { href: "/dashboard", label: tx("Real-Time Team", "实时团队看板", "即時團隊看板"), icon: Activity },
+    { href: "/timeline", label: tx("Daily Timelines", "24小时轨迹", "24小時軌跡"), icon: Clock },
+    { href: "/timesheets", label: tx("Timesheets & Attendance", "考勤与工时表", "考勤與工時表"), icon: CalendarCheck },
+    { href: "/screenshots", label: tx("Screenshots", "截图凭据库", "截圖憑證庫"), icon: Camera },
+  ];
+
+  const orgItems: NavItem[] = [
+    { href: "/projects", label: tx("Projects & Tasks", "项目与任务", "專案與任務"), icon: FolderKanban },
+    { href: "/team", label: tx("Team & Employees", "团队与账号", "團隊與帳號"), icon: Users },
+    { href: "/settings", label: tx("Settings & AI Rules", "规则与 AI 分类", "規則與 AI 分類"), icon: Settings },
+  ];
+
+  const setupItems: NavItem[] = [
+    { href: "/onboarding", label: tx("1. Setup Checklist", "1. 引导设置步骤", "1. 引導設定步驟"), icon: Rocket },
+    { href: "/team", label: tx("2. Company & Employees", "2. 公司与员工编号", "2. 公司與員工編號"), icon: Users },
+    { href: "/download", label: tx("3. Install Desktop App", "3. 安装桌面软件", "3. 安裝桌面軟件"), icon: Download },
+    { href: "/settings", label: tx("4. Tracking Rules", "4. 追踪与分类规则", "4. 追蹤與分類規則"), icon: Settings },
+  ];
 
   function renderLinks(items: NavItem[]) {
     return items.map((item) => {
@@ -101,12 +104,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             href="/"
             className="h-16 px-5 flex items-center gap-2.5 border-b border-zinc-800 hover:bg-zinc-900"
           >
-            <div className="w-8 h-8 rounded-lg bg-[#FF6600] text-white grid place-items-center font-black text-sm">
-              P
+            <div className="w-8 h-8 rounded-lg bg-[#FF6600] text-white grid place-items-center font-black text-xs">
+              BT
             </div>
             <div>
-              <div className="font-extrabold text-sm tracking-tight text-white">PulseLite</div>
-              <div className="text-[11px] text-zinc-400 font-medium">Workforce Console</div>
+              <div className="font-extrabold text-sm tracking-tight text-white">BOOM TEAM</div>
+              <div className="text-[11px] text-zinc-400 font-medium">
+                {tx("Workforce Console", "团队管理控制台", "團隊管理控制台")}
+              </div>
             </div>
           </Link>
 
@@ -114,12 +119,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {!session && !simulatorActive ? (
               <div className="space-y-1">
                 <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                  Get Started
+                  {tx("Get Started", "开始使用", "開始使用")}
                 </div>
                 {renderLinks([
-                  { href: "/", label: "Overview Home", icon: Home },
-                  { href: "/login", label: "Create / Sign In", icon: LogIn },
-                  { href: "/download", label: "Download Desktop App", icon: Download },
+                  { href: "/", label: tx("Overview Home", "首页介绍", "首頁介紹"), icon: Home },
+                  { href: "/login", label: tx("Create / Sign In", "创建 / 登录账号", "建立 / 登入帳號"), icon: LogIn },
+                  { href: "/download", label: tx("Download Desktop App", "下载电脑客户端", "下載電腦客戶端"), icon: Download },
+                  { href: "/glossary", label: tx("Glossary & Guide", "名词与图表说明", "名詞與圖表說明"), icon: BookOpen },
                 ])}
                 <button
                   type="button"
@@ -130,25 +136,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-[#FF6600] hover:bg-zinc-900 transition-colors"
                 >
                   <Play className="w-4 h-4 shrink-0" />
-                  <span>View Sample Demo</span>
+                  <span>{tx("View Sample Demo", "查看演示示例", "檢視範例展示")}</span>
                 </button>
               </div>
             ) : !analyticsUnlocked ? (
               <>
                 <div className="space-y-1">
                   <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#FF6600]">
-                    Workspace Setup Required
+                    {tx("Workspace Setup", "完成公司设置", "完成公司設定")}
                   </div>
-                  {renderLinks(SETUP_ITEMS)}
+                  {renderLinks(setupItems)}
+                  {renderLinks([
+                    { href: "/glossary", label: tx("Glossary & Guide", "名词与图表说明", "名詞與圖表說明"), icon: BookOpen },
+                  ])}
                 </div>
 
                 <div className="px-3 py-3 rounded-xl bg-zinc-900/70 border border-zinc-800 space-y-1.5">
                   <div className="flex items-center gap-1.5 text-[11px] font-bold text-zinc-300">
                     <Lock className="w-3.5 h-3.5 text-[#FF6600]" />
-                    Analytics Locked
+                    {tx("Analytics Locked", "看板数据暂未开启", "看板資料暫未開啟")}
                   </div>
                   <p className="text-[11px] text-zinc-500 leading-relaxed">
-                    Complete setup steps above to unlock Real-Time Pulse, Timelines, Timesheets &amp; Screenshots.
+                    {tx(
+                      "Finish setup steps above to unlock real-time dashboards, timelines, and attendance reports.",
+                      "请先完成上方设置步骤，完成后即可解锁实时看板、时间轴和考勤统计。",
+                      "請先完成上方設定步驟，完成後即可解鎖即時看板、時間軸與考勤統計。"
+                    )}
                   </p>
                 </div>
               </>
@@ -156,25 +169,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <>
                 <div className="space-y-1">
                   <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                    Monitoring &amp; Analytics
+                    {tx("Monitoring & Analytics", "效率监控与分析", "效率監控與分析")}
                   </div>
-                  {renderLinks(MONITORING_ITEMS)}
+                  {renderLinks(monitoringItems)}
                 </div>
 
                 <div className="space-y-1">
                   <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                    Organization
+                    {tx("Organization", "团队与分类管理", "團隊與分類管理")}
                   </div>
-                  {renderLinks(ORGANIZATION_ITEMS)}
+                  {renderLinks(orgItems)}
                 </div>
 
                 <div className="space-y-1">
                   <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                    Rollout &amp; Installers
+                    {tx("Rollout & Help", "安装与说明手册", "安裝與說明手冊")}
                   </div>
                   {renderLinks([
-                    { href: "/onboarding", label: "Setup Checklist", icon: Rocket },
-                    { href: "/download", label: "Download Desktop App", icon: Download },
+                    { href: "/onboarding", label: tx("Setup Checklist", "设置向导", "設定精靈"), icon: Rocket },
+                    { href: "/download", label: tx("Download Desktop App", "下载电脑客户端", "下載電腦客戶端"), icon: Download },
+                    { href: "/glossary", label: tx("Glossary & Guide", "名词与图表说明", "名詞與圖表說明"), icon: BookOpen },
                   ])}
                 </div>
               </>
@@ -188,12 +202,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         >
           <div className="flex items-center gap-1.5 font-semibold text-white mb-1">
             <Shield className="w-3.5 h-3.5 text-[#FF6600]" />
-            {session ? session.currentUser.displayName : "Not Signed In"}
+            {session ? session.currentUser.displayName : tx("Not Signed In", "未登录", "未登入")}
           </div>
           <div className="truncate">
             {session
               ? `${session.orgName} · ID: ${session.inviteCode}`
-              : "Create Company or Sign In"}
+              : tx("Create Company or Sign In", "创建公司或登录", "建立公司或登入")}
           </div>
         </Link>
       </aside>
@@ -201,7 +215,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
         <TopFilterBar />
-        <main className="flex-1 p-6 max-w-[1400px] w-full mx-auto">{children}</main>
+        <main className="flex-1 p-4 sm:p-6 max-w-[1400px] w-full mx-auto">{children}</main>
       </div>
     </div>
   );
