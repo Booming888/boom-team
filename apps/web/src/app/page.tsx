@@ -159,6 +159,9 @@ export default function LandingPage() {
 
         <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 items-center relative z-10 py-4">
           <div className="lg:col-span-6 space-y-6">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-xs font-bold text-[#FF6600]">
+              <span>WORK INTELLIGENCE BY BOOM TECH · FREE 3-DAY TRIAL</span>
+            </div>
             <h1 className="text-3xl sm:text-5xl font-black tracking-tight leading-[1.1]">
               {tx(
                 "See what your team actually worked on today ",

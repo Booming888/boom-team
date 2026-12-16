@@ -86,7 +86,7 @@ pub fn get_agent_snapshot(state: State<'_, AppState>) -> Result<AgentSnapshot, S
 
     Ok(AgentSnapshot {
         paired,
-        org_name: vault.get_kv("org_name").unwrap_or_else(|| "PulseLite".into()),
+        org_name: vault.get_kv("org_name").unwrap_or_else(|| "BOOM TEAM".into()),
         employee_name: vault.get_kv("employee_name").unwrap_or_else(|| "Workstation".into()),
         state: st.current_state.clone(),
         today_active_sec: vault.today_active_seconds(),

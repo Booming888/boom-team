@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "PulseLite",
-  "version": "1.0.9",
-  "identifier": "io.pulselite.agent",
+  "productName": "BOOM-TEAM",
+  "version": "1.1.0",
+  "identifier": "com.boomtech.boomteam",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:5173",
@@ -22,7 +22,7 @@
       },
       {
         "label": "sync_worker",
-        "title": "PulseLite Sync Worker",
+        "title": "BOOM TEAM Sync Worker",
         "url": "syncWorker.html",
         "width": 200,
         "height": 200,
@@ -36,7 +36,7 @@
   "plugins": {
     "deep-link": {
       "desktop": {
-        "schemes": ["pulselite"]
+        "schemes": ["boomteam", "pulselite"]
       }
     }
   },

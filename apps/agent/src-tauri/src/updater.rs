@@ -56,7 +56,7 @@ pub fn spawn_auto_updater_loop() {
             {
                 let client = crate::commands::build_http_client();
                 if let Ok(resp) = client
-                    .get("https://api.github.com/repos/Booming888/pulselite/releases/latest")
+                    .get("https://api.github.com/repos/Booming888/boom-team/releases/latest")
                     .header("User-Agent", "BOOMTEAM-Agent")
                     .send()
                     .await

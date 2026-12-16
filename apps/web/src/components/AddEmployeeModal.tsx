@@ -8,7 +8,7 @@ import { useI18n } from "@/lib/i18n";
 import { pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
 
 const WINDOWS_EXE_URL =
-  "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.9/PulseLite_1.0.9_x64-setup.exe";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.0/BOOM-TEAM_1.1.0_x64-setup.exe";
 
 interface Props {
   open: boolean;
@@ -110,7 +110,7 @@ export function AddEmployeeModal({
   const winUrl = WINDOWS_EXE_URL;
   const empIdentifier = addedMember?.employeeCode || addedMember?.email || addedMember?.id || "";
   const deepLink = addedMember
-    ? `pulselite://pair?company=${encodeURIComponent(inviteCode)}&emp=${encodeURIComponent(empIdentifier)}`
+    ? `boomteam://pair?company=${encodeURIComponent(inviteCode)}&emp=${encodeURIComponent(empIdentifier)}`
     : "";
 
   const setupMsg = addedMember

@@ -43,7 +43,7 @@ fn spawn_retention_pruner(vault: VaultHandle) {
 
 fn handle_deep_link(app: &tauri::AppHandle, url_str: &str) {
     let Ok(parsed) = Url::parse(url_str) else { return };
-    if parsed.scheme() != "pulselite" {
+    if parsed.scheme() != "boomteam" && parsed.scheme() != "pulselite" {
         return;
     }
     let mut company_id = String::new();

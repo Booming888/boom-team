@@ -1,4 +1,4 @@
-name: Release PulseLite Desktop Agent
+name: Release BOOM TEAM Desktop Agent
 
 on:
   push:
@@ -57,7 +57,7 @@ jobs:
         with:
           projectPath: apps/agent
           tagName: ${{ github.ref_name }}
-          releaseName: "PulseLite Agent ${{ github.ref_name }}"
-          releaseBody: "Cross-platform PulseLite installers (Windows .exe/.msi, macOS .dmg, Linux .deb/.AppImage) + latest.json auto-updater manifest."
+          releaseName: "BOOM TEAM Agent ${{ github.ref_name }}"
+          releaseBody: "Cross-platform BOOM TEAM (by BOOM TECH) installers (Windows .exe/.msi, macOS .dmg, Linux .deb/.AppImage)."
           releaseDraft: false
           args: ${{ matrix.os == 'macos-latest' && '--target universal-apple-darwin' || '' }}

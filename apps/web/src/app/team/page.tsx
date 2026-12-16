@@ -126,13 +126,13 @@ export default function TeamAndAccountPage() {
 
   function copyInstallMessage(m: OrgMember) {
     const winUrl =
-      "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.9/PulseLite_1.0.9_x64-setup.exe";
+      "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.0/BOOM-TEAM_1.1.0_x64-setup.exe";
     const empCode = m.employeeCode || m.email || m.id;
-    const deepLink = `pulselite://pair?company=${encodeURIComponent(companyId)}&emp=${encodeURIComponent(empCode)}`;
+    const deepLink = `boomteam://pair?company=${encodeURIComponent(companyId)}&emp=${encodeURIComponent(empCode)}`;
     const txt = [
-      `Hi ${m.displayName}, please connect your work computer to ${session?.orgName || "our company"} on PulseLite:`,
+      `Hi ${m.displayName}, please connect your work computer to ${session?.orgName || "our company"} on BOOM TEAM:`,
       `1. Download & install: ${winUrl}`,
-      `2. Open PulseLite from your system tray and enter:`,
+      `2. Open BOOM TEAM from your system tray and enter:`,
       `   - Company Account ID: ${companyId}`,
       `   - Employee ID: ${empCode}`,
       `Or click 1-Click Connect after installing: ${deepLink}`,

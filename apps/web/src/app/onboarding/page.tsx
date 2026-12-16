@@ -23,9 +23,9 @@ import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote } from "@/lib/orgAp
 import { useWorkspace } from "@/lib/workspaceContext";
 
 const WINDOWS_EXE_URL =
-  "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.9/PulseLite_1.0.9_x64-setup.exe";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.0/BOOM-TEAM_1.1.0_x64-setup.exe";
 const MAC_DMG_URL =
-  "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.4/PulseLite_1.0.0_universal.dmg";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.0/BOOM-TEAM_1.1.0_universal.dmg";
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -213,7 +213,7 @@ export default function OnboardingPage() {
     const winUrl = WINDOWS_EXE_URL;
     const macUrl = MAC_DMG_URL;
     const empCode = m.employeeCode || m.email || m.id;
-    const deepLink = `pulselite://pair?company=${encodeURIComponent(companyId)}&emp=${encodeURIComponent(empCode)}`;
+    const deepLink = `boomteam://pair?company=${encodeURIComponent(companyId)}&emp=${encodeURIComponent(empCode)}`;
     const txt = [
       `Hi ${m.displayName} — please set up BOOM TEAM for ${orgName}:`,
       `• Windows installer: ${winUrl}`,
