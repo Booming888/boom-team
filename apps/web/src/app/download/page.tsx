@@ -13,20 +13,20 @@ const RELEASES_BASE =
 const INSTALLERS: Record<OsTarget, { label: string; file: string; dlName: string; note: string }> = {
   windows: {
     label: "Windows 10 / 11 (x64)",
-    file: "PulseLite-Setup.exe",
-    dlName: "PulseLite-Setup.exe",
+    file: "PulseLite_1.0.0_x64-setup.exe",
+    dlName: "PulseLite_1.0.0_x64-setup.exe",
     note: "Includes silent/visible tray mode and UIAutomation browser domain hooks.",
   },
   macos: {
     label: "macOS Universal (Apple Silicon & Intel)",
-    file: "PulseLite.dmg",
-    dlName: "PulseLite.dmg",
+    file: "PulseLite_1.0.0_universal.dmg",
+    dlName: "PulseLite_1.0.0_universal.dmg",
     note: "Grant Accessibility + Screen Recording permissions in System Settings.",
   },
   linux: {
     label: "Linux (Ubuntu / Debian / AppImage)",
-    file: "PulseLite.deb / PulseLite.AppImage",
-    dlName: "PulseLite.AppImage",
+    file: "PulseLite_1.0.0_amd64.AppImage",
+    dlName: "PulseLite_1.0.0_amd64.AppImage",
     note: "Supports X11 + D-Bus Wayland session & PipeWire/PulseAudio meeting check.",
   },
 };

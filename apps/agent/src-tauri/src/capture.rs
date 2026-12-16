@@ -37,7 +37,7 @@ fn capture_and_save_blocking(
     let monitors = xcap::Monitor::all().map_err(|e| e.to_string())?;
     let primary = monitors
         .into_iter()
-        .find(|m| m.is_primary())
+        .find(|m| m.is_primary().unwrap_or(false))
         .or_else(|| xcap::Monitor::all().ok()?.into_iter().next())
         .ok_or_else(|| "No active monitor found".to_string())?;
 

@@ -58,6 +58,6 @@ jobs:
           projectPath: apps/agent
           tagName: ${{ github.ref_name }}
           releaseName: "PulseLite Agent ${{ github.ref_name }}"
-          releaseBody: "Cross-platform PulseLite installers (Windows .exe, macOS .dmg, Linux .deb/.AppImage) + latest.json auto-updater manifest."
-          releaseDraft: true
+          releaseBody: "Cross-platform PulseLite installers (Windows .exe/.msi, macOS .dmg, Linux .deb/.AppImage) + latest.json auto-updater manifest."
+          releaseDraft: false
           args: ${{ matrix.os == 'macos-latest' && '--target universal-apple-darwin' || '' }}
