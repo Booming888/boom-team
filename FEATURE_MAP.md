@@ -73,16 +73,16 @@ Brand primary `#FF6600` (explicitly defined in `apps/web/src/app/globals.css`) i
 ## 3. Prioritized Task Queue
 
 ### P0 — Data Continuity, Math Exactness, API Hardening & Verification Gates
-- [ ] **P0-1: Centralize Pure Analytics & Math Engine (`packages/protocol/src/analytics.ts`)**
+- [VERIFIED] **P0-1: Centralize Pure Analytics & Math Engine (`packages/protocol/src/analytics.ts`)**
   - Unify `summarizeIntervals()`, `buildTimesheetRows()`, `buildDailyBreakdown()`, `computeProcrastinationAlerts()`, `computePeriodComparison()`, `parseLocalDateBounds()` (DST-safe local midnight bounds, no `+ 86400` drift), `compareSemver()`, and `calculateSubscriptionPricing()`.
   - Eliminate cross-page divergence between `/dashboard`, `/employee`, `/timesheets`, `/timeline`, and `TeamComparisonChart` (same `totalTrackedSec`, `activeWorkedSec`, `productiveSec`, `meetingSec`, `manualSec`, `idleSec`, `unproductiveSec`, `neutralSec`, `shiftSpanSec`, `offlineGapSec`, and `productivityPct` everywhere; zero `NaN%`, `Infinity`, division-by-zero, or overlapping interval double-counting).
   - Defensive sanitization for legacy/null/negative/corrupted DB fields (`durationSec`, `startedAt`, `idleSec`, `productivityScore`).
-- [ ] **P0-2: API Input Hardening, Zod Validation, CORS Fix & Tenant Isolation (`apps/signaling`)**
+- [VERIFIED] **P0-2: API Input Hardening, Zod Validation, CORS Fix & Tenant Isolation (`apps/signaling`)**
   - Bind `req` on all `jsonResponse` calls in `orgRoutes.ts` so CORS headers accurately match allowed origins.
   - Enforce strict Zod validation schemas on all mutating endpoints (`/api/org/create`, `/api/org/join`, `/api/auth/login`, `/api/auth/send-otp`, `/api/org/pair-device`, `/api/org/config`, `/api/org/member-role`, `/api/org/activate-license`, `/api/admin/licenses`, `/api/admin/org-subscription`), returning clean `400` JSON errors instead of uncaught `500`s.
   - Prevent removing the last workspace `owner` via `PUT /api/org/config` or demoting via `PATCH /api/org/member-role`; sanitize Gumroad webhook `quantity` bounds.
   - Centralize `resolveApiBaseUrl()` across frontend (`orgApi.ts`, `billing/page.tsx`, `team/page.tsx`, `workspaceContext.tsx`) so legacy `.workers.dev` sessions never break.
-- [ ] **P0-3: Deterministic Unit Test Suite & Non-Interactive Workspace Linter**
+- [VERIFIED] **P0-3: Deterministic Unit Test Suite & Non-Interactive Workspace Linter**
   - Add `pnpm test` across monorepo using Node 24's built-in `node:test` covering: math exactness, legacy/null rows, zero-data ranges, overlapping intervals, DST/midnight boundaries, RBAC member scoping, SemVer comparison, pricing math, and Worker API route validation/tenant isolation.
   - Fix `pnpm lint` with a real TypeScript Compiler API static linter (`scripts/lint-workspace.mjs`) enforcing zero `@ts-ignore`, zero explicit `any`, zero `TODO` stubs, and clean hygiene across all packages.
 

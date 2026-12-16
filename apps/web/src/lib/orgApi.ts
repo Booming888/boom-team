@@ -2,15 +2,23 @@ import { OrgConfig } from "@pulselite/protocol";
 import { applyOrgConfigToVault, db } from "./db";
 import { webrtcSync } from "./webrtcSync";
 
+export const DEFAULT_API_BASE_URL =
+  process.env.NEXT_PUBLIC_SIGNALING_URL || "https://pulselite-web.pages.dev";
+
+export function resolveApiBaseUrl(signalingUrl?: string | null): string {
+  const raw = (signalingUrl || DEFAULT_API_BASE_URL).trim();
+  const normalized = raw.includes(".workers.dev")
+    ? "https://pulselite-web.pages.dev"
+    : raw || "https://pulselite-web.pages.dev";
+  return normalized.replace(/\/$/, "");
+}
+
 export async function pullRemoteOrgConfig(): Promise<OrgConfig | null> {
   const session = await db.sessions.get("active");
   if (!session?.signalingUrl || !session?.token || session.token === "sim-jwt-token") {
     return null;
   }
-  const baseUrl = (session.signalingUrl.includes(".workers.dev")
-    ? "https://pulselite-web.pages.dev"
-    : session.signalingUrl
-  ).replace(/\/$/, "");
+  const baseUrl = resolveApiBaseUrl(session.signalingUrl);
   const res = await fetch(`${baseUrl}/api/org/config`, {
     headers: { Authorization: `Bearer ${session.token}` },
   });
@@ -19,7 +27,7 @@ export async function pullRemoteOrgConfig(): Promise<OrgConfig | null> {
   if (!json.ok || !json.config) return null;
   const latestSelf =
     json.config.members.find((m) => m.id === session.currentUser.id) ?? session.currentUser;
-  await applyOrgConfigToVault(json.config, session.token, latestSelf, session.signalingUrl);
+  await applyOrgConfigToVault(json.config, session.token, latestSelf, baseUrl);
   return json.config;
 }
 
@@ -44,10 +52,7 @@ export async function pushCurrentVaultConfigToRemote(): Promise<{
   }
 
   try {
-    const baseUrl = (session.signalingUrl.includes(".workers.dev")
-      ? "https://pulselite-web.pages.dev"
-      : session.signalingUrl
-    ).replace(/\/$/, "");
+    const baseUrl = resolveApiBaseUrl(session.signalingUrl);
     const res = await fetch(`${baseUrl}/api/org/config`, {
       method: "PUT",
       headers: {

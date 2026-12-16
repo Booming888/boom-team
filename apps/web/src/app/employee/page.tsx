@@ -29,12 +29,16 @@ import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { ActivityTimelineChart } from "@/components/ActivityTimelineChart";
 import { ScreenshotLightbox } from "@/components/ScreenshotLightbox";
 import {
+  buildDailyBreakdown,
   db,
+  escapeCsvCell,
   formatHm,
   formatHms,
+  formatLocalDateIso,
   isInDateRange,
   isInSelectedDate,
   StoredInterval,
+  summarizeIntervals,
 } from "@/lib/db";
 import { pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
 import { useI18n } from "@/lib/i18n";
@@ -42,29 +46,13 @@ import { useWorkspace } from "@/lib/workspaceContext";
 
 type EvidenceFilter = "all" | "productive" | "unproductive" | "idle" | "urls" | "files";
 
-function toLocalDateIso(epochSec: number): string {
-  const dt = new Date(epochSec * 1000);
-  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(
-    dt.getDate()
-  ).padStart(2, "0")}`;
-}
-
 function formatDateTime(epochSec: number): string {
   const dt = new Date(epochSec * 1000);
-  const ymd = toLocalDateIso(epochSec);
+  const ymd = formatLocalDateIso(epochSec);
   const hms = [dt.getHours(), dt.getMinutes(), dt.getSeconds()]
     .map((v) => String(v).padStart(2, "0"))
     .join(":");
   return `${ymd} ${hms}`;
-}
-
-function escapeCsvCell(val: string | number | null | undefined): string {
-  const raw = val == null ? "" : String(val);
-  const s = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  if (/[",\n\r]/.test(s)) {
-    return `"${s.replace(/"/g, '""')}"`;
-  }
-  return s;
 }
 
 function EmployeeProfileContent() {
@@ -178,105 +166,25 @@ function EmployeeProfileContent() {
       .sort((a, b) => b.capturedAt - a.capturedAt);
   }, [allShots, member, dateFrom, dateTo]);
 
-  // Aggregate KPI metrics across selected range
+  // Aggregate KPI metrics across selected range via centralized exact analytics engine
   const metrics = useMemo(() => {
-    let totalSec = 0;
-    let productiveSec = 0;
-    let meetingSec = 0;
-    let idleStateSec = 0;
-    let unproductiveSec = 0;
-    let neutralSec = 0;
-    let activeMouseSec = 0;
-    let maxIdleSecObserved = 0;
-
-    for (const iv of empIntervals) {
-      totalSec += iv.durationSec;
-      const idleVal = iv.idleSec ?? (iv.state === "idle" ? iv.durationSec : 0);
-      if (idleVal > maxIdleSecObserved) maxIdleSecObserved = idleVal;
-
-      if (iv.state === "idle") {
-        idleStateSec += iv.durationSec;
-      } else {
-        if (idleVal < 60 || iv.state === "meeting") {
-          activeMouseSec += iv.durationSec;
-        }
-        if (iv.state === "meeting") {
-          meetingSec += iv.durationSec;
-        } else if (iv.productivityScore > 0 || iv.state === "manual_approved") {
-          productiveSec += iv.durationSec;
-        } else if (iv.productivityScore < 0) {
-          unproductiveSec += iv.durationSec;
-        } else {
-          neutralSec += iv.durationSec;
-        }
-      }
-    }
-
-    const workDenominator = Math.max(1, totalSec - idleStateSec);
-    const productivePct =
-      totalSec > 0
-        ? Math.round(((productiveSec + meetingSec) / workDenominator) * 100)
-        : 0;
-    const activeInputPct =
-      totalSec > 0 ? Math.round((activeMouseSec / totalSec) * 100) : 0;
-
+    const s = summarizeIntervals(empIntervals);
     return {
-      totalSec,
-      productiveSec,
-      meetingSec,
-      idleStateSec,
-      unproductiveSec,
-      neutralSec,
-      productivePct,
-      activeInputPct,
-      maxIdleSecObserved,
+      totalSec: s.totalTrackedSec,
+      activeWorkedSec: s.activeWorkedSec,
+      productiveSec: s.productiveSec + s.manualSec,
+      meetingSec: s.meetingSec,
+      idleStateSec: s.idleSec,
+      unproductiveSec: s.unproductiveSec,
+      neutralSec: s.neutralSec,
+      productivePct: s.productivityPct,
+      activeInputPct: s.activeInputPct,
+      maxIdleSecObserved: s.maxIdleSecObserved,
     };
   }, [empIntervals]);
 
-  // Daily breakdown across date range
-  const dailyBreakdown = useMemo(() => {
-    const byDay = new Map<
-      string,
-      {
-        date: string;
-        firstTs: number;
-        lastTs: number;
-        totalSec: number;
-        productiveSec: number;
-        meetingSec: number;
-        idleSec: number;
-        unproductiveSec: number;
-        neutralSec: number;
-      }
-    >();
-
-    for (const iv of empIntervals) {
-      const d = toLocalDateIso(iv.startedAt);
-      const cur = byDay.get(d) ?? {
-        date: d,
-        firstTs: iv.startedAt,
-        lastTs: iv.startedAt + iv.durationSec,
-        totalSec: 0,
-        productiveSec: 0,
-        meetingSec: 0,
-        idleSec: 0,
-        unproductiveSec: 0,
-        neutralSec: 0,
-      };
-      cur.firstTs = Math.min(cur.firstTs, iv.startedAt);
-      cur.lastTs = Math.max(cur.lastTs, iv.startedAt + iv.durationSec);
-      cur.totalSec += iv.durationSec;
-      if (iv.state === "idle") cur.idleSec += iv.durationSec;
-      else if (iv.state === "meeting") cur.meetingSec += iv.durationSec;
-      else if (iv.productivityScore > 0 || iv.state === "manual_approved")
-        cur.productiveSec += iv.durationSec;
-      else if (iv.productivityScore < 0) cur.unproductiveSec += iv.durationSec;
-      else cur.neutralSec += iv.durationSec;
-      byDay.set(d, cur);
-    }
-
-    return Array.from(byDay.values()).sort((a, b) => b.date.localeCompare(a.date));
-  }, [empIntervals]);
+  // Daily breakdown across date range via centralized exact analytics engine
+  const dailyBreakdown = useMemo(() => buildDailyBreakdown(empIntervals), [empIntervals]);
 
   // Top Specific Window Titles / Files / Video Titles
   const topTitles = useMemo(() => {
@@ -1199,7 +1107,6 @@ ${JSON.stringify(payload, null, 2)}`;
               >
                 <div className="aspect-video bg-slate-900 relative overflow-hidden">
                   {s.thumbBase64 ? (
-                    // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={`data:image/webp;base64,${s.thumbBase64}`}
                       alt={s.activeApp || "Capture"}

@@ -182,210 +182,45 @@ export async function applyOrgConfigToVault(
   );
 }
 
-export function scopedMembersForViewer(
-  members: OrgMember[],
-  viewer: OrgMember | null
-): OrgMember[] {
-  if (!viewer) return members;
-  if (viewer.role === "owner" || viewer.role === "admin") return members;
-  if (viewer.role === "team_manager") {
-    return members.filter((m) => m.teamId === viewer.teamId);
-  }
-  return members.filter((m) => m.id === viewer.id);
-}
+export {
+  buildDailyBreakdown,
+  buildTimesheetRows,
+  calculateSubscriptionPricing,
+  compareSemver,
+  computePeriodDelta,
+  computeProcrastinationAlerts,
+  escapeCsvCell,
+  exportTimesheetCsv,
+  exportTimesheetJson,
+  findUnclassifiedItems,
+  formatHm,
+  formatHms,
+  formatLocalDateIso,
+  getPreviousDateRange,
+  isInDateRange,
+  isInSelectedDate,
+  matchAppRule,
+  normalizeEmployeeTimeline,
+  parseLocalDateBounds,
+  safePct,
+  sanitizeInterval,
+  scopedMembersForViewer,
+  summarizeIntervals,
+  validateManualTimeWindow,
+} from "@pulselite/protocol";
+export type {
+  DailyBreakdownRow,
+  IntervalSummary,
+  PeriodDelta,
+  ProcrastinationAlert,
+  RawIntervalLike,
+  SanitizedInterval,
+  SubscriptionPricing,
+  TimesheetRow,
+  UnclassifiedItem,
+} from "@pulselite/protocol";
 
-export interface TimesheetRow {
-  employeeId: string;
-  displayName: string;
-  teamId: string;
-  clockIn: string;
-  clockOut: string;
-  totalSec: number;
-  productiveSec: number;
-  meetingSec: number;
-  idleSec: number;
-  manualSec: number;
-  spanSec: number;
-  offlineGapSec: number;
-  productivityPct: number;
-}
-
-export function formatHms(totalSec: number): string {
-  const s = Math.max(0, Math.floor(totalSec));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  return [h, m, sec].map((v) => String(v).padStart(2, "0")).join(":");
-}
-
-export function formatHm(epochSec: number): string {
-  if (!epochSec) return "--:--";
-  const d = new Date(epochSec * 1000);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
-
-export function buildTimesheetRows(
-  members: OrgMember[],
-  intervals: StoredInterval[]
-): TimesheetRow[] {
-  const byEmp = new Map<string, StoredInterval[]>();
-  for (const iv of intervals) {
-    const arr = byEmp.get(iv.employeeId) ?? [];
-    arr.push(iv);
-    byEmp.set(iv.employeeId, arr);
-  }
-
-  return members.map((m) => {
-    const list = (byEmp.get(m.id) ?? []).sort((a, b) => a.startedAt - b.startedAt);
-    let productiveSec = 0;
-    let meetingSec = 0;
-    let idleSec = 0;
-    let manualSec = 0;
-    let totalSec = 0;
-
-    for (const iv of list) {
-      totalSec += iv.durationSec;
-      if (iv.state === "meeting") {
-        meetingSec += iv.durationSec;
-      } else if (iv.state === "idle") {
-        idleSec += iv.durationSec;
-      } else if (iv.state === "manual_approved") {
-        manualSec += iv.durationSec;
-      } else if (iv.productivityScore > 0) {
-        productiveSec += iv.durationSec;
-      }
-    }
-
-    const byDay = new Map<string, { first: number; last: number }>();
-    for (const iv of list) {
-      const d = new Date(iv.startedAt * 1000);
-      const key = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-      const cur = byDay.get(key);
-      const end = iv.startedAt + iv.durationSec;
-      if (!cur) byDay.set(key, { first: iv.startedAt, last: end });
-      else {
-        cur.first = Math.min(cur.first, iv.startedAt);
-        cur.last = Math.max(cur.last, end);
-      }
-    }
-    let spanSec = 0;
-    for (const day of byDay.values()) {
-      spanSec += Math.max(0, day.last - day.first);
-    }
-    const offlineGapSec = Math.max(0, spanSec - totalSec);
-
-    const workTotal = productiveSec + meetingSec + manualSec;
-    const productivityPct =
-      totalSec > 0 ? Math.min(100, Math.round((workTotal / totalSec) * 100)) : 0;
-
-    return {
-      employeeId: m.id,
-      displayName: m.displayName,
-      teamId: m.teamId,
-      clockIn: list.length ? formatHm(list[0].startedAt) : "--:--",
-      clockOut: list.length
-        ? formatHm(list[list.length - 1].startedAt + list[list.length - 1].durationSec)
-        : "--:--",
-      totalSec,
-      productiveSec,
-      meetingSec,
-      idleSec,
-      manualSec,
-      spanSec,
-      offlineGapSec,
-      productivityPct,
-    };
-  });
-}
-
-export function exportTimesheetCsv(rows: TimesheetRow[], dateLabel: string): string {
-  const esc = (v: string | number) => {
-    const raw = String(v);
-    const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-    return `"${safe.replace(/"/g, '""')}"`;
-  };
-  const header = [
-    "Employee",
-    "Team",
-    "Date",
-    "Clock In",
-    "Clock Out",
-    "Total Worked",
-    "Productive",
-    "Meeting",
-    "Idle",
-    "Manual Approved",
-    "Productivity %",
-  ].join(",");
-
-  const lines = rows.map((r) =>
-    [
-      esc(r.displayName),
-      esc(r.teamId),
-      esc(dateLabel),
-      esc(r.clockIn),
-      esc(r.clockOut),
-      esc(formatHms(r.totalSec)),
-      esc(formatHms(r.productiveSec)),
-      esc(formatHms(r.meetingSec)),
-      esc(formatHms(r.idleSec)),
-      esc(formatHms(r.manualSec)),
-      esc(`${r.productivityPct}%`),
-    ].join(",")
-  );
-
-  return "\uFEFF" + [header, ...lines].join("\r\n") + "\r\n";
-}
-
-export function isInSelectedDate(epochSec: number, dateIso: string): boolean {
-  if (!dateIso) return true;
-  const startMs = new Date(`${dateIso}T00:00:00`).getTime();
-  if (!Number.isFinite(startMs)) return true;
-  const startSec = Math.floor(startMs / 1000);
-  return epochSec >= startSec && epochSec < startSec + 86400;
-}
-
-export function isInDateRange(epochSec: number, fromIso: string, toIso: string): boolean {
-  if (!fromIso && !toIso) return true;
-  const f = fromIso || toIso;
-  const t = toIso || fromIso;
-  const startMs = new Date(`${f}T00:00:00`).getTime();
-  const endMs = new Date(`${t}T00:00:00`).getTime();
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return true;
-  const startSec = Math.floor(Math.min(startMs, endMs) / 1000);
-  const endExclusive = Math.floor(Math.max(startMs, endMs) / 1000) + 86400;
-  return epochSec >= startSec && epochSec < endExclusive;
-}
-
-function ruleMatchesTarget(pattern: string, target: string): boolean {
-  const pat = pattern.trim().toLowerCase();
-  const val = target.trim().toLowerCase();
-  if (!pat || !val) return false;
-  if (pat === val) return true;
-  if (pat.startsWith("*.")) {
-    const suffix = pat.slice(2);
-    return val === suffix || val.endsWith(`.${suffix}`);
-  }
-  return false;
-}
-
-export function matchAppRule(
-  processName: string | null,
-  domain: string | null,
-  rules: AppRule[]
-): AppRule | null {
-  if (domain) {
-    for (const r of rules) {
-      if (ruleMatchesTarget(r.pattern, domain)) return r;
-    }
-  }
-  if (processName) {
-    for (const r of rules) {
-      if (ruleMatchesTarget(r.pattern, processName)) return r;
-    }
-  }
-  return null;
-}
+import { matchAppRule } from "@pulselite/protocol";
 
 export async function reclassifyAllStoredIntervals(
   overrideRules?: AppRule[]
@@ -404,110 +239,4 @@ export async function reclassifyAllStoredIntervals(
     }
   });
   return { updatedCount };
-}
-
-export interface UnclassifiedItem {
-  identifier: string;
-  kind: "domain" | "app";
-  totalSec: number;
-  intervalCount: number;
-}
-
-export function findUnclassifiedItems(
-  intervals: StoredInterval[],
-  rules: AppRule[]
-): UnclassifiedItem[] {
-  const map = new Map<string, UnclassifiedItem>();
-  for (const iv of intervals) {
-    const matched = matchAppRule(iv.processName, iv.domain, rules);
-    if (matched) continue;
-    const id = iv.domain?.trim() || iv.processName?.trim();
-    if (!id) continue;
-    const kind: "domain" | "app" = iv.domain?.trim() ? "domain" : "app";
-    const key = `${kind}:${id.toLowerCase()}`;
-    const existing = map.get(key);
-    if (existing) {
-      existing.totalSec += iv.durationSec;
-      existing.intervalCount += 1;
-    } else {
-      map.set(key, {
-        identifier: id,
-        kind,
-        totalSec: iv.durationSec,
-        intervalCount: 1,
-      });
-    }
-  }
-  return Array.from(map.values()).sort((a, b) => b.totalSec - a.totalSec);
-}
-
-export interface ProcrastinationAlert {
-  employeeId: string;
-  displayName: string;
-  teamId: string;
-  risk: "high" | "medium";
-  unproductiveSec: number;
-  idleSec: number;
-  totalSec: number;
-  sharePct: number;
-  topDistractions: Array<{ name: string; sec: number }>;
-}
-
-export function computeProcrastinationAlerts(
-  members: OrgMember[],
-  intervals: StoredInterval[]
-): ProcrastinationAlert[] {
-  const alerts: ProcrastinationAlert[] = [];
-  for (const m of members) {
-    const mine = intervals.filter((iv) => iv.employeeId === m.id);
-    if (!mine.length) continue;
-    let totalSec = 0;
-    let unproductiveSec = 0;
-    let idleSec = 0;
-    const distMap = new Map<string, number>();
-
-    for (const iv of mine) {
-      totalSec += iv.durationSec;
-      if (iv.state === "idle") {
-        idleSec += iv.durationSec;
-      } else if (iv.productivityScore < 0) {
-        unproductiveSec += iv.durationSec;
-        const label = iv.domain || iv.processName || "Distraction";
-        distMap.set(label, (distMap.get(label) ?? 0) + iv.durationSec);
-      }
-    }
-
-    const wasted = unproductiveSec + idleSec;
-    const sharePct = totalSec > 0 ? Math.round((wasted / totalSec) * 100) : 0;
-    const isHigh =
-      unproductiveSec >= 1800 ||
-      wasted >= 2700 ||
-      (totalSec >= 1800 && wasted / totalSec >= 0.4);
-    const isMed =
-      !isHigh &&
-      (unproductiveSec >= 900 ||
-        wasted >= 1200 ||
-        (totalSec >= 1800 && wasted / totalSec >= 0.25));
-
-    if (isHigh || isMed) {
-      const topDistractions = Array.from(distMap.entries())
-        .map(([name, sec]) => ({ name, sec }))
-        .sort((a, b) => b.sec - a.sec)
-        .slice(0, 3);
-      alerts.push({
-        employeeId: m.id,
-        displayName: m.displayName,
-        teamId: m.teamId,
-        risk: isHigh ? "high" : "medium",
-        unproductiveSec,
-        idleSec,
-        totalSec,
-        sharePct,
-        topDistractions,
-      });
-    }
-  }
-  return alerts.sort((a, b) =>
-    a.risk === b.risk ? b.unproductiveSec + b.idleSec - (a.unproductiveSec + a.idleSec) : a.risk === "high" ? -1 : 1
-  );
 }

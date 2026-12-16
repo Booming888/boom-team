@@ -1,0 +1,89 @@
+import { z } from "zod";
+import {
+  AppRuleSchema,
+  OrgMemberSchema,
+  ProjectSchema,
+  RoleSchema,
+  TaskItemSchema,
+  TeamSchema,
+  TrackingPolicySchema,
+} from "./models.js";
+
+const EmailSchema = z.string().trim().toLowerCase().email();
+
+export const SendOtpReqSchema = z.object({
+  email: EmailSchema,
+  lang: z.enum(["en", "zh-CN", "zh-TW"]).optional().default("en"),
+});
+
+export const OrgCreateReqSchema = z.object({
+  orgName: z.string().trim().min(1).max(120),
+  email: EmailSchema,
+  displayName: z.string().trim().max(120).optional(),
+  password: z.string().min(6).max(256),
+  otpCode: z.string().trim().regex(/^\d{4}$/, "Please enter the 4-digit verification code sent to your email."),
+  companyId: z.string().trim().max(32).optional(),
+  inviteCode: z.string().trim().max(32).optional(),
+});
+
+export const OrgJoinReqSchema = z.object({
+  companyId: z.string().trim().max(32).optional(),
+  inviteCode: z.string().trim().max(32).optional(),
+  employeeCode: z.string().trim().max(32).optional(),
+  email: EmailSchema,
+  displayName: z.string().trim().max(120).optional(),
+  password: z.string().min(6).max(256),
+});
+
+export const AuthLoginReqSchema = z.object({
+  email: EmailSchema,
+  password: z.string().min(1).max(256),
+});
+
+export const PairDeviceReqSchema = z.object({
+  companyId: z.string().trim().max(32).optional(),
+  inviteCode: z.string().trim().max(32).optional(),
+  employeeCode: z.string().trim().max(64).optional(),
+  identifier: z.string().trim().max(120).optional(),
+  email: z.string().trim().max(120).optional(),
+  deviceId: z.string().trim().max(120).optional(),
+});
+
+export const OrgConfigPutSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  setupCompleted: z.boolean().optional(),
+  rulesVersion: z.number().int().min(1).max(1_000_000).optional(),
+  policy: TrackingPolicySchema.optional(),
+  teams: z.array(TeamSchema).min(1).max(200).optional(),
+  members: z.array(OrgMemberSchema).min(1).max(5000).optional(),
+  projects: z.array(ProjectSchema).max(2000).optional(),
+  tasks: z.array(TaskItemSchema).max(10000).optional(),
+  appRules: z.array(AppRuleSchema).max(5000).optional(),
+});
+
+export const ActivateLicenseReqSchema = z.object({
+  keyId: z.string().trim().min(3).max(128),
+});
+
+export const MemberRolePatchSchema = z.object({
+  memberId: z.string().trim().min(1).max(128),
+  role: RoleSchema.optional(),
+  teamId: z.string().trim().min(1).max(64).optional(),
+});
+
+export const AdminLicenseCreateSchema = z.object({
+  keyId: z.string().trim().max(128).optional(),
+  plan: z.enum(["free", "pro", "enterprise"]).optional().default("pro"),
+  maxSeats: z.coerce.number().int().min(1).max(10000).optional().default(25),
+  daysValid: z.coerce.number().int().min(0).max(3650).nullable().optional().default(null),
+  note: z.string().trim().max(500).optional(),
+  gumroadOrderId: z.string().trim().max(128).optional(),
+});
+
+export const AdminOrgSubPatchSchema = z.object({
+  orgId: z.string().trim().min(1).max(128),
+  plan: z.enum(["free", "pro", "enterprise"]).optional(),
+  status: z.enum(["active", "suspended"]).optional(),
+  maxSeats: z.coerce.number().int().min(1).max(10000).optional(),
+  keyId: z.string().trim().max(128).optional(),
+});

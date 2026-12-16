@@ -15,8 +15,8 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { GuidedArrow } from "@/components/GuidedArrow";
-import { db } from "@/lib/db";
-import { pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
+import { calculateSubscriptionPricing, db } from "@/lib/db";
+import { pushCurrentVaultConfigToRemote, resolveApiBaseUrl } from "@/lib/orgApi";
 import { getTrialStatus, GUMROAD_CHECKOUT_URL } from "@/lib/subscription";
 import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspaceContext";
@@ -45,8 +45,9 @@ export default function BillingPage() {
   const status = getTrialStatus(session, simulatorActive);
   const pairedCount = members.filter((m) => Boolean(m.deviceId)).length;
 
-  const unitPrice = cycle === "annual" ? 8 : 10;
-  const estimatedMonthly = seatCount * unitPrice;
+  const pricing = calculateSubscriptionPricing(seatCount, cycle);
+  const unitPrice = pricing.unitPriceMonthly;
+  const estimatedMonthly = pricing.monthlyTotal;
 
   function buildGumroadCheckoutUrl(qty: number): string {
     const sep = GUMROAD_CHECKOUT_URL.includes("?") ? "&" : "?";
@@ -61,7 +62,7 @@ export default function BillingPage() {
     setErr("");
     try {
       const res = await fetch(
-        `${session.signalingUrl.replace(/\/$/, "")}/api/org/activate-license`,
+        `${resolveApiBaseUrl(session.signalingUrl)}/api/org/activate-license`,
         {
           method: "POST",
           headers: {
@@ -125,7 +126,7 @@ export default function BillingPage() {
     setErr("");
     try {
       const res = await fetch(
-        `${session.signalingUrl.replace(/\/$/, "")}/api/org/refresh-license`,
+        `${resolveApiBaseUrl(session.signalingUrl)}/api/org/refresh-license`,
         {
           method: "POST",
           headers: { Authorization: `Bearer ${session.token}` },

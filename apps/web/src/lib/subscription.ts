@@ -14,24 +14,40 @@ export interface TrialStatus {
   maxSeats: number;
 }
 
+function safePositiveEpoch(val: number | null | undefined, fallback: number): number {
+  return typeof val === "number" && Number.isFinite(val) && val > 0 ? Math.floor(val) : fallback;
+}
+
 export function getTrialStatus(
   session: WorkspaceSession | null,
-  simulatorActive = false
+  simulatorActive = false,
+  nowOverrideSec?: number
 ): TrialStatus {
-  const now = Math.floor(Date.now() / 1000);
+  const now =
+    typeof nowOverrideSec === "number" && Number.isFinite(nowOverrideSec)
+      ? Math.floor(nowOverrideSec)
+      : Math.floor(Date.now() / 1000);
   const lic = session?.license;
   const isSuspended = lic?.status === "suspended";
+  const expiresAtValid =
+    typeof lic?.expiresAt === "number" && Number.isFinite(lic.expiresAt) && lic.expiresAt > 0
+      ? Math.floor(lic.expiresAt)
+      : null;
+
   const isPaid = Boolean(
     lic &&
       lic.keyId &&
       lic.status === "active" &&
       (lic.plan === "pro" || lic.plan === "enterprise") &&
-      (!lic.expiresAt || lic.expiresAt > now)
+      (!expiresAtValid || expiresAtValid > now)
   );
 
   // Default 7-day free trial (168 hours from workspace creation / activation)
-  const anchor = lic?.activatedAt || session?.currentUser?.joinedAt || now;
-  const trialEndsAt = lic?.expiresAt || anchor + 7 * 86400;
+  const anchor = safePositiveEpoch(
+    lic?.activatedAt,
+    safePositiveEpoch(session?.currentUser?.joinedAt, now)
+  );
+  const trialEndsAt = expiresAtValid ?? anchor + 7 * 86400;
   const remainingSec = Math.max(0, trialEndsAt - now);
   const daysLeft = Math.floor(remainingSec / 86400);
   const hoursLeft = Math.floor((remainingSec % 86400) / 3600);
@@ -46,6 +62,12 @@ export function getTrialStatus(
       ? "expired"
       : "trial";
 
+  const rawMaxSeats = lic?.maxSeats;
+  const maxSeats =
+    typeof rawMaxSeats === "number" && Number.isFinite(rawMaxSeats) && rawMaxSeats >= 1
+      ? Math.floor(rawMaxSeats)
+      : 25;
+
   return {
     isPaid,
     isSuspended,
@@ -54,6 +76,6 @@ export function getTrialStatus(
     daysLeft,
     hoursLeft,
     planLabel,
-    maxSeats: lic?.maxSeats ?? 25,
+    maxSeats,
   };
 }

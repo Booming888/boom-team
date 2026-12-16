@@ -24,12 +24,15 @@ import { AddEmployeeModal } from "@/components/AddEmployeeModal";
 import { HelpTip } from "@/components/HelpTip";
 import { TeamComparisonChart } from "@/components/TeamComparisonChart";
 import {
+  compareSemver,
   computeProcrastinationAlerts,
   db,
   findUnclassifiedItems,
   formatHms,
   isInDateRange,
+  safePct,
   StoredInterval,
+  summarizeIntervals,
   SyncWatermark,
 } from "@/lib/db";
 import { useI18n } from "@/lib/i18n";
@@ -142,24 +145,14 @@ export default function DashboardPage() {
   const inMeeting = visibleMembers.filter((m) => peerMap.get(m.id)?.state === "meeting").length;
   const idleNow = visibleMembers.filter((m) => peerMap.get(m.id)?.state === "idle").length;
 
-  let prodSec = 0;
-  let meetSec = 0;
-  let idleSec = 0;
-  let unprodSec = 0;
-  let neutralSec = 0;
-  let totalSec = 0;
-
-  for (const iv of filteredIntervals) {
-    totalSec += iv.durationSec;
-    if (iv.state === "meeting") meetSec += iv.durationSec;
-    else if (iv.state === "idle") idleSec += iv.durationSec;
-    else if (iv.state === "manual_approved" || iv.productivityScore > 0) prodSec += iv.durationSec;
-    else if (iv.productivityScore < 0) unprodSec += iv.durationSec;
-    else neutralSec += iv.durationSec;
-  }
-
-  const productiveTotal = prodSec + meetSec;
-  const teamProductivePct = totalSec > 0 ? Math.round((productiveTotal / totalSec) * 100) : 0;
+  const summary = summarizeIntervals(filteredIntervals);
+  const prodSec = summary.productiveSec + summary.manualSec;
+  const meetSec = summary.meetingSec;
+  const idleSec = summary.idleSec;
+  const unprodSec = summary.unproductiveSec;
+  const neutralSec = summary.neutralSec;
+  const totalSec = summary.totalTrackedSec;
+  const teamProductivePct = summary.productivityPct;
 
   const alerts = computeProcrastinationAlerts(visibleMembers, filteredIntervals);
   const unclassifiedItems = findUnclassifiedItems(filteredIntervals, appRules);
@@ -172,7 +165,7 @@ export default function DashboardPage() {
   };
 
   function pctOfTotal(sec: number): number {
-    return totalSec > 0 ? Math.round((sec / totalSec) * 100) : 0;
+    return safePct(sec, totalSec);
   }
 
   return (
@@ -519,10 +512,15 @@ export default function DashboardPage() {
                     const wm = watermarks.get(m.id);
                     const isPendingSetup = !p && !m.deviceId && !wm;
                     const state = p?.state ?? (isPendingSetup ? "pending_setup" : "offline");
-                    const intervalWorkSec = filteredIntervals
-                      .filter((iv) => iv.employeeId === m.id && iv.state !== "idle")
-                      .reduce((acc, iv) => acc + iv.durationSec, 0);
-                    const empSec = intervalWorkSec > 0 ? intervalWorkSec : viewingToday ? (p?.todayActiveSec ?? 0) : 0;
+                    const empSummary = summarizeIntervals(
+                      filteredIntervals.filter((iv) => iv.employeeId === m.id)
+                    );
+                    const empSec =
+                      empSummary.totalTrackedSec > 0
+                        ? empSummary.totalTrackedSec
+                        : viewingToday
+                          ? (p?.todayActiveSec ?? 0)
+                          : 0;
 
                     return (
                       <div key={m.id} className="p-4 space-y-2">
@@ -605,14 +603,19 @@ export default function DashboardPage() {
                                 : state === "pending_setup"
                                   ? "bg-[#FFF3EB] text-[#FF6600]"
                                   : "bg-zinc-100 text-zinc-600";
-                        const intervalWorkSec = filteredIntervals
-                          .filter((iv) => iv.employeeId === m.id && iv.state !== "idle")
-                          .reduce((acc, iv) => acc + iv.durationSec, 0);
-                        const empSec = intervalWorkSec > 0 ? intervalWorkSec : viewingToday ? (p?.todayActiveSec ?? 0) : 0;
+                        const empSummary = summarizeIntervals(
+                          filteredIntervals.filter((iv) => iv.employeeId === m.id)
+                        );
+                        const empSec =
+                          empSummary.totalTrackedSec > 0
+                            ? empSummary.totalTrackedSec
+                            : viewingToday
+                              ? (p?.todayActiveSec ?? 0)
+                              : 0;
 
                         const empCode = m.employeeCode || m.email || m.id;
                         const pairLink = session
-                          ? `pulselite://pair?company=${encodeURIComponent(session.inviteCode)}&emp=${encodeURIComponent(empCode)}`
+                          ? `boomteam://pair?company=${encodeURIComponent(session.inviteCode)}&emp=${encodeURIComponent(empCode)}`
                           : "";
 
                         return (
@@ -702,7 +705,7 @@ export default function DashboardPage() {
                                   {p?.agentVersion && (
                                     <span
                                       className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${
-                                        p.agentVersion >= "1.0.9"
+                                        compareSemver(p.agentVersion, "1.1.4") >= 0
                                           ? "bg-emerald-50 text-emerald-700"
                                           : "bg-amber-50 text-amber-700"
                                       }`}

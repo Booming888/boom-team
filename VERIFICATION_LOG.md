@@ -38,3 +38,24 @@
    - `dashboard/page.tsx:615` used `pulselite://pair` instead of `boomteam://pair`.
    - `dashboard/page.tsx:705` and `team/page.tsx:404` compared `agentVersion >= "1.0.9"` lexicographically instead of SemVer.
    - `peerSimulator.ts` contained legacy `PulseLite Core Platform`, `Insightful Design System`, `agentVersion: "1.0.9"`, and `600s` screenshot interval.
+
+---
+
+## Phase 2 — P0 Math Exactness, Data Continuity & API Hardening (`2026-12-17`)
+
+### Deliverables Shipped
+- Created `packages/protocol/src/analytics.ts` and exported from `@pulselite/protocol`:
+  - `sanitizeInterval`, `normalizeEmployeeTimeline` (deduplicates/trims overlapping wall-clock intervals with `manual_approved > meeting > active > idle` priority; preserves exact invariant `totalTrackedSec === productive + meeting + manual + neutral + idle + unproductive` and `shiftSpanSec === totalTrackedSec + offlineGapSec`).
+  - `parseLocalDateBounds`, `isInSelectedDate`, `isInDateRange`, `getPreviousDateRange` (DST-safe local calendar midnight arithmetic, eliminating fixed `+ 86400` drift).
+  - `summarizeIntervals`, `buildDailyBreakdown`, `buildTimesheetRows`, `computeProcrastinationAlerts`, `compareSemver`, `calculateSubscriptionPricing`, `validateManualTimeWindow`, `escapeCsvCell`, `exportTimesheetCsv`, `exportTimesheetJson`.
+- Created `packages/protocol/src/apiSchemas.ts` and hardened `apps/signaling/src/orgRoutes.ts`:
+  - Bound `req` to all `jsonResponse` calls (fixed CORS origin reflection for localhost & preview domains).
+  - Enforced strict Zod `.safeParse()` validation on all mutating endpoints (returns clean HTTP `400` JSON errors instead of uncaught `500`s).
+  - Protected workspaces from removing/demoting the last `owner` and clamped Gumroad webhook quantities to `[1, 10000]`.
+- Unified frontend math across `apps/web/src/lib/db.ts`, `orgApi.ts` (`resolveApiBaseUrl`), `subscription.ts`, `dashboard/page.tsx`, `employee/page.tsx`, `billing/page.tsx`, `team/page.tsx`, and `ManualTimeModal.tsx` (`endAt > startAt` validation).
+- Added real deterministic unit test suite (`packages/protocol/tests/analytics.test.mjs` + `apps/signaling/tests/orgRoutes.test.mjs`) and real TypeScript Compiler API static linter (`scripts/lint-workspace.mjs`).
+
+### Phase 2 Gate Verification
+- `pnpm typecheck` → **PASS (`exit 0`, 5/5 tasks)**
+- `pnpm test` → **PASS (`exit 0`, 8/8 unit tests passed: 6 protocol + 2 signaling)**
+- `pnpm lint` → **PASS (`exit 0`, 0 violations across 51 TypeScript/TSX files)**

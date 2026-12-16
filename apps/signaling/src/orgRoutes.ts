@@ -1,14 +1,36 @@
 import {
+  ActivateLicenseReqSchema,
+  AdminLicenseCreateSchema,
+  AdminOrgSubPatchSchema,
+  AuthLoginReqSchema,
   DEFAULT_APP_CATALOG,
   LicenseInfo,
+  MemberRolePatchSchema,
   OrgConfig,
+  OrgConfigPutSchema,
   OrgConfigSchema,
+  OrgCreateReqSchema,
+  OrgJoinReqSchema,
   OrgMember,
-  Role,
+  PairDeviceReqSchema,
+  SendOtpReqSchema,
   TrackingPolicySchema,
 } from "@pulselite/protocol";
 import { authenticateRequest, hashPassword, signJwt, verifyPassword } from "./auth.js";
 import { Env, jsonResponse } from "./env.js";
+
+function clampSeatQuantity(raw: unknown, fallback = 1): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 1) return Math.max(1, Math.floor(fallback));
+  return Math.min(10000, Math.floor(n));
+}
+
+function formatZodError(err: { issues: Array<{ path: Array<string | number>; message: string }> }): string {
+  const first = err.issues[0];
+  if (!first) return "Invalid request payload.";
+  const path = first.path.length ? `${first.path.join(".")}: ` : "";
+  return `${path}${first.message}`;
+}
 
 interface StoredAuthRecord {
   email: string;
@@ -218,25 +240,26 @@ function shortId(prefix: string): string {
 export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise<Response | null> {
   const path = url.pathname;
   const ip = clientIp(req);
+  const respond = (body: unknown, status = 200, extraHeaders: Record<string, string> = {}) =>
+    jsonResponse(body, status, extraHeaders, req);
 
   if (path === "/api/auth/send-otp" && req.method === "POST") {
     const allowed = await checkRateLimit(env, "otp_send", ip, 8, 600);
     if (!allowed) {
-      return jsonResponse({ ok: false, error: "Too many OTP requests. Please wait a few minutes." }, 429);
+      return respond({ ok: false, error: "Too many OTP requests. Please wait a few minutes." }, 429);
     }
-    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    const email = String(body.email || "").trim().toLowerCase();
-    const lang = String(body.lang || "en");
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return jsonResponse({ ok: false, error: "Please enter a valid email address." }, 400);
+    const parsedBody = SendOtpReqSchema.safeParse(await req.json().catch(() => null));
+    if (!parsedBody.success) {
+      return respond({ ok: false, error: "Please enter a valid email address." }, 400);
     }
+    const { email, lang } = parsedBody.data;
 
     const now = Math.floor(Date.now() / 1000);
     const existingOtpRaw = await env.ORG_CONFIG_KV.get(otpKvKey(email));
     if (existingOtpRaw) {
       const prev = JSON.parse(existingOtpRaw) as StoredOtpRecord;
       if (now - prev.sentAt < 45) {
-        return jsonResponse(
+        return respond(
           { ok: false, error: `Please wait ${45 - (now - prev.sentAt)}s before requesting another code.` },
           429
         );
@@ -257,7 +280,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     await env.ORG_CONFIG_KV.put(otpKvKey(email), JSON.stringify(rec), { expirationTtl: 600 });
 
     const delivery = await sendOtpEmail(env, email, code, lang);
-    return jsonResponse({
+    return respond({
       ok: true,
       delivery: delivery.provider,
       emailDelivered: delivery.delivered,
@@ -269,40 +292,27 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
   if (path === "/api/org/create" && req.method === "POST") {
     const allowed = await checkRateLimit(env, "org_create", ip, 10, 600);
     if (!allowed) {
-      return jsonResponse({ ok: false, error: "Too many signup attempts. Please try again later." }, 429);
+      return respond({ ok: false, error: "Too many signup attempts. Please try again later." }, 429);
     }
-    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    const orgName = String(body.orgName || "").trim();
-    const email = String(body.email || "").trim().toLowerCase();
-    const displayName = String(body.displayName || email.split("@")[0] || "Owner").trim();
-    const password = String(body.password || "");
-    const otpCode = String(body.otpCode || "").trim();
-    const requestedCompanyId = normalizeCompanyId(body.companyId || body.inviteCode || "");
+    const parsedBody = OrgCreateReqSchema.safeParse(await req.json().catch(() => null));
+    if (!parsedBody.success) {
+      return respond({ ok: false, error: formatZodError(parsedBody.error) }, 400);
+    }
+    const { orgName, email, password, otpCode } = parsedBody.data;
+    const displayName = (parsedBody.data.displayName || email.split("@")[0] || "Owner").trim();
+    const requestedCompanyId = normalizeCompanyId(parsedBody.data.companyId || parsedBody.data.inviteCode || "");
     const inviteCode = requestedCompanyId || randomInviteCode();
 
-    if (!orgName || !email || password.length < 6) {
-      return jsonResponse(
-        { ok: false, error: "Company name, valid email, and password (>=6 chars) are required." },
-        400
-      );
-    }
     if (!isValidCompanyId(inviteCode)) {
-      return jsonResponse(
+      return respond(
         { ok: false, error: "Company ID must be 3-24 characters using letters, numbers, dashes, or underscores." },
         400
       );
     }
 
-    // Verify 4-digit Email OTP
-    if (!/^\d{4}$/.test(otpCode)) {
-      return jsonResponse(
-        { ok: false, error: "Please enter the 4-digit verification code sent to your email." },
-        400
-      );
-    }
     const rawOtp = await env.ORG_CONFIG_KV.get(otpKvKey(email));
     if (!rawOtp) {
-      return jsonResponse(
+      return respond(
         { ok: false, error: "Verification code expired or not requested. Click 'Send Code' first." },
         400
       );
@@ -311,10 +321,10 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     const nowOtp = Math.floor(Date.now() / 1000);
     if (otpRec.expiresAt < nowOtp) {
       await env.ORG_CONFIG_KV.delete(otpKvKey(email));
-      return jsonResponse({ ok: false, error: "Verification code expired. Please request a new code." }, 400);
+      return respond({ ok: false, error: "Verification code expired. Please request a new code." }, 400);
     }
     if (otpRec.attempts >= 5) {
-      return jsonResponse({ ok: false, error: "Too many incorrect codes. Please request a new code." }, 429);
+      return respond({ ok: false, error: "Too many incorrect codes. Please request a new code." }, 429);
     }
     const expectedHash = await sha256Hex(`${otpRec.salt}:${otpCode}`);
     if (!constantTimeEqual(expectedHash, otpRec.codeHash)) {
@@ -322,7 +332,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       await env.ORG_CONFIG_KV.put(otpKvKey(email), JSON.stringify(otpRec), {
         expirationTtl: Math.max(60, otpRec.expiresAt - nowOtp),
       });
-      return jsonResponse({ ok: false, error: "Incorrect 4-digit verification code." }, 400);
+      return respond({ ok: false, error: "Incorrect 4-digit verification code." }, 400);
     }
     await env.ORG_CONFIG_KV.delete(otpKvKey(email));
 
@@ -331,10 +341,10 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       env.ORG_CONFIG_KV.get(inviteKvKey(inviteCode)),
     ]);
     if (existingUser) {
-      return jsonResponse({ ok: false, error: "An account with this email already exists." }, 409);
+      return respond({ ok: false, error: "An account with this email already exists." }, 409);
     }
     if (existingCompany) {
-      return jsonResponse({ ok: false, error: `Company ID "${inviteCode}" is already taken. Please choose another.` }, 409);
+      return respond({ ok: false, error: `Company ID "${inviteCode}" is already taken. Please choose another.` }, 409);
     }
 
     const orgId = shortId("org");
@@ -417,19 +427,21 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       env
     );
 
-    return jsonResponse({ ok: true, token, member: owner, config }, 201);
+    return respond({ ok: true, token, member: owner, config }, 201);
   }
 
   if (path === "/api/org/join" && req.method === "POST") {
-    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    const inviteCode = normalizeCompanyId(body.companyId || body.inviteCode || "");
-    const email = String(body.email || "").trim().toLowerCase();
-    const requestedEmpCode = String(body.employeeCode || "").trim().toUpperCase();
-    const displayName = String(body.displayName || email.split("@")[0] || "Employee").trim();
-    const password = String(body.password || "");
+    const parsedBody = OrgJoinReqSchema.safeParse(await req.json().catch(() => null));
+    if (!parsedBody.success) {
+      return respond({ ok: false, error: formatZodError(parsedBody.error) }, 400);
+    }
+    const inviteCode = normalizeCompanyId(parsedBody.data.companyId || parsedBody.data.inviteCode || "");
+    const { email, password } = parsedBody.data;
+    const requestedEmpCode = (parsedBody.data.employeeCode || "").trim().toUpperCase();
+    const displayName = (parsedBody.data.displayName || email.split("@")[0] || "Employee").trim();
 
-    if (!isValidCompanyId(inviteCode) || !email || password.length < 6) {
-      return jsonResponse(
+    if (!isValidCompanyId(inviteCode)) {
+      return respond(
         { ok: false, error: "Company ID, email, and password (>=6 chars) required." },
         400
       );
@@ -437,18 +449,18 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
 
     const orgId = await env.ORG_CONFIG_KV.get(inviteKvKey(inviteCode));
     if (!orgId) {
-      return jsonResponse({ ok: false, error: "Invalid Company ID." }, 404);
+      return respond({ ok: false, error: "Invalid Company ID." }, 404);
     }
 
     const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(orgId));
     if (!rawOrg) {
-      return jsonResponse({ ok: false, error: "Organization config missing." }, 404);
+      return respond({ ok: false, error: "Organization config missing." }, 404);
     }
     const config = OrgConfigSchema.parse(JSON.parse(rawOrg));
 
     const existingUser = await env.ORG_CONFIG_KV.get(userKvKey(email));
     if (existingUser) {
-      return jsonResponse({ ok: false, error: "Email already registered; please sign in." }, 409);
+      return respond({ ok: false, error: "Email already registered; please sign in." }, 409);
     }
 
     const memberId = shortId("usr");
@@ -487,36 +499,38 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       env
     );
 
-    return jsonResponse({ ok: true, token, member, config }, 201);
+    return respond({ ok: true, token, member, config }, 201);
   }
 
   if (path === "/api/auth/login" && req.method === "POST") {
     const allowed = await checkRateLimit(env, "login", ip, 12, 600);
     if (!allowed) {
-      return jsonResponse({ ok: false, error: "Too many login attempts. Please wait 10 minutes." }, 429);
+      return respond({ ok: false, error: "Too many login attempts. Please wait 10 minutes." }, 429);
     }
-    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    const email = String(body.email || "").trim().toLowerCase();
-    const password = String(body.password || "");
+    const parsedBody = AuthLoginReqSchema.safeParse(await req.json().catch(() => null));
+    if (!parsedBody.success) {
+      return respond({ ok: false, error: "Invalid email or password." }, 400);
+    }
+    const { email, password } = parsedBody.data;
 
     const rawUser = await env.ORG_CONFIG_KV.get(userKvKey(email));
     if (!rawUser) {
-      return jsonResponse({ ok: false, error: "Invalid email or password." }, 401);
+      return respond({ ok: false, error: "Invalid email or password." }, 401);
     }
     const authRec = JSON.parse(rawUser) as StoredAuthRecord;
     const valid = await verifyPassword(password, authRec.salt, authRec.passwordHash);
     if (!valid) {
-      return jsonResponse({ ok: false, error: "Invalid email or password." }, 401);
+      return respond({ ok: false, error: "Invalid email or password." }, 401);
     }
 
     const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(authRec.orgId));
     if (!rawOrg) {
-      return jsonResponse({ ok: false, error: "Organization not found." }, 404);
+      return respond({ ok: false, error: "Organization not found." }, 404);
     }
     const config = OrgConfigSchema.parse(JSON.parse(rawOrg));
     const member = config.members.find((m) => m.id === authRec.memberId);
     if (!member) {
-      return jsonResponse({ ok: false, error: "Member removed from workspace." }, 403);
+      return respond({ ok: false, error: "Member removed from workspace." }, 403);
     }
 
     const token = await signJwt(
@@ -531,23 +545,28 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       env
     );
 
-    return jsonResponse({ ok: true, token, member, config });
+    return respond({ ok: true, token, member, config });
   }
 
   if (path === "/api/org/pair-device" && req.method === "POST") {
     const allowed = await checkRateLimit(env, "pair_device", ip, 25, 600);
     if (!allowed) {
-      return jsonResponse({ ok: false, error: "Too many pairing attempts. Please wait." }, 429);
+      return respond({ ok: false, error: "Too many pairing attempts. Please wait." }, 429);
     }
-    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    const inviteCode = normalizeCompanyId(body.companyId || body.inviteCode || "");
-    const rawIdentifier = String(body.employeeCode || body.identifier || body.email || "").trim();
+    const parsedBody = PairDeviceReqSchema.safeParse(await req.json().catch(() => null));
+    if (!parsedBody.success) {
+      return respond({ ok: false, error: formatZodError(parsedBody.error) }, 400);
+    }
+    const inviteCode = normalizeCompanyId(parsedBody.data.companyId || parsedBody.data.inviteCode || "");
+    const rawIdentifier = String(
+      parsedBody.data.employeeCode || parsedBody.data.identifier || parsedBody.data.email || ""
+    ).trim();
     const lowerId = rawIdentifier.toLowerCase();
     const upperId = rawIdentifier.toUpperCase();
-    const deviceId = String(body.deviceId || shortId("dev")).trim();
+    const deviceId = String(parsedBody.data.deviceId || shortId("dev")).trim();
 
     if (!isValidCompanyId(inviteCode) || !rawIdentifier) {
-      return jsonResponse(
+      return respond(
         { ok: false, error: "Company ID and Employee ID are required." },
         400
       );
@@ -555,11 +574,11 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
 
     const orgId = await env.ORG_CONFIG_KV.get(inviteKvKey(inviteCode));
     if (!orgId) {
-      return jsonResponse({ ok: false, error: `Company ID "${inviteCode}" not found.` }, 404);
+      return respond({ ok: false, error: `Company ID "${inviteCode}" not found.` }, 404);
     }
     const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(orgId));
     if (!rawOrg) {
-      return jsonResponse({ ok: false, error: "Organization missing." }, 404);
+      return respond({ ok: false, error: "Organization missing." }, 404);
     }
     const config = OrgConfigSchema.parse(JSON.parse(rawOrg));
 
@@ -571,7 +590,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     );
 
     if (!member) {
-      return jsonResponse(
+      return respond(
         {
           ok: false,
           error: `Employee ID "${rawIdentifier}" was not found in company ${inviteCode}. Ask your manager to add this Employee ID in Team & Employees first.`,
@@ -586,7 +605,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       (m) => m.id !== member.id && Boolean(m.deviceId)
     ).length;
     if (!member.deviceId && pairedOtherSeats >= maxSeats) {
-      return jsonResponse(
+      return respond(
         {
           ok: false,
           error: `Seat limit reached (${pairedOtherSeats}/${maxSeats} employee seats used). Ask your manager to increase seats in Subscription & Billing.`,
@@ -611,15 +630,15 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       60 * 60 * 24 * 30
     );
 
-    return jsonResponse({ ok: true, token, member, config });
+    return respond({ ok: true, token, member, config });
   }
 
   if (path === "/api/org/config" && req.method === "GET") {
     const claims = await authenticateRequest(req, env);
-    if (!claims) return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+    if (!claims) return respond({ ok: false, error: "Unauthorized" }, 401);
 
     const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(claims.orgId));
-    if (!rawOrg) return jsonResponse({ ok: false, error: "Organization not found" }, 404);
+    if (!rawOrg) return respond({ ok: false, error: "Organization not found" }, 404);
     const config = OrgConfigSchema.parse(JSON.parse(rawOrg));
 
     // Scope returned members strictly according to RBAC
@@ -633,22 +652,31 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
             : config.members.filter((m) => m.id === claims.sub),
     };
 
-    return jsonResponse({ ok: true, config: scopedConfig });
+    return respond({ ok: true, config: scopedConfig });
   }
 
   if (path === "/api/org/config" && req.method === "PUT") {
     const claims = await authenticateRequest(req, env);
-    if (!claims) return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+    if (!claims) return respond({ ok: false, error: "Unauthorized" }, 401);
     if (claims.role !== "owner" && claims.role !== "admin") {
-      return jsonResponse({ ok: false, error: "Only owners and admins can update global workspace config." }, 403);
+      return respond({ ok: false, error: "Only owners and admins can update global workspace config." }, 403);
     }
 
     const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(claims.orgId));
-    if (!rawOrg) return jsonResponse({ ok: false, error: "Organization not found" }, 404);
+    if (!rawOrg) return respond({ ok: false, error: "Organization not found" }, 404);
     const current = OrgConfigSchema.parse(JSON.parse(rawOrg));
-    const body = (await req.json().catch(() => ({}))) as Partial<OrgConfig>;
 
-    const nextConfig = OrgConfigSchema.parse({
+    const parsedBody = OrgConfigPutSchema.safeParse(await req.json().catch(() => null));
+    if (!parsedBody.success) {
+      return respond({ ok: false, error: formatZodError(parsedBody.error) }, 400);
+    }
+    const body = parsedBody.data;
+
+    if (body.members && !body.members.some((m) => m.role === "owner")) {
+      return respond({ ok: false, error: "Workspace must retain at least one owner." }, 400);
+    }
+
+    const validated = OrgConfigSchema.safeParse({
       ...current,
       name: body.name ?? current.name,
       setupCompleted: body.setupCompleted ?? current.setupCompleted,
@@ -661,14 +689,18 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       appRules: body.appRules ?? current.appRules,
       updatedAt: Math.floor(Date.now() / 1000),
     });
+    if (!validated.success) {
+      return respond({ ok: false, error: formatZodError(validated.error) }, 400);
+    }
+    const nextConfig = validated.data;
 
     await env.ORG_CONFIG_KV.put(orgKvKey(claims.orgId), JSON.stringify(nextConfig));
-    return jsonResponse({ ok: true, config: nextConfig });
+    return respond({ ok: true, config: nextConfig });
   }
 
   if (path === "/api/agent/sync" && req.method === "POST") {
     const claims = await authenticateRequest(req, env);
-    if (!claims) return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+    if (!claims) return respond({ ok: false, error: "Unauthorized" }, 401);
 
     const payload = (await req.json().catch(() => ({}))) as {
       knownConfigUpdatedAt?: number;
@@ -694,12 +726,12 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       }
     }
 
-    return jsonResponse({ ...doJson, ok: Boolean(doJson.ok), orgConfig });
+    return respond({ ...doJson, ok: Boolean(doJson.ok), orgConfig });
   }
 
   if (path === "/api/org/live-sync" && req.method === "GET") {
     const claims = await authenticateRequest(req, env);
-    if (!claims) return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+    if (!claims) return respond({ ok: false, error: "Unauthorized" }, 401);
 
     const since = url.searchParams.get("since") || "0";
     const sinceShot = url.searchParams.get("sinceShot") || "0";
@@ -708,24 +740,24 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     const doUrl = `https://do/do/live-sync?since=${encodeURIComponent(since)}&sinceShot=${encodeURIComponent(sinceShot)}&sub=${encodeURIComponent(claims.sub)}&role=${encodeURIComponent(claims.role)}&teamId=${encodeURIComponent(claims.teamId)}`;
     const doResp = await stub.fetch(doUrl);
     const doJson = await doResp.json();
-    return jsonResponse(doJson);
+    return respond(doJson);
   }
 
   if (path === "/api/org/activate-license" && req.method === "POST") {
     const claims = await authenticateRequest(req, env);
-    if (!claims) return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+    if (!claims) return respond({ ok: false, error: "Unauthorized" }, 401);
     if (claims.role !== "owner" && claims.role !== "admin") {
-      return jsonResponse({ ok: false, error: "Only owners/admins can activate subscription keys." }, 403);
+      return respond({ ok: false, error: "Only owners/admins can activate subscription keys." }, 403);
     }
 
-    const body = (await req.json().catch(() => ({}))) as { keyId?: string };
-    const keyId = String(body.keyId || "").trim().toUpperCase();
-    if (!keyId) {
-      return jsonResponse({ ok: false, error: "License key (金鑰ID) is required." }, 400);
+    const parsedBody = ActivateLicenseReqSchema.safeParse(await req.json().catch(() => null));
+    if (!parsedBody.success) {
+      return respond({ ok: false, error: "License key (金鑰ID) is required." }, 400);
     }
+    const keyId = parsedBody.data.keyId.trim().toUpperCase();
 
     const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(claims.orgId));
-    if (!rawOrg) return jsonResponse({ ok: false, error: "Organization not found." }, 404);
+    if (!rawOrg) return respond({ ok: false, error: "Organization not found." }, 404);
     const config = OrgConfigSchema.parse(JSON.parse(rawOrg));
 
     const now = Math.floor(Date.now() / 1000);
@@ -735,10 +767,10 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     if (rawLic) {
       const lic = JSON.parse(rawLic) as IssuedLicenseRecord;
       if (lic.status === "revoked") {
-        return jsonResponse({ ok: false, error: "This license key has been revoked." }, 403);
+        return respond({ ok: false, error: "This license key has been revoked." }, 403);
       }
       if (lic.assignedOrgId && lic.assignedOrgId !== config.orgId) {
-        return jsonResponse(
+        return respond(
           { ok: false, error: "This license key is already bound to another company." },
           409
         );
@@ -752,7 +784,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         keyId: lic.keyId,
         plan: lic.plan,
         status: "active",
-        maxSeats: lic.maxSeats,
+        maxSeats: clampSeatQuantity(lic.maxSeats, 25),
         expiresAt: lic.expiresAt,
         activatedAt: now,
       };
@@ -788,7 +820,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         !subEnded
       ) {
         const variantStr = (gmJson.purchase?.variants || "").toLowerCase();
-        const qty = Math.max(1, Number(gmJson.purchase?.quantity || 1));
+        const qty = clampSeatQuantity(gmJson.purchase?.quantity, 1);
         const plan: "pro" | "enterprise" =
           variantStr.includes("enterprise") || variantStr.includes("insights") || variantStr.includes("intelligence")
             ? "enterprise"
@@ -817,7 +849,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     }
 
     if (!nextLicense) {
-      return jsonResponse(
+      return respond(
         { ok: false, error: `Invalid or unrecognized license key "${keyId}".` },
         404
       );
@@ -826,18 +858,18 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     config.license = nextLicense;
     config.updatedAt = now;
     await env.ORG_CONFIG_KV.put(orgKvKey(config.orgId), JSON.stringify(config));
-    return jsonResponse({ ok: true, license: nextLicense, config });
+    return respond({ ok: true, license: nextLicense, config });
   }
 
   if (path === "/api/org/refresh-license" && req.method === "POST") {
     const claims = await authenticateRequest(req, env);
-    if (!claims) return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+    if (!claims) return respond({ ok: false, error: "Unauthorized" }, 401);
     const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(claims.orgId));
-    if (!rawOrg) return jsonResponse({ ok: false, error: "Organization not found." }, 404);
+    if (!rawOrg) return respond({ ok: false, error: "Organization not found." }, 404);
     const config = OrgConfigSchema.parse(JSON.parse(rawOrg));
     const keyId = config.license?.keyId?.trim().toUpperCase();
     if (!keyId || !env.GUMROAD_PRODUCT_ID) {
-      return jsonResponse({ ok: true, license: config.license });
+      return respond({ ok: true, license: config.license });
     }
     const form = new URLSearchParams();
     form.set("product_id", env.GUMROAD_PRODUCT_ID);
@@ -866,7 +898,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
           gmJson.purchase.subscription_ended_at ||
           gmJson.purchase.subscription_failed_at
       );
-      const qty = Math.max(1, Number(gmJson.purchase.quantity || 1));
+      const qty = clampSeatQuantity(gmJson.purchase.quantity, 1);
       const variantStr = (gmJson.purchase.variants || "").toLowerCase();
       const plan: "pro" | "enterprise" =
         variantStr.includes("enterprise") || variantStr.includes("insights") || variantStr.includes("intelligence")
@@ -883,7 +915,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       config.updatedAt = now;
       await env.ORG_CONFIG_KV.put(orgKvKey(config.orgId), JSON.stringify(config));
     }
-    return jsonResponse({ ok: true, license: config.license, config });
+    return respond({ ok: true, license: config.license, config });
   }
 
   if (path === "/api/webhooks/gumroad" && req.method === "POST") {
@@ -892,14 +924,14 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     const productId = params.get("product_id") || "";
     const keyId = (params.get("license_key") || "").trim().toUpperCase();
     if (!keyId || (env.GUMROAD_PRODUCT_ID && productId !== env.GUMROAD_PRODUCT_ID)) {
-      return jsonResponse({ ok: false, error: "Ignored" }, 200);
+      return respond({ ok: false, error: "Ignored" }, 200);
     }
     const rawLic = await env.ORG_CONFIG_KV.get(licenseKvKey(keyId));
-    if (!rawLic) return jsonResponse({ ok: true, status: "unassigned" });
+    if (!rawLic) return respond({ ok: true, status: "unassigned" });
     const lic = JSON.parse(rawLic) as IssuedLicenseRecord;
     const refunded = params.get("refunded") === "true" || params.get("chargebacked") === "true";
     const ended = Boolean(params.get("ended_at") || params.get("subscription_ended_at"));
-    const qty = Math.max(1, Number(params.get("quantity") || lic.maxSeats || 1));
+    const qty = clampSeatQuantity(params.get("quantity"), lic.maxSeats || 1);
     lic.maxSeats = qty;
     lic.status = refunded || ended ? "revoked" : "active";
     await env.ORG_CONFIG_KV.put(licenseKvKey(keyId), JSON.stringify(lic));
@@ -915,17 +947,17 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         }
       }
     }
-    return jsonResponse({ ok: true });
+    return respond({ ok: true });
   }
 
   // Master Developer Admin Routes
   if (path.startsWith("/api/admin/")) {
     const allowed = await checkRateLimit(env, "admin", ip, 40, 600);
     if (!allowed) {
-      return jsonResponse({ ok: false, error: "Too many admin requests." }, 429);
+      return respond({ ok: false, error: "Too many admin requests." }, 429);
     }
     if (!isMasterAdmin(req, env)) {
-      return jsonResponse({ ok: false, error: "Invalid Master Admin secret." }, 403);
+      return respond({ ok: false, error: "Invalid Master Admin secret." }, 403);
     }
 
     if (path === "/api/admin/overview" && req.method === "GET") {
@@ -974,64 +1006,56 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         .map((raw) => JSON.parse(raw) as IssuedLicenseRecord)
         .sort((a, b) => b.createdAt - a.createdAt);
 
-      return jsonResponse({ ok: true, organizations, licenses });
+      return respond({ ok: true, organizations, licenses });
     }
 
     if (path === "/api/admin/licenses" && req.method === "POST") {
-      const body = (await req.json().catch(() => ({}))) as {
-        keyId?: string;
-        plan?: "free" | "pro" | "enterprise";
-        maxSeats?: number;
-        daysValid?: number | null;
-        note?: string;
-        gumroadOrderId?: string;
-      };
+      const parsedBody = AdminLicenseCreateSchema.safeParse(await req.json().catch(() => null));
+      if (!parsedBody.success) {
+        return respond({ ok: false, error: formatZodError(parsedBody.error) }, 400);
+      }
+      const body = parsedBody.data;
       const keyId = (body.keyId || "").trim().toUpperCase() || randomLicenseKey();
       const now = Math.floor(Date.now() / 1000);
       const expiresAt =
-        body.daysValid && Number(body.daysValid) > 0
-          ? now + Number(body.daysValid) * 86400
-          : null;
+        body.daysValid && body.daysValid > 0 ? now + body.daysValid * 86400 : null;
 
       const record: IssuedLicenseRecord = {
         keyId,
-        plan: body.plan || "pro",
-        maxSeats: Math.max(1, Number(body.maxSeats || 25)),
+        plan: body.plan,
+        maxSeats: clampSeatQuantity(body.maxSeats, 25),
         status: "unused",
         assignedOrgId: null,
         assignedOrgName: null,
-        gumroadOrderId: body.gumroadOrderId?.trim() || undefined,
-        note: body.note?.trim() || undefined,
+        gumroadOrderId: body.gumroadOrderId || undefined,
+        note: body.note || undefined,
         createdAt: now,
         expiresAt,
       };
       await env.ORG_CONFIG_KV.put(licenseKvKey(keyId), JSON.stringify(record));
-      return jsonResponse({ ok: true, license: record }, 201);
+      return respond({ ok: true, license: record }, 201);
     }
 
     if (path === "/api/admin/licenses" && req.method === "DELETE") {
       const keyId = url.searchParams.get("keyId")?.trim().toUpperCase() || "";
-      if (!keyId) return jsonResponse({ ok: false, error: "keyId required" }, 400);
+      if (!keyId) return respond({ ok: false, error: "keyId required" }, 400);
       const rawLic = await env.ORG_CONFIG_KV.get(licenseKvKey(keyId));
       if (rawLic) {
         const lic = JSON.parse(rawLic) as IssuedLicenseRecord;
         lic.status = "revoked";
         await env.ORG_CONFIG_KV.put(licenseKvKey(keyId), JSON.stringify(lic));
       }
-      return jsonResponse({ ok: true, revoked: keyId });
+      return respond({ ok: true, revoked: keyId });
     }
 
     if (path === "/api/admin/org-subscription" && req.method === "PATCH") {
-      const body = (await req.json().catch(() => ({}))) as {
-        orgId?: string;
-        plan?: "free" | "pro" | "enterprise";
-        status?: "active" | "suspended";
-        maxSeats?: number;
-        keyId?: string;
-      };
-      if (!body.orgId) return jsonResponse({ ok: false, error: "orgId required" }, 400);
+      const parsedBody = AdminOrgSubPatchSchema.safeParse(await req.json().catch(() => null));
+      if (!parsedBody.success) {
+        return respond({ ok: false, error: formatZodError(parsedBody.error) }, 400);
+      }
+      const body = parsedBody.data;
       const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(body.orgId));
-      if (!rawOrg) return jsonResponse({ ok: false, error: "Organization not found" }, 404);
+      if (!rawOrg) return respond({ ok: false, error: "Organization not found" }, 404);
       const config = OrgConfigSchema.parse(JSON.parse(rawOrg));
       const cur = config.license ?? {
         keyId: "",
@@ -1044,37 +1068,43 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         ...cur,
         plan: body.plan ?? cur.plan,
         status: body.status ?? cur.status,
-        maxSeats: body.maxSeats ?? cur.maxSeats,
+        maxSeats: body.maxSeats !== undefined ? clampSeatQuantity(body.maxSeats, cur.maxSeats) : cur.maxSeats,
         keyId: body.keyId !== undefined ? body.keyId : cur.keyId,
         activatedAt: cur.activatedAt ?? Math.floor(Date.now() / 1000),
       };
       config.updatedAt = Math.floor(Date.now() / 1000);
       await env.ORG_CONFIG_KV.put(orgKvKey(config.orgId), JSON.stringify(config));
-      return jsonResponse({ ok: true, orgId: config.orgId, license: config.license });
+      return respond({ ok: true, orgId: config.orgId, license: config.license });
     }
   }
 
   if (path === "/api/org/member-role" && req.method === "PATCH") {
     const claims = await authenticateRequest(req, env);
-    if (!claims) return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+    if (!claims) return respond({ ok: false, error: "Unauthorized" }, 401);
     if (claims.role !== "owner" && claims.role !== "admin") {
-      return jsonResponse({ ok: false, error: "RBAC violation: insufficient privileges." }, 403);
+      return respond({ ok: false, error: "RBAC violation: insufficient privileges." }, 403);
     }
-    const body = (await req.json().catch(() => ({}))) as {
-      memberId?: string;
-      role?: Role;
-      teamId?: string;
-    };
+    const parsedBody = MemberRolePatchSchema.safeParse(await req.json().catch(() => null));
+    if (!parsedBody.success) {
+      return respond({ ok: false, error: formatZodError(parsedBody.error) }, 400);
+    }
+    const body = parsedBody.data;
     const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(claims.orgId));
-    if (!rawOrg) return jsonResponse({ ok: false, error: "Organization not found" }, 404);
+    if (!rawOrg) return respond({ ok: false, error: "Organization not found" }, 404);
     const config = OrgConfigSchema.parse(JSON.parse(rawOrg));
     const target = config.members.find((m) => m.id === body.memberId);
-    if (!target) return jsonResponse({ ok: false, error: "Member not found" }, 404);
+    if (!target) return respond({ ok: false, error: "Member not found" }, 404);
+    if (body.role && target.role === "owner" && body.role !== "owner") {
+      const ownerCount = config.members.filter((m) => m.role === "owner").length;
+      if (ownerCount <= 1) {
+        return respond({ ok: false, error: "Workspace must retain at least one owner." }, 400);
+      }
+    }
     if (body.role) target.role = body.role;
     if (body.teamId) target.teamId = body.teamId;
     config.updatedAt = Math.floor(Date.now() / 1000);
     await env.ORG_CONFIG_KV.put(orgKvKey(claims.orgId), JSON.stringify(config));
-    return jsonResponse({ ok: true, member: target });
+    return respond({ ok: true, member: target });
   }
 
   return null;

@@ -22,8 +22,8 @@ import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { AddEmployeeModal } from "@/components/AddEmployeeModal";
 import { HelpTip } from "@/components/HelpTip";
 import { SectionTabs } from "@/components/SectionTabs";
-import { db } from "@/lib/db";
-import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
+import { compareSemver, db } from "@/lib/db";
+import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote, resolveApiBaseUrl } from "@/lib/orgApi";
 import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspaceContext";
 
@@ -154,7 +154,7 @@ export default function TeamAndAccountPage() {
     setActivatingKey(true);
     setStatusMsg("");
     try {
-      const base = (session.signalingUrl?.includes(".workers.dev") ? "https://pulselite-web.pages.dev" : session.signalingUrl || "https://pulselite-web.pages.dev").replace(/\/$/, "");
+      const base = resolveApiBaseUrl(session.signalingUrl);
       const res = await fetch(`${base}/api/org/activate-license`, {
         method: "POST",
         headers: {
@@ -401,7 +401,7 @@ export default function TeamAndAccountPage() {
                             {peer?.agentVersion && (
                               <span
                                 className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${
-                                  peer.agentVersion >= "1.0.9"
+                                  compareSemver(peer.agentVersion, "1.1.4") >= 0
                                     ? "bg-emerald-50 text-emerald-700"
                                     : "bg-amber-50 text-amber-700"
                                 }`}

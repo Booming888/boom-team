@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { X } from "lucide-react";
 import { ManualTimeRequest, Project } from "@pulselite/protocol";
-import { db } from "@/lib/db";
+import { db, validateManualTimeWindow } from "@/lib/db";
 import { useI18n } from "@/lib/i18n";
 
 interface Props {
@@ -20,25 +20,44 @@ export function ManualTimeModal({ open, employeeId, projects, onClose, onSaved }
   const [endHm, setEndHm] = useState("13:00");
   const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
   const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
   if (!open) return null;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!reason.trim()) return;
+    setError("");
+    if (!reason.trim()) {
+      setError(tx("Please provide a reason for this offline time claim.", "请填写离线事由说明。", "請填寫離線事由說明。"));
+      return;
+    }
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const base = Math.floor(today.getTime() / 1000);
+    const [sh, sm] = startHm.split(":").map(Number);
+    const [eh, em] = endHm.split(":").map(Number);
+    const startAt = base + (sh * 60 + sm) * 60;
+    const endAt = base + (eh * 60 + em) * 60;
+    const check = validateManualTimeWindow(startAt, endAt);
+    if (!check.ok) {
+      setError(
+        tx(
+          check.error,
+          "结束时间必须晚于开始时间至少 1 分钟，且单次不超过 16 小时。",
+          "結束時間必須晚於開始時間至少 1 分鐘，且單次不超過 16 小時。"
+        )
+      );
+      return;
+    }
+
     setSaving(true);
     try {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const base = Math.floor(today.getTime() / 1000);
-      const [sh, sm] = startHm.split(":").map(Number);
-      const [eh, em] = endHm.split(":").map(Number);
       const req: ManualTimeRequest = {
         id: `man_${crypto.randomUUID().slice(0, 8)}`,
         employeeId,
-        startAt: base + (sh * 60 + sm) * 60,
-        endAt: base + (eh * 60 + em) * 60,
+        startAt,
+        endAt,
         projectId: projectId || null,
         reason: reason.trim(),
         status: "pending",
@@ -46,6 +65,7 @@ export function ManualTimeModal({ open, employeeId, projects, onClose, onSaved }
         updatedAt: Math.floor(Date.now() / 1000),
       };
       await db.manualRequests.put(req);
+      setReason("");
       await onSaved();
       onClose();
     } finally {
@@ -109,6 +129,12 @@ export function ManualTimeModal({ open, employeeId, projects, onClose, onSaved }
             required
           />
         </div>
+
+        {error && (
+          <div role="alert" className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
+            {error}
+          </div>
+        )}
 
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="min-h-[44px] px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg border border-[#E2E8F0] hover:bg-[#F1F5F9]">
