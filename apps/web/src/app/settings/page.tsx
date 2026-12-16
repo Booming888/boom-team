@@ -1,24 +1,31 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { Download, Upload, Search, Cloud, Sparkles, Copy, Plus, RefreshCw } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
-  AppRule,
-  DEFAULT_APP_CATALOG,
-  OrgMember,
-  ProductivityScore,
-  Role,
-} from "@pulselite/protocol";
+  Cloud,
+  Copy,
+  Download,
+  HardDrive,
+  Plus,
+  RefreshCw,
+  Search,
+  Shield,
+  Sliders,
+  Sparkles,
+  Upload,
+} from "lucide-react";
+import { AppRule, OrgMember, ProductivityScore, Role } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { HelpTip } from "@/components/HelpTip";
+import { useToast } from "@/components/ToastProvider";
 import { exportWorkspaceBackupZip, restoreWorkspaceBackupZip } from "@/lib/backupZip";
 import {
   db,
   findUnclassifiedItems,
   formatHms,
+  matchAppRule,
   reclassifyAllStoredIntervals,
-  StoredInterval,
   UnclassifiedItem,
 } from "@/lib/db";
 import {
@@ -30,20 +37,32 @@ import {
 } from "@/lib/driveByos";
 import { useI18n } from "@/lib/i18n";
 import { pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
+import { useTelemetryData } from "@/lib/useTelemetryData";
 import { webrtcSync } from "@/lib/webrtcSync";
 import { useWorkspace } from "@/lib/workspaceContext";
 
+type SettingsTab = "rules" | "policy" | "backup" | "roles";
+
 export default function SettingsPage() {
   const { tx } = useI18n();
-  const { session, members, refreshVault, vaultVersion } = useWorkspace();
-  const [appRules, setAppRules] = useState<AppRule[]>([]);
-  const [unclassified, setUnclassified] = useState<UnclassifiedItem[]>([]);
+  const { pushToast } = useToast();
+  const {
+    session,
+    members,
+    simulatorActive,
+    demoSandbox,
+    refreshVault,
+    bumpDemoVersion,
+  } = useWorkspace();
+  const { intervals, appRules: loadedRules } = useTelemetryData();
+
+  const [activeTab, setActiveTab] = useState<SettingsTab>("rules");
   const [search, setSearch] = useState("");
   const [idleSec, setIdleSec] = useState(300);
   const [shotSec, setShotSec] = useState(900);
   const [blurEnabled, setBlurEnabled] = useState(false);
   const [retentionDays, setRetentionDays] = useState(90);
-  const [mode, setMode] = useState<"visible" | "silent">("visible");
+  const [mode, setMode] = useState<"visible" | "silent">("silent");
 
   // Custom Rule Creator
   const [newPattern, setNewPattern] = useState("");
@@ -61,31 +80,47 @@ export default function SettingsPage() {
   const [statusMsg, setStatusMsg] = useState("");
 
   useEffect(() => {
-    void (async () => {
-      const [rules, ivs] = await Promise.all([
-        db.appRules.toArray(),
-        db.intervals.toArray(),
-      ]);
-      const activeRules = rules.length ? rules : DEFAULT_APP_CATALOG;
-      setAppRules(activeRules);
-      setUnclassified(findUnclassifiedItems(ivs as StoredInterval[], activeRules));
-      if (session?.policy) {
-        setIdleSec(session.policy.idleThresholdSec);
-        setShotSec(session.policy.screenshotIntervalSec);
-        setBlurEnabled(session.policy.blurEnabled);
-        setRetentionDays(session.policy.retentionDays);
-        setMode(session.policy.mode);
-      }
-      const d = getDriveByosConfig();
-      if (d) {
-        setDriveClientId(d.clientId);
-        setDriveFolderId(d.folderId);
-        setDriveToken(d.accessToken);
-      }
-    })();
-  }, [session, vaultVersion]);
+    if (session?.policy) {
+      setIdleSec(session.policy.idleThresholdSec);
+      setShotSec(session.policy.screenshotIntervalSec);
+      setBlurEnabled(session.policy.blurEnabled);
+      setRetentionDays(session.policy.retentionDays);
+      setMode(session.policy.mode);
+    }
+    const d = getDriveByosConfig();
+    if (d) {
+      setDriveClientId(d.clientId);
+      setDriveFolderId(d.folderId);
+      setDriveToken(d.accessToken);
+    }
+  }, [session]);
+
+  const appRules = loadedRules;
+  const unclassified = useMemo(
+    () => findUnclassifiedItems(intervals, appRules),
+    [intervals, appRules]
+  );
 
   async function bumpRulesVersionAndSync(updatedRules: AppRule[], actionLabel: string) {
+    if (simulatorActive && demoSandbox) {
+      demoSandbox.appRules = updatedRules;
+      demoSandbox.session.rulesVersion = (demoSandbox.session.rulesVersion ?? 1) + 1;
+      let updatedCount = 0;
+      demoSandbox.intervals = demoSandbox.intervals.map((iv) => {
+        const matched = matchAppRule(iv.processName, iv.domain, updatedRules);
+        if (matched && matched.productivityScore !== iv.productivityScore) {
+          updatedCount += 1;
+          return { ...iv, productivityScore: matched.productivityScore };
+        }
+        return iv;
+      });
+      bumpDemoVersion();
+      const msg = `${actionLabel} (Rules v${demoSandbox.session.rulesVersion} · Reclassified ${updatedCount} intervals in Demo Sandbox).`;
+      setStatusMsg(msg);
+      pushToast(msg, "success");
+      return;
+    }
+
     const curSess = await db.sessions.get("active");
     const nextVer = (curSess?.rulesVersion ?? 1) + 1;
     if (curSess) {
@@ -95,47 +130,64 @@ export default function SettingsPage() {
     await pushCurrentVaultConfigToRemote();
     await webrtcSync.broadcastOrgConfig();
     await refreshVault();
-    setStatusMsg(
-      `${actionLabel} (Rules v${nextVer} · Reclassified ${reclass.updatedCount} intervals automatically).`
-    );
+    const msg = `${actionLabel} (Rules v${nextVer} · Reclassified ${reclass.updatedCount} intervals automatically).`;
+    setStatusMsg(msg);
+    pushToast(msg, "success");
   }
 
   async function savePolicy() {
     if (!session) return;
-    await db.sessions.update("active", {
-      policy: {
-        ...session.policy,
-        mode,
-        idleThresholdSec: idleSec,
-        screenshotIntervalSec: shotSec,
-        blurEnabled,
-        retentionDays,
-      },
-    });
+    const nextPolicy = {
+      ...session.policy,
+      mode,
+      idleThresholdSec: idleSec,
+      screenshotIntervalSec: shotSec,
+      blurEnabled,
+      retentionDays,
+    };
+    if (simulatorActive && demoSandbox) {
+      demoSandbox.session.policy = nextPolicy;
+      bumpDemoVersion();
+      const msg = tx("Tracking rules saved (Demo Sandbox).", "追踪策略已保存（演示模式）。", "追蹤策略已儲存（展示模式）。");
+      setStatusMsg(msg);
+      pushToast(msg, "success");
+      return;
+    }
+    await db.sessions.update("active", { policy: nextPolicy });
     await pushCurrentVaultConfigToRemote();
     await webrtcSync.broadcastOrgConfig();
     await refreshVault();
-    setStatusMsg(
-      tx(
-        "Tracking rules saved and pushed to connected computers.",
-        "追踪策略已保存并同步至所有已连接员工电脑。",
-        "追蹤策略已儲存並同步至所有已連線員工電腦。"
-      )
+    const msg = tx(
+      "Tracking rules saved and pushed to connected computers.",
+      "追踪策略已保存并同步至所有已连接员工电脑。",
+      "追蹤策略已儲存並同步至所有已連線員工電腦。"
     );
+    setStatusMsg(msg);
+    pushToast(msg, "success");
   }
 
   async function updateMemberRole(member: OrgMember, role: Role) {
+    if (simulatorActive && demoSandbox) {
+      const idx = demoSandbox.members.findIndex((m) => m.id === member.id);
+      if (idx >= 0) demoSandbox.members[idx] = { ...member, role };
+      bumpDemoVersion();
+      pushToast(tx(`Updated ${member.displayName} role to ${role} (Demo).`, `已更新 ${member.displayName} 权限（演示）。`, `已更新 ${member.displayName} 權限（展示）。`), "success");
+      return;
+    }
     await db.members.put({ ...member, role });
     await pushCurrentVaultConfigToRemote();
     await refreshVault();
-    setStatusMsg(`Updated ${member.displayName} role to ${role}.`);
+    const msg = `Updated ${member.displayName} role to ${role}.`;
+    setStatusMsg(msg);
+    pushToast(msg, "success");
   }
 
   async function updateRuleScore(rule: AppRule, score: ProductivityScore) {
     const next = { ...rule, productivityScore: score };
-    await db.appRules.put(next);
     const nextList = appRules.map((r) => (r.pattern === rule.pattern ? next : r));
-    setAppRules(nextList);
+    if (!simulatorActive) {
+      await db.appRules.put(next);
+    }
     await bumpRulesVersionAndSync(nextList, `Updated "${rule.pattern}"`);
   }
 
@@ -152,9 +204,10 @@ export default function SettingsPage() {
       category: cat,
       productivityScore: newScore,
     };
-    await db.appRules.put(rule);
+    if (!simulatorActive) {
+      await db.appRules.put(rule);
+    }
     const nextList = [rule, ...appRules.filter((r) => r.pattern.toLowerCase() !== pat)];
-    setAppRules(nextList);
     setNewPattern("");
     setNewDisplay("");
     await bumpRulesVersionAndSync(nextList, `Added rule "${pat}"`);
@@ -190,6 +243,7 @@ export default function SettingsPage() {
   function copyAiPrompt() {
     void navigator.clipboard.writeText(buildAiClassifierPrompt());
     setCopiedPrompt(true);
+    pushToast(tx("Copied AI classification prompt & unclassified items.", "已复制 AI 分类提示词与待分类清单。", "已複製 AI 分類提示詞與待分類清單。"), "success");
     setTimeout(() => setCopiedPrompt(false), 2500);
   }
 
@@ -208,7 +262,9 @@ export default function SettingsPage() {
         productivityScore?: number;
       }>;
       if (!Array.isArray(parsed)) {
-        setStatusMsg("AI JSON must be an array of rule objects.");
+        const msg = "AI JSON must be an array of rule objects.";
+        setStatusMsg(msg);
+        pushToast(msg, "error");
         return;
       }
       const imported: AppRule[] = [];
@@ -225,18 +281,23 @@ export default function SettingsPage() {
         });
       }
       if (!imported.length) {
-        setStatusMsg("No valid rule entries found in pasted JSON.");
+        const msg = "No valid rule entries found in pasted JSON.";
+        setStatusMsg(msg);
+        pushToast(msg, "warning");
         return;
       }
-      await db.appRules.bulkPut(imported);
+      if (!simulatorActive) {
+        await db.appRules.bulkPut(imported);
+      }
       const mergedMap = new Map(appRules.map((r) => [r.pattern.toLowerCase(), r]));
       for (const r of imported) mergedMap.set(r.pattern.toLowerCase(), r);
       const nextList = Array.from(mergedMap.values());
-      setAppRules(nextList);
       setAiJsonInput("");
       await bumpRulesVersionAndSync(nextList, `AI-classified ${imported.length} items`);
     } catch (err) {
-      setStatusMsg(err instanceof Error ? `Invalid JSON: ${err.message}` : "Failed to parse JSON");
+      const msg = err instanceof Error ? `Invalid JSON: ${err.message}` : "Failed to parse JSON";
+      setStatusMsg(msg);
+      pushToast(msg, "error");
     }
   }
 
@@ -248,15 +309,23 @@ export default function SettingsPage() {
     a.download = `BOOMTEAM_Backup_${new Date().toISOString().slice(0, 10)}.zip`;
     a.click();
     URL.revokeObjectURL(url);
-    setStatusMsg("Exported full workspace backup (.zip).");
+    const msg = tx("Exported full workspace backup (.zip).", "已导出完整工作区本地备份 (.zip)。", "已匯出完整工作區本地備份 (.zip)。");
+    setStatusMsg(msg);
+    pushToast(msg, "success");
   }
 
   async function handleRestoreBackup(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (simulatorActive) {
+      pushToast(tx("Exit Demo Mode before restoring a production backup.", "请先退出演示模式再恢复公司数据备份。", "請先退出展示模式再還原公司資料備份。"), "warning");
+      return;
+    }
     const res = await restoreWorkspaceBackupZip(file);
     await refreshVault();
-    setStatusMsg(`Restored ${res.intervalsRestored} intervals & ${res.screenshotsRestored} screenshots.`);
+    const msg = `Restored ${res.intervalsRestored} intervals & ${res.screenshotsRestored} screenshots.`;
+    setStatusMsg(msg);
+    pushToast(msg, "success");
   }
 
   async function handleDrivePull() {
@@ -276,18 +345,56 @@ export default function SettingsPage() {
         lastPulledAt: 0,
       });
       await refreshVault();
-      setStatusMsg(`Google Drive: pulled ${res.filesPulled} files (${res.intervalsImported} intervals).`);
+      const msg = `Google Drive: pulled ${res.filesPulled} files (${res.intervalsImported} intervals).`;
+      setStatusMsg(msg);
+      pushToast(msg, "success");
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : "Drive pull error");
+      const msg = err instanceof Error ? err.message : "Drive pull error";
+      setStatusMsg(msg);
+      pushToast(msg, "error");
     }
   }
 
-  const filteredRules = appRules.filter(
-    (r) =>
-      r.pattern.toLowerCase().includes(search.toLowerCase()) ||
-      r.displayName.toLowerCase().includes(search.toLowerCase()) ||
-      r.category.toLowerCase().includes(search.toLowerCase())
+  const filteredRules = useMemo(
+    () =>
+      appRules.filter(
+        (r) =>
+          r.pattern.toLowerCase().includes(search.toLowerCase()) ||
+          r.displayName.toLowerCase().includes(search.toLowerCase()) ||
+          r.category.toLowerCase().includes(search.toLowerCase())
+      ),
+    [appRules, search]
   );
+
+  const hubTabs: Array<{
+    id: SettingsTab;
+    label: string;
+    badge?: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    {
+      id: "rules",
+      label: tx("AI Rules & Matrix", "AI 分类与软件库", "AI 分類與軟體庫"),
+      badge: unclassified.length > 0 ? `${unclassified.length} new` : `${appRules.length}`,
+      icon: Sparkles,
+    },
+    {
+      id: "policy",
+      label: tx("Tracking Policy", "追踪策略参数", "追蹤策略參數"),
+      icon: Sliders,
+    },
+    {
+      id: "backup",
+      label: tx("Backup & Cloud Sync", "数据备份与云盘", "資料備份與雲端"),
+      icon: HardDrive,
+    },
+    {
+      id: "roles",
+      label: tx("Roles & Access", "成员角色权限", "成員角色權限"),
+      badge: String(members.length),
+      icon: Shield,
+    },
+  ];
 
   return (
     <AppShell>
@@ -296,19 +403,56 @@ export default function SettingsPage() {
           <div className="flex items-start justify-between flex-wrap gap-3">
             <div>
               <h1 className="text-xl font-bold text-[#09090B]">
-                {tx("Settings, Tracking & AI Rule Classifier", "追踪设置、软件分类库与 AI 智能归类", "追蹤設定、軟件分類庫與 AI 智能歸類")}
+                {tx("Settings Hub & AI Rule Classifier", "系统设置中心与 AI 智能分类库", "系統設定中心與 AI 智能分類庫")}
               </h1>
               <p className="text-xs text-zinc-500 mt-0.5">
                 {tx(
-                  "Manage tracking thresholds, discover unclassified apps/websites, and classify them in 1 click using AI.",
-                  "配置空闲阈值与截图规则，自动发现员工新打开的软件和网站，并一键导出给 AI 批量分类。",
-                  "設定閒置閾值與截圖規則，自動發現員工新開啟的軟件與網站，並一鍵匯出給 AI 批次分類。"
+                  "Configure productivity rules, desktop tracking policies, local backups, and role permissions.",
+                  "集中管理软件效率分类、员工电脑追踪策略、本地快照备份与成员访问权限。",
+                  "集中管理軟體效率分類、員工電腦追蹤策略、本地快照備份與成員存取權限。"
                 )}
               </p>
             </div>
-            <span className="px-3 py-1 rounded-full bg-[#09090B] text-white font-mono text-xs font-bold">
-              Rules Version v{session?.rulesVersion ?? 1} · {appRules.length} rules
+            <span className="px-3 py-1 rounded-full bg-[#09090B] text-white font-mono text-xs font-bold tabular-nums">
+              Rules v{session?.rulesVersion ?? 1} · {appRules.length} rules
             </span>
+          </div>
+
+          {/* Modular 4-Section Settings Navigation Hub */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5" role="tablist">
+            {hubTabs.map((t) => {
+              const Icon = t.icon;
+              const active = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-testid={`settings-tab-${t.id}`}
+                  onClick={() => setActiveTab(t.id)}
+                  className={`flex items-center justify-between gap-2 px-4 py-3 rounded-xl border text-left transition-all ${
+                    active
+                      ? "bg-[#09090B] text-white border-[#09090B] shadow-sm"
+                      : "bg-white text-zinc-700 border-[#E5E7EB] hover:border-[#FF6600]"
+                  }`}
+                >
+                  <span className="flex items-center gap-2 text-xs font-bold min-w-0">
+                    <Icon className={`w-4 h-4 shrink-0 ${active ? "text-[#FF6600]" : "text-zinc-400"}`} />
+                    <span className="truncate">{t.label}</span>
+                  </span>
+                  {t.badge && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 ${
+                        active ? "bg-[#FF6600] text-white" : "bg-[#FFF3EB] text-[#FF6600]"
+                      }`}
+                    >
+                      {t.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           {statusMsg && (
@@ -317,167 +461,227 @@ export default function SettingsPage() {
             </div>
           )}
 
-          {/* Unclassified Apps & Websites Discovery + 1-Click AI Prompt */}
-          <div className="bg-white border-2 border-[#FF6600]/40 rounded-xl p-5 space-y-4">
-            <div className="flex items-start justify-between flex-wrap gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[#FF6600]" />
-                  <h2 className="font-bold text-sm text-[#09090B]">
+          {/* TAB 1: AI Rules & Classification Matrix */}
+          {activeTab === "rules" && (
+            <div className="space-y-6">
+              <div className="bg-white border-2 border-[#FF6600]/40 rounded-xl p-5 sm:p-6 space-y-4">
+                <div className="flex items-start justify-between flex-wrap gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[#FF6600]" />
+                      <h2 className="font-bold text-sm text-[#09090B]">
+                        {tx(
+                          `New / Unclassified Apps & Websites (${unclassified.length})`,
+                          `新发现 / 待分类软件与网站 (${unclassified.length})`,
+                          `新發現 / 待分類軟件與網站 (${unclassified.length})`
+                        )}
+                      </h2>
+                      <HelpTip entryId="rules_ai" />
+                    </div>
+                    <p className="text-xs text-zinc-500 mt-1">
+                      {tx(
+                        "Items below appeared in employee logs without a Productive/Unproductive rule yet. Copy to AI → Paste JSON → Auto-reclassify past & future data.",
+                        "以下软件或网站已出现在员工电脑记录中但尚未在分类库中。一键复制给 AI 生成 JSON 后粘贴导入，系统会自动升级规则版本并重算历史评分。",
+                        "以下軟件或網站已出現在員工電腦紀錄中但尚未分類。一鍵複製給 AI 生成 JSON 後貼上匯入，系統會自動升級規則版本並重算歷史評分。"
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={copyAiPrompt}
+                    data-testid="copy-ai-classifier-prompt"
+                    className="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    {copiedPrompt
+                      ? tx("Copied Prompt + Items!", "已复制未分类清单 + AI 提示词！", "已複製清單與 AI 提示詞！")
+                      : tx("Copy Unclassified + AI Prompt", "一键复制待分类项 + AI 提示词", "一鍵複製待分類項 + AI 提示詞")}
+                  </button>
+                </div>
+
+                {unclassified.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {unclassified.slice(0, 20).map((u) => (
+                      <button
+                        key={`${u.kind}:${u.identifier}`}
+                        type="button"
+                        onClick={() => prefillFromUnclassified(u)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F8F9FC] border border-[#E5E7EB] hover:border-[#FF6600] text-xs"
+                      >
+                        <span className="font-mono font-bold text-[#09090B]">{u.identifier}</span>
+                        <span className="text-[10px] text-zinc-500 tabular-nums">
+                          ({u.kind} · {formatHms(u.totalSec)})
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-xs text-emerald-800 bg-[#DCFCE7]/70 border border-emerald-200 rounded-lg px-3.5 py-2.5">
                     {tx(
-                      `New / Unclassified Apps & Websites (${unclassified.length})`,
-                      `新发现 / 待分类软件与网站 (${unclassified.length})`,
-                      `新發現 / 待分類軟件與網站 (${unclassified.length})`
+                      "All currently synced apps and websites are covered by your rule matrix!",
+                      "当前已同步的所有软件和网站均已完成分类！",
+                      "目前已同步的所有軟件與網站皆已完成分類！"
                     )}
-                  </h2>
-                  <HelpTip entryId="rules_ai" />
-                </div>
-                <p className="text-xs text-zinc-500 mt-1">
-                  {tx(
-                    "Items below appeared in employee activity logs without a Productive/Unproductive rule yet. Copy to AI -> Paste JSON -> Auto-reclassify past & future data.",
-                    "以下软件或网站已出现在员工电脑记录中但尚未在分类库中。一键复制给 AI 生成 JSON 后粘贴导入，系统会自动升级规则版本并重算历史评分。",
-                    "以下軟件或網站已出現在員工電腦紀錄中但尚未分類。一鍵複製給 AI 生成 JSON 後貼上匯入，系統會自動升級規則版本並重算歷史評分。"
-                  )}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={copyAiPrompt}
-                data-testid="copy-ai-classifier-prompt"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                {copiedPrompt
-                  ? tx("Copied Prompt + Items!", "已复制未分类清单 + AI提示词！", "已複製清單與 AI 提示詞！")
-                  : tx("Copy Unclassified + AI Prompt", "一键复制待分类项 + AI 提示词", "一鍵複製待分類項 + AI 提示詞")}
-              </button>
-            </div>
-
-            {unclassified.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {unclassified.slice(0, 20).map((u) => (
-                  <button
-                    key={`${u.kind}:${u.identifier}`}
-                    type="button"
-                    onClick={() => prefillFromUnclassified(u)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FAFAFA] border border-[#E4E4E7] hover:border-[#FF6600] text-xs"
-                  >
-                    <span className="font-mono font-bold text-[#09090B]">{u.identifier}</span>
-                    <span className="text-[10px] text-zinc-500">
-                      ({u.kind} · {formatHms(u.totalSec)})
-                    </span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
-                {tx(
-                  "All currently synced apps and websites are covered by your rule matrix!",
-                  "当前已同步的所有软件和网站均已完成分类！",
-                  "目前已同步的所有軟件與網站皆已完成分類！"
+                  </div>
                 )}
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-3 border-t border-[#E5E7EB]">
+                  <form onSubmit={(e) => void addCustomRule(e)} className="space-y-2.5">
+                    <div className="text-xs font-bold text-[#09090B]">
+                      {tx("Add / Update Rule Manually", "手动新增或更新分类规则", "手動新增或更新分類規則")}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={newPattern}
+                        onChange={(e) => setNewPattern(e.target.value)}
+                        placeholder="Pattern (e.g. erp.internal.local)"
+                        className="px-3 py-2 border border-[#E5E7EB] rounded-lg text-xs font-mono"
+                        required
+                      />
+                      <input
+                        type="text"
+                        value={newDisplay}
+                        onChange={(e) => setNewDisplay(e.target.value)}
+                        placeholder={tx("Display Name", "显示名称", "顯示名稱")}
+                        className="px-3 py-2 border border-[#E5E7EB] rounded-lg text-xs"
+                      />
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        value={newCat}
+                        onChange={(e) => setNewCat(e.target.value)}
+                        placeholder={tx("Category", "类别", "類別")}
+                        className="px-3 py-2 border border-[#E5E7EB] rounded-lg text-xs"
+                      />
+                      <select
+                        value={newScore}
+                        onChange={(e) => setNewScore(Number(e.target.value) as ProductivityScore)}
+                        className="px-2 py-2 border border-[#E5E7EB] rounded-lg text-xs"
+                      >
+                        <option value={1}>Productive (+1)</option>
+                        <option value={0}>Neutral (0)</option>
+                        <option value={-1}>Unproductive (-1)</option>
+                      </select>
+                      <button
+                        type="submit"
+                        data-testid="add-custom-rule-btn"
+                        className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> {tx("Save Rule", "保存规则", "儲存規則")}
+                      </button>
+                    </div>
+                  </form>
+
+                  <div className="space-y-2.5">
+                    <div className="text-xs font-bold text-[#09090B]">
+                      {tx("Paste AI Classification JSON", "粘贴 AI 生成的分类 JSON 并自动应用", "貼上 AI 生成的分類 JSON 並自動套用")}
+                    </div>
+                    <textarea
+                      rows={3}
+                      value={aiJsonInput}
+                      onChange={(e) => setAiJsonInput(e.target.value)}
+                      data-testid="ai-json-input"
+                      placeholder='[{"pattern":"erp.internal.local","displayName":"Company ERP","category":"Operations","productivityScore":1}]'
+                      className="w-full p-2.5 border border-[#E5E7EB] rounded-lg text-[11px] font-mono"
+                    />
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => void applyAiClassificationJson()}
+                        data-testid="apply-ai-json-btn"
+                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        {tx("Import AI Rules & Reclassify", "导入规则并自动重算历史", "匯入規則並自動重算歷史")}
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
-            )}
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t border-[#E4E4E7]">
-              {/* Manual Add Rule */}
-              <form onSubmit={(e) => void addCustomRule(e)} className="space-y-2.5">
-                <div className="text-xs font-bold text-[#09090B]">
-                  {tx("Add / Update Rule Manually", "手动新增或更新分类规则", "手動新增或更新分類規則")}
+              <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-[#E5E7EB] flex items-center justify-between flex-wrap gap-3">
+                  <h2 className="font-bold text-sm text-[#09090B]">
+                    {tx(`App & Website Classification Matrix (${appRules.length} rules)`, `软件与网站分类总库 (${appRules.length} 条规则)`, `軟件與網站分類總庫 (${appRules.length} 條規則)`)}
+                  </h2>
+                  <div className="relative w-64">
+                    <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder={tx("Search app or domain...", "搜索软件或域名...", "搜尋軟件或網域...")}
+                      className="w-full pl-8 pr-3 py-1.5 border border-[#E5E7EB] rounded-lg text-xs"
+                    />
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={newPattern}
-                    onChange={(e) => setNewPattern(e.target.value)}
-                    placeholder="Pattern (e.g. erp.internal.local)"
-                    className="px-3 py-2 border border-[#E4E4E7] rounded-lg text-xs font-mono"
-                    required
-                  />
-                  <input
-                    type="text"
-                    value={newDisplay}
-                    onChange={(e) => setNewDisplay(e.target.value)}
-                    placeholder={tx("Display Name", "显示名称", "顯示名稱")}
-                    className="px-3 py-2 border border-[#E4E4E7] rounded-lg text-xs"
-                  />
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <input
-                    type="text"
-                    value={newCat}
-                    onChange={(e) => setNewCat(e.target.value)}
-                    placeholder={tx("Category", "类别", "類別")}
-                    className="px-3 py-2 border border-[#E4E4E7] rounded-lg text-xs"
-                  />
-                  <select
-                    value={newScore}
-                    onChange={(e) => setNewScore(Number(e.target.value) as ProductivityScore)}
-                    className="px-2 py-2 border border-[#E4E4E7] rounded-lg text-xs"
-                  >
-                    <option value={1}>Productive (+1)</option>
-                    <option value={0}>Neutral (0)</option>
-                    <option value={-1}>Unproductive (-1)</option>
-                  </select>
-                  <button
-                    type="submit"
-                    data-testid="add-custom-rule-btn"
-                    className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> {tx("Save Rule", "保存规则", "儲存規則")}
-                  </button>
-                </div>
-              </form>
-
-              {/* Paste AI JSON */}
-              <div className="space-y-2.5">
-                <div className="text-xs font-bold text-[#09090B]">
-                  {tx("Paste AI Classification JSON", "粘贴 AI 生成的分类 JSON 并自动应用", "貼上 AI 生成的分類 JSON 並自動套用")}
-                </div>
-                <textarea
-                  rows={3}
-                  value={aiJsonInput}
-                  onChange={(e) => setAiJsonInput(e.target.value)}
-                  data-testid="ai-json-input"
-                  placeholder='[{"pattern":"erp.internal.local","displayName":"Company ERP","category":"Operations","productivityScore":1}]'
-                  className="w-full p-2.5 border border-[#E4E4E7] rounded-lg text-[11px] font-mono"
-                />
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => void applyAiClassificationJson()}
-                    data-testid="apply-ai-json-btn"
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    {tx("Import AI Rules & Reclassify", "导入规则并自动重算历史", "匯入規則並自動重算歷史")}
-                  </button>
+                <div className="max-h-[420px] overflow-y-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#F8F9FC] uppercase text-zinc-500 sticky top-0 border-b border-[#E5E7EB]">
+                      <tr>
+                        <th className="px-5 py-2.5">{tx("Pattern", "匹配规则", "匹配規則")}</th>
+                        <th className="px-5 py-2.5">{tx("Display Name", "名称", "名稱")}</th>
+                        <th className="px-5 py-2.5">{tx("Category", "类别", "類別")}</th>
+                        <th className="px-5 py-2.5">{tx("Productivity Label", "效率标签", "效率標籤")}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5E7EB]">
+                      {filteredRules.slice(0, 100).map((r) => (
+                        <tr key={r.pattern} className="hover:bg-[#F3F4F6]/60">
+                          <td className="px-5 py-2 font-mono text-zinc-700">{r.pattern}</td>
+                          <td className="px-5 py-2 font-medium text-[#09090B]">{r.displayName}</td>
+                          <td className="px-5 py-2 text-zinc-500">{r.category}</td>
+                          <td className="px-5 py-2">
+                            <select
+                              value={r.productivityScore}
+                              onChange={(e) => void updateRuleScore(r, Number(e.target.value) as ProductivityScore)}
+                              className={`px-2 py-1 border border-[#E5E7EB] rounded font-semibold ${
+                                r.productivityScore > 0
+                                  ? "text-emerald-800 bg-[#DCFCE7]"
+                                  : r.productivityScore < 0
+                                    ? "text-rose-800 bg-[#FEE2E2]"
+                                    : "text-zinc-600 bg-zinc-50"
+                              }`}
+                            >
+                              <option value={1}>Productive (+1)</option>
+                              <option value={0}>Neutral (0)</option>
+                              <option value={-1}>Unproductive (-1)</option>
+                            </select>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             </div>
-          </div>
+          )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Tracking Policies */}
-            <div className="bg-white border border-[#E4E4E7] rounded-xl p-5 space-y-4">
-              <h2 className="font-semibold text-sm text-[#09090B]">
-                {tx("Tracking Policies", "追踪规则参数", "追蹤規則參數")}
+          {/* TAB 2: Tracking Policy */}
+          {activeTab === "policy" && (
+            <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 sm:p-6 space-y-4 max-w-2xl">
+              <h2 className="font-bold text-sm text-[#09090B]">
+                {tx("Desktop Agent Tracking Policies", "员工电脑追踪策略参数", "員工電腦追蹤策略參數")}
               </h2>
-              <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                 <div>
-                  <label className="block font-semibold text-zinc-700 mb-1">Agent Mode</label>
-                  <select value={mode} onChange={(e) => setMode(e.target.value as "visible" | "silent")} className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg">
-                    <option value="visible">Visible Mode (Tray UI)</option>
-                    <option value="silent">Silent Mode</option>
+                  <label className="block font-semibold text-zinc-700 mb-1">
+                    {tx("Agent Mode", "客户端运行模式", "客戶端執行模式")}
+                  </label>
+                  <select value={mode} onChange={(e) => setMode(e.target.value as "visible" | "silent")} className="w-full min-h-[40px] px-3 py-2 border border-[#E5E7EB] rounded-lg bg-white">
+                    <option value="silent">{tx("Silent Background Mode", "静默后台模式", "靜默背景模式")}</option>
+                    <option value="visible">{tx("Visible Mode (Tray UI)", "可见托盘模式", "可見系統匣模式")}</option>
                   </select>
                 </div>
                 <div>
                   <label className="block font-semibold text-zinc-700 mb-1">
                     {tx("Idle Threshold", "键鼠无操作判定时长", "鍵鼠無操作判定時長")}
                   </label>
-                  <select value={idleSec} onChange={(e) => setIdleSec(Number(e.target.value))} className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg">
+                  <select value={idleSec} onChange={(e) => setIdleSec(Number(e.target.value))} className="w-full min-h-[40px] px-3 py-2 border border-[#E5E7EB] rounded-lg bg-white">
                     <option value={60}>1 min</option>
-                    <option value={300}>5 min</option>
+                    <option value={300}>5 min ({tx("Recommended", "推荐", "推薦")})</option>
                     <option value={600}>10 min</option>
                     <option value={900}>15 min</option>
                   </select>
@@ -486,19 +690,19 @@ export default function SettingsPage() {
                   <label className="block font-semibold text-zinc-700 mb-1">
                     {tx("Screenshot Interval", "截图频率", "截圖頻率")}
                   </label>
-                  <select value={shotSec} onChange={(e) => setShotSec(Number(e.target.value))} className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg">
-                    <option value={0}>Off</option>
+                  <select value={shotSec} onChange={(e) => setShotSec(Number(e.target.value))} className="w-full min-h-[40px] px-3 py-2 border border-[#E5E7EB] rounded-lg bg-white">
+                    <option value={0}>{tx("Off", "关闭", "關閉")}</option>
                     <option value={300}>Every 5m (Random)</option>
                     <option value={600}>Every 10m (Random)</option>
-                    <option value={900}>Every 15m (Random)</option>
+                    <option value={900}>Every 15m + Distraction Trigger ({tx("Recommended", "推荐", "推薦")})</option>
                     <option value={1800}>Every 30m (Random)</option>
                   </select>
                 </div>
                 <div>
                   <label className="block font-semibold text-zinc-700 mb-1">
-                    {tx("Local Retention", "电脑端保留天数", "電腦端保留天數")}
+                    {tx("Local PC Retention", "电脑端保留天数", "電腦端保留天數")}
                   </label>
-                  <select value={retentionDays} onChange={(e) => setRetentionDays(Number(e.target.value))} className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg">
+                  <select value={retentionDays} onChange={(e) => setRetentionDays(Number(e.target.value))} className="w-full min-h-[40px] px-3 py-2 border border-[#E5E7EB] rounded-lg bg-white">
                     <option value={30}>30 Days</option>
                     <option value={60}>60 Days</option>
                     <option value={90}>90 Days</option>
@@ -508,60 +712,70 @@ export default function SettingsPage() {
               <label className="flex items-center gap-2 text-xs font-medium text-zinc-700">
                 <input type="checkbox" checked={blurEnabled} onChange={(e) => setBlurEnabled(e.target.checked)} />
                 {tx(
-                  "Apply 6px privacy blur locally before saving screenshots",
-                  "截图保存前在本地自动进行 6px 隐私模糊处理",
-                  "截圖儲存前在本地自動進行 6px 隱私模糊處理"
+                  "Optional: apply 6px privacy blur locally before saving screenshots",
+                  "可选：截图保存前在本地进行 6px 隐私模糊处理（默认关闭）",
+                  "選用：截圖儲存前在本地進行 6px 隱私模糊處理（預設關閉）"
                 )}
               </label>
-              <button type="button" onClick={() => void savePolicy()} className="px-4 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]">
+              <button
+                type="button"
+                data-testid="save-policy-btn"
+                onClick={() => void savePolicy()}
+                className="min-h-[42px] px-5 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+              >
                 {tx("Save & Push Policy", "保存并下发策略", "儲存並下發策略")}
               </button>
             </div>
+          )}
 
-            {/* Workspace Backup & BYOS Drive */}
-            <div className="bg-white border border-[#E4E4E7] rounded-xl p-5 space-y-4">
-              <h2 className="font-semibold text-sm text-[#09090B]">
-                {tx("Workspace Backup & Google Drive Sync", "本地数据备份与 Google Drive 同步", "本地資料備份與 Google Drive 同步")}
-              </h2>
-              <p className="text-xs text-zinc-500">
-                {tx(
-                  "Export your browser dashboard history as a .zip file or pull bundles from your own Google Drive folder.",
-                  "可随时导出浏览器端工作记录快照 (.zip)，或连接您自己的 Google Drive 文件夹进行离线异步同步。",
-                  "可隨時匯出瀏覽器端工作紀錄快照 (.zip)，或連接您自己的 Google Drive 資料夾進行非同步備份。"
-                )}
-              </p>
+          {/* TAB 3: Backup & Cloud Sync */}
+          {activeTab === "backup" && (
+            <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 sm:p-6 space-y-5 max-w-2xl">
+              <div>
+                <h2 className="font-bold text-sm text-[#09090B]">
+                  {tx("Workspace Backup & Google Drive Sync (Zero Cloud Cost)", "本地数据快照备份与 Google Drive 异步同步", "本地資料快照備份與 Google Drive 非同步同步")}
+                </h2>
+                <p className="text-xs text-zinc-500 mt-1">
+                  {tx(
+                    "Export your browser dashboard history as a .zip file or pull delta bundles directly from your own Google Drive folder.",
+                    "可随时导出浏览器端工作记录快照 (.zip)，或连接您自己的 Google Drive 文件夹进行离线异步同步。",
+                    "可隨時匯出瀏覽器端工作紀錄快照 (.zip)，或連接您自己的 Google Drive 資料夾進行非同步備份。"
+                  )}
+                </p>
+              </div>
               <div className="flex items-center gap-2.5 flex-wrap">
                 <button
                   type="button"
                   onClick={() => void handleExportBackup()}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800"
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800"
                 >
-                  <Download className="w-3.5 h-3.5" /> Export Backup (.zip)
+                  <Download className="w-3.5 h-3.5" /> {tx("Export Backup (.zip)", "导出完整备份 (.zip)", "匯出完整備份 (.zip)")}
                 </button>
-                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E4E4E7] bg-white text-xs font-semibold hover:bg-zinc-50 cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" /> Restore Backup (.zip)
+                <label className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold hover:bg-[#F3F4F6] cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" /> {tx("Restore Backup (.zip)", "导入恢复备份 (.zip)", "匯入還原備份 (.zip)")}
                   <input type="file" accept=".zip" className="hidden" onChange={(e) => void handleRestoreBackup(e)} />
                 </label>
               </div>
 
-              <div className="pt-3 border-t border-[#E4E4E7] space-y-2.5 text-xs">
-                <div className="font-semibold text-zinc-700 flex items-center gap-1.5">
-                  <Cloud className="w-4 h-4 text-[#FF6600]" /> Optional Google Drive Folder Sync
+              <div className="pt-4 border-t border-[#E5E7EB] space-y-3 text-xs">
+                <div className="font-bold text-[#09090B] flex items-center gap-1.5">
+                  <Cloud className="w-4 h-4 text-[#FF6600]" />
+                  {tx("Optional Google Drive BYOS Folder Sync", "可选 Google Drive 自有网盘同步", "選用 Google Drive 自有雲端同步")}
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <input
                     type="text"
                     value={driveClientId}
                     onChange={(e) => setDriveClientId(e.target.value)}
                     placeholder="Google OAuth Client ID"
-                    className="px-2.5 py-1.5 border border-[#E4E4E7] rounded-lg font-mono"
+                    className="px-3 py-2 border border-[#E5E7EB] rounded-lg font-mono"
                   />
                   <input
                     type="text"
                     value={driveFolderId}
                     onChange={(e) => setDriveFolderId(e.target.value)}
                     placeholder="Shared Drive Folder ID"
-                    className="px-2.5 py-1.5 border border-[#E4E4E7] rounded-lg font-mono"
+                    className="px-3 py-2 border border-[#E5E7EB] rounded-lg font-mono"
                   />
                 </div>
                 <input
@@ -569,135 +783,89 @@ export default function SettingsPage() {
                   value={driveToken}
                   onChange={(e) => setDriveToken(e.target.value)}
                   placeholder="OAuth Access Token"
-                  className="w-full px-2.5 py-1.5 border border-[#E4E4E7] rounded-lg font-mono"
+                  className="w-full px-3 py-2 border border-[#E5E7EB] rounded-lg font-mono"
                 />
                 <div className="flex gap-2 flex-wrap">
                   <button
                     type="button"
                     onClick={() => {
-                      if (driveClientId) window.open(buildGoogleOAuthUrl(driveClientId, window.location.href), "_blank");
+                      if (!driveClientId.trim()) {
+                        pushToast(tx("Enter your Google OAuth Client ID first.", "请先填写 Google OAuth Client ID。", "請先填寫 Google OAuth Client ID。"), "warning");
+                        return;
+                      }
+                      window.open(buildGoogleOAuthUrl(driveClientId, window.location.href), "_blank");
                     }}
-                    className="px-3 py-1.5 rounded-lg border border-[#E4E4E7] font-semibold hover:bg-zinc-50"
+                    className="px-3.5 py-2 rounded-lg border border-[#E5E7EB] font-semibold hover:bg-[#F3F4F6]"
                   >
-                    Authorize Drive
+                    {tx("Authorize Drive", "授权 Google Drive", "授權 Google Drive")}
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleDrivePull()}
-                    className="px-3 py-1.5 rounded-lg bg-[#FF6600] text-white font-bold hover:bg-[#E55A00]"
+                    className="px-3.5 py-2 rounded-lg bg-[#FF6600] text-white font-bold hover:bg-[#E55A00]"
                   >
-                    Pull Sync Bundles
+                    {tx("Pull Sync Bundles", "拉取网盘增量数据", "拉取雲端增量資料")}
                   </button>
                   <button
                     type="button"
-                    onClick={() => { disconnectDriveByos(); setDriveToken(""); }}
-                    className="px-3 py-1.5 rounded-lg border border-[#E4E4E7] text-zinc-500"
+                    onClick={() => {
+                      disconnectDriveByos();
+                      setDriveToken("");
+                      pushToast(tx("Disconnected Google Drive BYOS.", "已断开 Google Drive 连接。", "已中斷 Google Drive 連線。"), "info");
+                    }}
+                    className="px-3.5 py-2 rounded-lg border border-[#E5E7EB] text-zinc-500 hover:text-[#09090B]"
                   >
-                    Disconnect
+                    {tx("Disconnect", "断开连接", "中斷連線")}
                   </button>
                 </div>
               </div>
             </div>
-          </div>
+          )}
 
-          {/* Classification Matrix Table */}
-          <div className="bg-white border border-[#E4E4E7] rounded-xl overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[#E4E4E7] flex items-center justify-between flex-wrap gap-3">
-              <h2 className="font-semibold text-sm text-[#09090B]">
-                App &amp; Website Classification Matrix ({appRules.length} rules)
-              </h2>
-              <div className="relative w-64">
-                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={tx("Search app or domain...", "搜索软件或域名...", "搜尋軟件或網域...")}
-                  className="w-full pl-8 pr-3 py-1.5 border border-[#E4E4E7] rounded-lg text-xs"
-                />
+          {/* TAB 4: Roles & Access */}
+          {activeTab === "roles" && (
+            <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-[#E5E7EB] flex items-center justify-between">
+                <h2 className="font-bold text-sm text-[#09090B]">
+                  {tx(`Team Role Permissions (${members.length})`, `成员角色权限管理 (${members.length})`, `成員角色權限管理 (${members.length})`)}
+                </h2>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#F8F9FC] uppercase text-zinc-500 border-b border-[#E5E7EB]">
+                    <tr>
+                      <th className="px-5 py-2.5">{tx("Employee ID", "员工编号", "員工編號")}</th>
+                      <th className="px-5 py-2.5">{tx("Member", "成员", "成員")}</th>
+                      <th className="px-5 py-2.5">{tx("Department", "部门", "部門")}</th>
+                      <th className="px-5 py-2.5">{tx("Role", "角色", "角色")}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E7EB]">
+                    {members.map((m) => (
+                      <tr key={m.id} className="hover:bg-[#F3F4F6]/60">
+                        <td className="px-5 py-2.5 font-mono text-zinc-700">{m.employeeCode || m.id}</td>
+                        <td className="px-5 py-2.5 font-semibold text-[#09090B]">{m.displayName}</td>
+                        <td className="px-5 py-2.5 font-mono text-zinc-500">{m.teamId}</td>
+                        <td className="px-5 py-2.5">
+                          <select
+                            disabled={m.id === session?.currentUser.id}
+                            value={m.role}
+                            onChange={(e) => void updateMemberRole(m, e.target.value as Role)}
+                            className="px-2 py-1 border border-[#E5E7EB] rounded bg-white"
+                          >
+                            <option value="owner">owner</option>
+                            <option value="admin">admin</option>
+                            <option value="team_manager">team_manager</option>
+                            <option value="employee">employee</option>
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
-            <div className="max-h-[380px] overflow-y-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#FAFAFA] uppercase text-zinc-500 sticky top-0 border-b border-[#E4E4E7]">
-                  <tr>
-                    <th className="px-5 py-2.5">Pattern</th>
-                    <th className="px-5 py-2.5">Display Name</th>
-                    <th className="px-5 py-2.5">Category</th>
-                    <th className="px-5 py-2.5">Productivity Label</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E4E4E7]">
-                  {filteredRules.slice(0, 80).map((r) => (
-                    <tr key={r.pattern} className="hover:bg-[#FAFAFA]">
-                      <td className="px-5 py-2 font-mono text-zinc-700">{r.pattern}</td>
-                      <td className="px-5 py-2 font-medium text-[#09090B]">{r.displayName}</td>
-                      <td className="px-5 py-2 text-zinc-500">{r.category}</td>
-                      <td className="px-5 py-2">
-                        <select
-                          value={r.productivityScore}
-                          onChange={(e) => void updateRuleScore(r, Number(e.target.value) as ProductivityScore)}
-                          className={`px-2 py-1 border border-[#E4E4E7] rounded font-semibold ${
-                            r.productivityScore > 0
-                              ? "text-emerald-700 bg-emerald-50"
-                              : r.productivityScore < 0
-                                ? "text-rose-700 bg-rose-50"
-                                : "text-zinc-600 bg-zinc-50"
-                          }`}
-                        >
-                          <option value={1}>Productive (+1)</option>
-                          <option value={0}>Neutral (0)</option>
-                          <option value={-1}>Unproductive (-1)</option>
-                        </select>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Members & Role Permissions */}
-          <div className="bg-white border border-[#E4E4E7] rounded-xl overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[#E4E4E7] flex items-center justify-between">
-              <h2 className="font-semibold text-sm text-[#09090B]">
-                {tx(`Team Role Permissions (${members.length})`, `成员权限管理 (${members.length})`, `成員權限管理 (${members.length})`)}
-              </h2>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#FAFAFA] uppercase text-zinc-500 border-b border-[#E4E4E7]">
-                  <tr>
-                    <th className="px-5 py-2.5">ID</th>
-                    <th className="px-5 py-2.5">Member</th>
-                    <th className="px-5 py-2.5">Department</th>
-                    <th className="px-5 py-2.5">Role</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E4E4E7]">
-                  {members.map((m) => (
-                    <tr key={m.id}>
-                      <td className="px-5 py-2.5 font-mono text-zinc-700">{m.employeeCode || m.id}</td>
-                      <td className="px-5 py-2.5 font-semibold text-[#09090B]">{m.displayName}</td>
-                      <td className="px-5 py-2.5 font-mono text-zinc-500">{m.teamId}</td>
-                      <td className="px-5 py-2.5">
-                        <select
-                          value={m.role}
-                          onChange={(e) => void updateMemberRole(m, e.target.value as Role)}
-                          className="px-2 py-1 border border-[#E4E4E7] rounded"
-                        >
-                          <option value="owner">owner</option>
-                          <option value="admin">admin</option>
-                          <option value="team_manager">team_manager</option>
-                          <option value="employee">employee</option>
-                        </select>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          )}
         </div>
       </AnalyticsGate>
     </AppShell>

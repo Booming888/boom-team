@@ -93,3 +93,13 @@
 - Upgraded `team/page.tsx` with full EN/简中/繁中 `tx()` localization, roster search, sortable columns (`Employee ID`, `Name`, `Department`, `Device Status`), CSV export (`escapeCsvCell`), toast confirmations, SemVer agent badges, and safe in-memory Demo Sandbox mutations.
 - Updated `page.tsx` (landing) and `glossary/page.tsx` with accurate clear-screenshot + procrastination-trigger copy, locked `#E5E7EB` tokens, and empty search state recovery.
 - Gate run: `pnpm typecheck` (`0`) · `pnpm lint` (`0`, 57 files) · `pnpm build` (`0`, 18/18 Next.js static pages).
+
+---
+
+## Phase 5 — Live-Sales & Commercial Onboarding Readiness (`2026-12-17`)
+
+### Deliverables Shipped
+- **Isolated Live-Sales Demo Mode (`demoSandbox.ts` + `workspaceContext.tsx`):** Zero IndexedDB mutation; works even while a real customer workspace is signed in; exposes 36px amber status banner with 1-click "Return to Real Workspace" / "Exit Demo".
+- **Modular 4-Section Settings Hub (`settings/page.tsx`):** Organized into `AI Rules & Matrix`, `Tracking Policy`, `Backup & Cloud Sync`, and `Roles & Access` preserving 100% of existing settings, AI JSON classifier, rules versioning, `.zip` backup/restore, Google Drive BYOS, and RBAC editor.
+- **Commercial Billing & Plan Hub (`billing/page.tsx`):** Added live seat-utilization progress meter, transparent Monthly (`$10/seat`) vs Annual (`$8/seat`, 20% annual savings calculation via centralized `calculateSubscriptionPricing`), 50+ Enterprise MSI rollout calculator shortcut, working Gumroad checkout URL builder, and License Key (`金鑰ID`) activation/sync with toast feedback.
+- Gate run: `pnpm typecheck` (`0`) · `pnpm lint` (`0`, 57 files) · `pnpm test` (`0`, 8/8 passed) · `pnpm build` (`0`, 18/18 Next.js static pages).
