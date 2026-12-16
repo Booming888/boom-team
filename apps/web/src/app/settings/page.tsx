@@ -189,7 +189,7 @@ export default function SettingsPage() {
               <input type="checkbox" checked={blurEnabled} onChange={(e) => setBlurEnabled(e.target.checked)} />
               Apply 6px Gaussian privacy blur locally before saving WebP captures
             </label>
-            <button type="button" onClick={() => void savePolicy()} className="px-4 py-2 rounded-lg bg-[#4F46E5] text-white text-xs font-semibold hover:bg-indigo-700">
+            <button type="button" onClick={() => void savePolicy()} className="px-4 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]">
               Save &amp; Push Policy to Agents
             </button>
           </div>
@@ -254,7 +254,7 @@ export default function SettingsPage() {
                 <button
                   type="button"
                   onClick={() => void handleDrivePull()}
-                  className="px-3 py-1.5 rounded-lg bg-[#4F46E5] text-white font-semibold hover:bg-indigo-700"
+                  className="px-3 py-1.5 rounded-lg bg-[#FF6600] text-white font-bold hover:bg-[#E55A00]"
                 >
                   Pull Sync Bundles
                 </button>
@@ -273,7 +273,7 @@ export default function SettingsPage() {
         {/* Members & RBAC */}
         <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
           <div className="px-5 py-3.5 border-b border-[#E2E8F0] flex items-center gap-2">
-            <Shield className="w-4 h-4 text-[#4F46E5]" />
+            <Shield className="w-4 h-4 text-[#FF6600]" />
             <h2 className="font-semibold text-sm text-slate-900">Members &amp; RBAC ({members.length})</h2>
           </div>
           <div className="overflow-x-auto">

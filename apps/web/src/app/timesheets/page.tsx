@@ -119,7 +119,7 @@ export default function TimesheetsPage() {
               type="button"
               onClick={handleExportCsv}
               data-testid="export-csv-btn"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#4F46E5] text-white text-xs font-semibold hover:bg-indigo-700"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
             >
               <Download className="w-3.5 h-3.5" /> Export CSV
             </button>
@@ -139,8 +139,8 @@ export default function TimesheetsPage() {
             onClick={() => setTab("attendance")}
             className={`px-4 py-2 text-xs font-semibold border-b-2 ${
               tab === "attendance"
-                ? "border-[#4F46E5] text-[#4F46E5]"
-                : "border-transparent text-slate-500"
+                ? "border-[#FF6600] text-[#FF6600]"
+                : "border-transparent text-zinc-500"
             }`}
           >
             Attendance Matrix ({rows.length})
@@ -150,8 +150,8 @@ export default function TimesheetsPage() {
             onClick={() => setTab("manual")}
             className={`px-4 py-2 text-xs font-semibold border-b-2 ${
               tab === "manual"
-                ? "border-[#4F46E5] text-[#4F46E5]"
-                : "border-transparent text-slate-500"
+                ? "border-[#FF6600] text-[#FF6600]"
+                : "border-transparent text-zinc-500"
             }`}
           >
             Manual / Offline Time Queue ({manualReqs.filter((r) => r.status === "pending").length} pending)
@@ -187,7 +187,7 @@ export default function TimesheetsPage() {
                       <td className="px-4 py-3 text-amber-600">{formatHms(r.idleSec)}</td>
                       <td className="px-4 py-3 text-violet-600">{formatHms(r.manualSec)}</td>
                       <td className="px-4 py-3">
-                        <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-[#4F46E5] font-semibold">
+                        <span className="px-2 py-0.5 rounded-full bg-[#FFF3EB] text-[#FF6600] font-semibold">
                           {r.productivityPct}%
                         </span>
                       </td>

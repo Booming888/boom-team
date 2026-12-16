@@ -23,6 +23,8 @@ interface WorkspaceContextValue {
   setSelectedDate: (d: string) => void;
   setSelectedEmployeeId: (id: string) => void;
   toggleSimulator: () => Promise<void>;
+  enterDemoMode: () => Promise<void>;
+  signOutWorkspace: () => Promise<void>;
   refreshVault: () => Promise<void>;
   vaultVersion: number;
 }
@@ -64,7 +66,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, [refreshVault]);
 
   useEffect(() => {
-    if (simulatorActive || !session?.signalingUrl || !session?.orgId || !session?.token) {
+    if (simulatorActive || !session?.signalingUrl || !session?.orgId || !session?.token || session.token === "sim-jwt-token") {
       return;
     }
     webrtcSync.setListeners({
@@ -91,21 +93,45 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(timer);
   }, [simulatorActive]);
 
+  const enterDemoMode = useCallback(async () => {
+    webrtcSync.disconnect();
+    const peers = await seedVirtualPeersIntoVault();
+    setSimulatorActive(true);
+    setLivePeers(peers);
+    setSyncStatus("simulator");
+    await refreshVault();
+  }, [refreshVault]);
+
+  const signOutWorkspace = useCallback(async () => {
+    webrtcSync.disconnect();
+    await disableVirtualSimulator();
+    await db.transaction(
+      "rw",
+      [db.sessions, db.members, db.projects, db.tasks, db.intervals, db.screenshots, db.manualRequests, db.watermarks],
+      async () => {
+        await db.sessions.clear();
+        await db.members.clear();
+        await db.projects.clear();
+        await db.tasks.clear();
+        await db.intervals.clear();
+        await db.screenshots.clear();
+        await db.manualRequests.clear();
+        await db.watermarks.clear();
+      }
+    );
+    setSimulatorActive(false);
+    setLivePeers([]);
+    setSyncStatus("disconnected");
+    await refreshVault();
+  }, [refreshVault]);
+
   const toggleSimulator = useCallback(async () => {
     if (simulatorActive) {
-      await disableVirtualSimulator();
-      setSimulatorActive(false);
-      setLivePeers([]);
-      setSyncStatus("disconnected");
+      await signOutWorkspace();
     } else {
-      webrtcSync.disconnect();
-      const peers = await seedVirtualPeersIntoVault();
-      setSimulatorActive(true);
-      setLivePeers(peers);
-      setSyncStatus("simulator");
+      await enterDemoMode();
     }
-    await refreshVault();
-  }, [simulatorActive, refreshVault]);
+  }, [simulatorActive, signOutWorkspace, enterDemoMode]);
 
   const scopedMembers = scopedMembersForViewer(members, session?.currentUser ?? null);
 
@@ -123,6 +149,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         setSelectedDate,
         setSelectedEmployeeId,
         toggleSimulator,
+        enterDemoMode,
+        signOutWorkspace,
         refreshVault,
         vaultVersion,
       }}

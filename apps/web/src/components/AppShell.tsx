@@ -11,7 +11,7 @@ import {
   FolderKanban,
   Download,
   Settings,
-  LogIn,
+  Users,
   Menu,
   X,
   Shield,
@@ -21,15 +21,15 @@ import { TopFilterBar } from "./TopFilterBar";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 const NAV_ITEMS = [
-  { href: "/dashboard", label: "Real-Time Pulse", icon: Activity },
-  { href: "/onboarding", label: "Guided Setup", icon: Rocket },
-  { href: "/timeline", label: "Activities & Timeline", icon: Clock },
-  { href: "/timesheets", label: "Time & Attendance", icon: CalendarCheck },
+  { href: "/dashboard", label: "Real-Time Team", icon: Activity },
+  { href: "/timeline", label: "Daily Timelines", icon: Clock },
+  { href: "/timesheets", label: "Timesheets & Attendance", icon: CalendarCheck },
   { href: "/screenshots", label: "Screenshots", icon: Camera },
-  { href: "/projects", label: "Projects & Rules", icon: FolderKanban },
-  { href: "/download", label: "Download Agent", icon: Download },
-  { href: "/settings", label: "Settings & Backup", icon: Settings },
-  { href: "/login", label: "Workspace Auth", icon: LogIn },
+  { href: "/projects", label: "Projects", icon: FolderKanban },
+  { href: "/team", label: "Team & Account", icon: Users },
+  { href: "/onboarding", label: "Setup Guide", icon: Rocket },
+  { href: "/download", label: "Download App", icon: Download },
+  { href: "/settings", label: "Settings & Rules", icon: Settings },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -38,38 +38,41 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { session } = useWorkspace();
 
   return (
-    <div className="min-h-screen flex bg-[#F8FAFC]">
+    <div className="min-h-screen flex bg-[#FAFAFA] text-[#09090B]">
       {/* Mobile Sidebar Drawer Toggle */}
       <button
         type="button"
         onClick={() => setMobileOpen(!mobileOpen)}
-        className="lg:hidden fixed bottom-4 right-4 z-40 p-3 rounded-full bg-indigo-600 text-white shadow-lg"
+        className="lg:hidden fixed bottom-4 right-4 z-40 p-3 rounded-full bg-[#FF6600] text-white shadow-lg"
         aria-label="Toggle Navigation"
       >
         {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
       </button>
 
-      {/* Left Navigation Rail (240px) */}
+      {/* Left Navigation Rail (Obsidian Black + YC Orange) */}
       <aside
-        className={`w-[240px] shrink-0 bg-white border-r border-[#E2E8F0] flex flex-col justify-between fixed lg:sticky top-0 h-screen z-30 transition-transform ${
+        className={`w-[240px] shrink-0 bg-[#09090B] text-white border-r border-zinc-800 flex flex-col justify-between fixed lg:sticky top-0 h-screen z-30 transition-transform ${
           mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         }`}
       >
         <div>
-          <Link href="/" className="h-16 px-5 flex items-center gap-2.5 border-b border-[#E2E8F0] hover:bg-[#F8FAFC]">
-            <div className="w-8 h-8 rounded-lg bg-[#4F46E5] text-white grid place-items-center font-bold text-sm">
+          <Link
+            href="/"
+            className="h-16 px-5 flex items-center gap-2.5 border-b border-zinc-800 hover:bg-zinc-900"
+          >
+            <div className="w-8 h-8 rounded-lg bg-[#FF6600] text-white grid place-items-center font-black text-sm">
               P
             </div>
             <div>
-              <div className="font-bold text-sm tracking-tight text-slate-900">PulseLite</div>
-              <div className="text-[11px] text-slate-500 font-medium">Zero-Storage Edition</div>
+              <div className="font-extrabold text-sm tracking-tight text-white">PulseLite</div>
+              <div className="text-[11px] text-zinc-400 font-medium">Workforce Console</div>
             </div>
           </Link>
 
           <nav className="p-3 space-y-1">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
-              const active = pathname === item.href || (pathname === "/" && item.href === "/dashboard");
+              const active = pathname === item.href;
               return (
                 <Link
                   key={item.href}
@@ -77,8 +80,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   onClick={() => setMobileOpen(false)}
                   className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                     active
-                      ? "bg-indigo-50 text-[#4F46E5] font-semibold"
-                      : "text-slate-600 hover:bg-[#F1F5F9] hover:text-slate-900"
+                      ? "bg-[#FF6600] text-white font-semibold"
+                      : "text-zinc-300 hover:bg-zinc-900 hover:text-white"
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
@@ -89,15 +92,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </nav>
         </div>
 
-        <div className="p-4 border-t border-[#E2E8F0] text-xs text-slate-500">
-          <div className="flex items-center gap-1.5 font-semibold text-slate-700 mb-1">
-            <Shield className="w-3.5 h-3.5 text-emerald-500" />
-            {session ? session.currentUser.displayName : "No Active Session"}
+        <Link
+          href="/team"
+          className="p-4 border-t border-zinc-800 text-xs text-zinc-400 hover:bg-zinc-900 block"
+        >
+          <div className="flex items-center gap-1.5 font-semibold text-white mb-1">
+            <Shield className="w-3.5 h-3.5 text-[#FF6600]" />
+            {session ? session.currentUser.displayName : "Not Signed In"}
           </div>
           <div className="truncate">
-            {session ? `${session.currentUser.role} · ${session.orgName}` : "Run Simulator or Sign In"}
+            {session ? `${session.orgName} · Manage Account` : "Create Account or Sign In"}
           </div>
-        </div>
+        </Link>
       </aside>
 
       {/* Main Content */}

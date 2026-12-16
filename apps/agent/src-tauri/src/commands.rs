@@ -98,7 +98,7 @@ pub fn get_agent_snapshot(state: State<'_, AppState>) -> Result<AgentSnapshot, S
         tasks,
         last_sync_at: vault.get_kv("last_sync_at").and_then(|s| s.parse().ok()).unwrap_or(0),
         vault_bytes: vault.vault_disk_usage_bytes(),
-        dashboard_url: vault.get_kv("dashboard_url").unwrap_or_else(|| "http://localhost:3000/dashboard".into()),
+        dashboard_url: vault.get_kv("dashboard_url").unwrap_or_else(|| "https://pulselite-web.pages.dev/dashboard".into()),
     })
 }
 
@@ -286,7 +286,7 @@ pub fn open_web_dashboard(state: State<'_, AppState>) {
     let url = state
         .vault
         .get_kv("dashboard_url")
-        .unwrap_or_else(|| "http://localhost:3000/dashboard".into());
+        .unwrap_or_else(|| "https://pulselite-web.pages.dev/dashboard".into());
     #[cfg(windows)]
     let _ = std::process::Command::new("cmd").args(["/C", "start", "", &url]).spawn();
     #[cfg(target_os = "macos")]

@@ -84,20 +84,19 @@ export default function DashboardPage() {
                   type="button"
                   onClick={() => setAddEmpOpen(true)}
                   data-testid="open-add-employee-btn"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#4F46E5] text-white text-xs font-semibold hover:bg-indigo-700"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
                 >
                   <UserPlus className="w-3.5 h-3.5" /> Add Employee
                 </button>
               </>
             )}
-            {visibleMembers.length === 0 && (
-              <button
-                type="button"
-                onClick={() => void toggleSimulator()}
-                className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+            {!session && (
+              <Link
+                href="/login?mode=create"
+                className="px-4 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
               >
-                Load Virtual Employee Peers
-              </button>
+                Create Company Account
+              </Link>
             )}
           </div>
         </div>
@@ -131,12 +130,12 @@ export default function DashboardPage() {
             <div className="text-xs text-slate-500 mt-1">Exceeding idle threshold</div>
           </div>
 
-          <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+          <div className="bg-white border border-[#E4E4E7] rounded-xl p-4">
+            <div className="flex items-center justify-between text-xs font-semibold text-zinc-500">
               <span>TEAM PRODUCTIVE %</span>
-              <TrendingUp className="w-4 h-4 text-[#4F46E5]" />
+              <TrendingUp className="w-4 h-4 text-[#FF6600]" />
             </div>
-            <div className="text-2xl font-bold text-[#4F46E5] mt-2 tabular-nums">
+            <div className="text-2xl font-bold text-[#FF6600] mt-2 tabular-nums">
               {teamProductivePct}%
             </div>
             <div className="text-xs text-slate-500 mt-1">Productive + Meeting share</div>
@@ -188,8 +187,8 @@ export default function DashboardPage() {
                         : state === "idle"
                           ? "bg-amber-50 text-amber-700"
                           : state === "pending_setup"
-                            ? "bg-indigo-50 text-[#4F46E5]"
-                            : "bg-slate-100 text-slate-600";
+                            ? "bg-[#FFF3EB] text-[#FF6600]"
+                            : "bg-zinc-100 text-zinc-600";
                   const empSec =
                     p?.todayActiveSec ??
                     intervals
@@ -205,7 +204,7 @@ export default function DashboardPage() {
                     <tr key={m.id} className="hover:bg-[#F8FAFC]">
                       <td className="px-5 py-3.5">
                         <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-full bg-indigo-50 text-[#4F46E5] font-bold text-xs grid place-items-center">
+                          <div className="w-8 h-8 rounded-full bg-[#09090B] text-[#FF6600] font-bold text-xs grid place-items-center">
                             {m.displayName.slice(0, 2).toUpperCase()}
                           </div>
                           <div>
@@ -249,7 +248,7 @@ export default function DashboardPage() {
                               setCopiedEmpId(m.id);
                               setTimeout(() => setCopiedEmpId(""), 2000);
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-semibold bg-indigo-50 text-[#4F46E5] hover:bg-indigo-100"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-semibold bg-[#FFF3EB] text-[#FF6600] hover:bg-orange-100"
                           >
                             <Copy className="w-3 h-3" />
                             {copiedEmpId === m.id ? "Copied Pair Link" : "Copy Pair Link"}
@@ -272,7 +271,7 @@ export default function DashboardPage() {
                 {visibleMembers.length === 0 && (
                   <tr>
                     <td colSpan={6} className="px-5 py-8 text-center text-xs text-slate-500">
-                      No telemetry synced yet. Click &ldquo;Run Virtual Peer Simulator&rdquo; in the top bar to test end-to-end.
+                      No employees added yet. Click &ldquo;Add Employee&rdquo; or open <Link href="/team" className="text-[#FF6600] font-semibold underline">Team &amp; Account</Link> to invite your team.
                     </td>
                   </tr>
                 )}

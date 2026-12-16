@@ -102,7 +102,7 @@ export function ManualTimeModal({ open, employeeId, projects, onClose, onSaved }
           <button type="button" onClick={onClose} className="px-4 py-2 text-xs font-semibold rounded-lg border border-[#E2E8F0] hover:bg-[#F1F5F9]">
             Cancel
           </button>
-          <button type="submit" disabled={saving} className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#4F46E5] text-white hover:bg-indigo-700">
+          <button type="submit" disabled={saving} className="px-4 py-2 text-xs font-bold rounded-lg bg-[#FF6600] text-white hover:bg-[#E55A00]">
             {saving ? "Submitting..." : "Submit Claim"}
           </button>
         </div>

@@ -51,8 +51,8 @@ export default function ScreenshotsPage() {
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
             <h1 className="text-xl font-bold text-slate-900">Visual Proof Gallery</h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              320px WebP thumbnails synced with 1280px OPFS/WebRTC on-demand full inspection.
+            <p className="text-xs text-zinc-500 mt-0.5">
+              Automatic privacy-blurred desktop screenshots synced directly from employee computers.
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#E2E8F0] text-xs font-medium text-slate-600">
@@ -73,7 +73,7 @@ export default function ScreenshotsPage() {
                   type="button"
                   onClick={() => setActiveShot(s)}
                   data-testid="screenshot-card"
-                  className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden text-left hover:border-[#4F46E5] transition-colors group"
+                  className="bg-white border border-[#E4E4E7] rounded-xl overflow-hidden text-left hover:border-[#FF6600] transition-colors group"
                 >
                   <div className="aspect-video bg-slate-900 overflow-hidden relative">
                     {s.thumbBase64 ? (

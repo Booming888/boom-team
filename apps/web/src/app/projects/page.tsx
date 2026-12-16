@@ -112,7 +112,7 @@ export default function ProjectsPage() {
                 className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-xs font-mono"
               />
             </div>
-            <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#4F46E5] text-white text-xs font-semibold hover:bg-indigo-700">
+            <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]">
               <Plus className="w-3.5 h-3.5" /> Add Project
             </button>
           </form>
@@ -159,7 +159,7 @@ export default function ProjectsPage() {
                   <td className="px-5 py-3.5 font-semibold text-slate-900">{p.name}</td>
                   <td className="px-5 py-3.5">
                     {p.autoMatchPattern ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 text-[#4F46E5] font-mono">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#FFF3EB] text-[#FF6600] font-mono">
                         <Tag className="w-3 h-3" /> {p.autoMatchPattern}
                       </span>
                     ) : (

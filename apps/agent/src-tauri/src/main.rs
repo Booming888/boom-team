@@ -45,7 +45,7 @@ fn handle_deep_link(app: &tauri::AppHandle, url_str: &str) {
     }
     let mut code = String::new();
     let mut email = String::new();
-    let mut signaling = "http://127.0.0.1:8787".to_string();
+    let mut signaling = "https://pulselite-signaling.bentleyhsh88.workers.dev".to_string();
     for (k, v) in parsed.query_pairs() {
         if k == "code" {
             code = v.to_string();

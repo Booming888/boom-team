@@ -50,7 +50,7 @@ export default function DownloadPage() {
   const sigUrl =
     session?.signalingUrl ||
     process.env.NEXT_PUBLIC_SIGNALING_URL ||
-    "http://127.0.0.1:8787";
+    "https://pulselite-signaling.bentleyhsh88.workers.dev";
   const deepLink = `pulselite://pair?code=${encodeURIComponent(code)}&org=${encodeURIComponent(orgId)}&email=${encodeURIComponent(email)}&signaling=${encodeURIComponent(sigUrl)}`;
   const pairToken = `${orgId}:${code}`;
 
@@ -79,23 +79,23 @@ export default function DownloadPage() {
                 key={k}
                 onClick={() => setOs(k)}
                 className={`cursor-pointer bg-white rounded-xl p-5 border-2 transition-colors ${
-                  active ? "border-[#4F46E5] bg-indigo-50/30" : "border-[#E2E8F0]"
+                  active ? "border-[#FF6600] bg-[#FFF3EB]/50" : "border-[#E4E4E7]"
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-900">{info.label}</span>
+                  <span className="text-xs font-bold text-[#09090B]">{info.label}</span>
                   {active && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#4F46E5] text-white">
-                      Detected
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FF6600] text-white">
+                      Recommended
                     </span>
                   )}
                 </div>
-                <div className="font-mono text-xs text-[#4F46E5] font-semibold mt-3">{info.file}</div>
-                <p className="text-xs text-slate-500 mt-2">{info.note}</p>
+                <div className="font-mono text-xs text-[#FF6600] font-semibold mt-3">{info.file}</div>
+                <p className="text-xs text-zinc-500 mt-2">{info.note}</p>
                 <a
                   href={`${RELEASES_BASE}/${info.dlName}`}
                   download={info.dlName}
-                  className="mt-4 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#4F46E5] text-white text-xs font-semibold hover:bg-indigo-700"
+                  className="mt-4 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
                 >
                   <Download className="w-3.5 h-3.5" /> Download {info.file.split(" ")[0]}
                 </a>
@@ -124,17 +124,17 @@ export default function DownloadPage() {
           <div className="pt-3 border-t border-[#E2E8F0] flex items-center gap-3 flex-wrap">
             <a
               href={deepLink}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#4F46E5] text-white text-xs font-semibold hover:bg-indigo-700"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
             >
-              <Link2 className="w-4 h-4" /> Pair Installed Desktop App
+              <Link2 className="w-4 h-4" /> Connect Desktop App Now
             </a>
             <button
               type="button"
               onClick={copyToken}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-xs font-mono text-slate-700 hover:bg-[#F1F5F9]"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-[#E4E4E7] bg-[#FAFAFA] text-xs font-mono text-zinc-700 hover:border-[#FF6600]"
             >
               <Copy className="w-3.5 h-3.5" />
-              {copied ? "Copied Token!" : `Copy Pairing Token (${pairToken})`}
+              {copied ? "Copied Company Code!" : `Copy 6-Digit Company Code (${code})`}
             </button>
           </div>
         </div>

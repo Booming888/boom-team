@@ -32,7 +32,7 @@ function TrayApp() {
   const [snap, setSnap] = useState<AgentSnapshot | null>(null);
   const [pairCode, setPairCode] = useState("");
   const [pairEmail, setPairEmail] = useState("");
-  const [signalingUrl, setSignalingUrl] = useState("http://127.0.0.1:8787");
+  const signalingUrl = "https://pulselite-signaling.bentleyhsh88.workers.dev";
   const [manualOpen, setManualOpen] = useState(false);
   const [manualStart, setManualStart] = useState("12:30");
   const [manualEnd, setManualEnd] = useState("13:00");
@@ -154,40 +154,35 @@ function TrayApp() {
       </div>
 
       {!snap.paired ? (
-        <form onSubmit={(e) => void handlePair(e)} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ fontSize: 12, fontWeight: 600, color: "#0F172A" }}>Pair Workstation</div>
-          <input
-            value={signalingUrl}
-            onChange={(e) => setSignalingUrl(e.target.value)}
-            placeholder="Signaling URL"
-            style={{ padding: 7, fontSize: 12, borderRadius: 6, border: "1px solid #E2E8F0" }}
-          />
+        <form onSubmit={(e) => void handlePair(e)} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: "#09090B" }}>Connect to Your Company</div>
+          <div style={{ fontSize: 11, color: "#52525B" }}>Enter the 6-digit Company Code and Work Email from your manager.</div>
           <input
             value={pairCode}
             onChange={(e) => setPairCode(e.target.value)}
-            placeholder="6-Digit Invite Code"
+            placeholder="6-Digit Company Code (e.g. 482910)"
             maxLength={6}
-            style={{ padding: 7, fontSize: 12, borderRadius: 6, border: "1px solid #E2E8F0" }}
+            style={{ padding: 8, fontSize: 12, borderRadius: 6, border: "1px solid #E4E4E7" }}
             required
           />
           <input
             value={pairEmail}
             onChange={(e) => setPairEmail(e.target.value)}
-            placeholder="Work Email"
-            style={{ padding: 7, fontSize: 12, borderRadius: 6, border: "1px solid #E2E8F0" }}
+            placeholder="Your Work Email"
+            style={{ padding: 8, fontSize: 12, borderRadius: 6, border: "1px solid #E4E4E7" }}
             required
           />
-          {err && <div style={{ fontSize: 11, color: "#E11D48" }}>{err}</div>}
+          {err && <div style={{ fontSize: 11, color: "#DC2626" }}>{err}</div>}
           <button
             type="submit"
             style={{
-              background: "#4F46E5",
-              color: "#FFF",
+              background: "#FF6600",
+              color: "#FFFFFF",
               border: "none",
               borderRadius: 7,
-              padding: "9px 12px",
+              padding: "10px 12px",
               fontSize: 12,
-              fontWeight: 600,
+              fontWeight: 700,
               cursor: "pointer",
               display: "flex",
               alignItems: "center",
@@ -195,7 +190,7 @@ function TrayApp() {
               gap: 6,
             }}
           >
-            <Link2 size={14} /> Pair with Workspace
+            <Link2 size={14} /> Connect Computer
           </button>
         </form>
       ) : manualOpen ? (

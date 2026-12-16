@@ -173,11 +173,10 @@ export default function OnboardingPage() {
       `Hi ${m.displayName} — please install PulseLite for ${orgName}:`,
       `• Windows installer: ${winUrl}`,
       `• macOS installer: ${macUrl}`,
-      `• After installing, click 1-Click Pair: ${deepLink}`,
-      `  Or enter manually in the PulseLite tray app:`,
-      `  - Signaling URL: ${signalingUrl}`,
-      `  - 6-Digit Invite Code: ${inviteCode}`,
+      `• Open PulseLite and enter:`,
+      `  - 6-Digit Company Code: ${inviteCode}`,
       `  - Your Work Email: ${m.email}`,
+      `• Or click 1-Click Connect after installing: ${deepLink}`,
     ].join("\n");
     void navigator.clipboard.writeText(txt);
     setCopiedId(m.id);
@@ -189,7 +188,7 @@ export default function OnboardingPage() {
       <div className="max-w-4xl mx-auto space-y-6">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-50 text-[#4F46E5] text-[11px] font-bold">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FFF3EB] text-[#FF6600] text-[11px] font-bold">
               GUIDED COMPANY ONBOARDING
             </span>
             <h1 className="text-2xl font-bold text-slate-900 mt-1">
@@ -223,10 +222,10 @@ export default function OnboardingPage() {
               onClick={() => setStep(s.num as 1 | 2 | 3 | 4)}
               className={`px-3 py-2.5 rounded-xl border text-xs font-semibold text-left transition-colors ${
                 step === s.num
-                  ? "bg-[#4F46E5] text-white border-[#4F46E5]"
+                  ? "bg-[#FF6600] text-white border-[#FF6600]"
                   : step > s.num
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                    : "bg-white text-slate-600 border-[#E2E8F0]"
+                    ? "bg-[#09090B] text-white border-[#09090B]"
+                    : "bg-white text-zinc-600 border-[#E4E4E7]"
               }`}
             >
               {s.label}
@@ -264,19 +263,19 @@ export default function OnboardingPage() {
                   {session?.currentUser.email || "Not signed in"}
                 </div>
               </div>
-              <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200">
-                <div className="text-[11px] font-semibold text-[#4F46E5] uppercase">6-Digit Invite Code</div>
+              <div className="p-4 rounded-xl bg-[#FFF3EB] border border-[#FFD5B8]">
+                <div className="text-[11px] font-semibold text-[#FF6600] uppercase">6-Digit Company Code</div>
                 <div className="flex items-center justify-between mt-1">
-                  <span className="text-xl font-extrabold font-mono text-[#4F46E5] tracking-widest">
+                  <span className="text-xl font-extrabold font-mono text-[#FF6600] tracking-widest">
                     {inviteCode}
                   </span>
                   <button
                     type="button"
                     onClick={() => {
                       void navigator.clipboard.writeText(inviteCode);
-                      setStatusMsg("Copied 6-digit invite code.");
+                      setStatusMsg("Copied 6-digit company code.");
                     }}
-                    className="p-1.5 rounded bg-white text-[#4F46E5] border border-indigo-200 hover:bg-indigo-100"
+                    className="p-1.5 rounded bg-white text-[#FF6600] border border-[#FFD5B8] hover:bg-[#FFF3EB]"
                   >
                     <Copy className="w-3.5 h-3.5" />
                   </button>
@@ -288,7 +287,7 @@ export default function OnboardingPage() {
               <button
                 type="button"
                 onClick={() => setStep(2)}
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#4F46E5] text-white text-xs font-semibold hover:bg-indigo-700"
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
               >
                 Continue to Tracking Policy <ArrowRight className="w-3.5 h-3.5" />
               </button>
@@ -348,7 +347,7 @@ export default function OnboardingPage() {
                 type="button"
                 disabled={saving}
                 onClick={() => void savePolicyStep()}
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#4F46E5] text-white text-xs font-semibold hover:bg-indigo-700"
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
               >
                 {saving ? "Saving..." : "Save Policy & Add Employees"} <ArrowRight className="w-3.5 h-3.5" />
               </button>
@@ -370,7 +369,7 @@ export default function OnboardingPage() {
                 type="button"
                 onClick={fillNineEmployeeTemplate}
                 data-testid="fill-9-employees-btn"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 text-[#4F46E5] border border-indigo-200 text-xs font-semibold hover:bg-indigo-100"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFF3EB] text-[#FF6600] border border-[#FFD5B8] text-xs font-bold hover:bg-orange-100"
               >
                 <Users className="w-3.5 h-3.5" /> Fill 9-Employee Template
               </button>
@@ -467,7 +466,7 @@ export default function OnboardingPage() {
                 disabled={saving}
                 onClick={() => void saveRosterAndContinue()}
                 data-testid="save-roster-next-btn"
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#4F46E5] text-white text-xs font-semibold hover:bg-indigo-700"
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
               >
                 {saving ? "Syncing..." : `Save Roster (${employeesOnly.length}) & Deploy`} <ArrowRight className="w-3.5 h-3.5" />
               </button>
@@ -488,7 +487,7 @@ export default function OnboardingPage() {
               <div className="flex gap-2">
                 <a
                   href={`${RELEASES_BASE}/PulseLite_1.0.0_x64-setup.exe`}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#4F46E5] text-white text-xs font-semibold hover:bg-indigo-700"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
                 >
                   <Download className="w-3.5 h-3.5" /> Windows .EXE
                 </a>

@@ -9,9 +9,11 @@ import {
   Camera,
   CheckCircle2,
   Clock,
-  Cpu,
   Download,
+  Laptop,
   Lock,
+  Monitor,
+  Play,
   ShieldCheck,
   Users,
   Video,
@@ -21,42 +23,40 @@ import { useWorkspace } from "@/lib/workspaceContext";
 
 export default function LandingPage() {
   const router = useRouter();
-  const { session, toggleSimulator, simulatorActive } = useWorkspace();
+  const { session, enterDemoMode } = useWorkspace();
 
-  async function handleTryDemo() {
-    if (!simulatorActive) {
-      await toggleSimulator();
-    }
+  async function handlePreviewDemo() {
+    await enterDemoMode();
     router.push("/dashboard");
   }
 
   return (
-    <div className="min-h-screen bg-[#FFFFFF] text-slate-900">
-      {/* Sticky YC-Style Public Navbar */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
+    <div className="min-h-screen bg-[#FFFFFF] text-[#09090B]">
+      {/* Sticky YC Header */}
+      <header className="sticky top-0 z-30 bg-[#09090B] text-white border-b-2 border-[#FF6600]">
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#4F46E5] text-white grid place-items-center font-bold text-sm">
+            <div className="w-8 h-8 rounded-lg bg-[#FF6600] text-white grid place-items-center font-black text-sm">
               P
             </div>
-            <span className="font-bold text-base tracking-tight text-slate-900">PulseLite</span>
-            <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <span className="font-extrabold text-base tracking-tight">PulseLite</span>
+            <span className="hidden sm:inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-zinc-800 text-[#FF6600] border border-zinc-700">
               Free MVP · Zero Cloud Storage
             </span>
           </div>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
-            <a href="#story" className="hover:text-slate-900">Why PulseLite</a>
-            <a href="#how-it-works" className="hover:text-slate-900">How It Works</a>
-            <a href="#features" className="hover:text-slate-900">Features</a>
-            <a href="#rollout" className="hover:text-slate-900">9-Person Rollout</a>
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-zinc-300">
+            <a href="#story" className="hover:text-white">Why PulseLite</a>
+            <a href="#architecture" className="hover:text-white">How Sync Works</a>
+            <a href="#roles" className="hover:text-white">Owner vs. Employee</a>
+            <a href="#features" className="hover:text-white">Features</a>
           </nav>
 
           <div className="flex items-center gap-2.5">
             {session ? (
               <Link
                 href="/dashboard"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#4F46E5] text-white text-xs font-semibold hover:bg-indigo-700"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
               >
                 Open {session.orgName} Dashboard <ArrowRight className="w-3.5 h-3.5" />
               </Link>
@@ -64,16 +64,16 @@ export default function LandingPage() {
               <>
                 <Link
                   href="/login?mode=login"
-                  className="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  className="px-3.5 py-2 rounded-lg text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
                 >
                   Sign In
                 </Link>
                 <Link
                   href="/login?mode=create"
                   data-testid="hero-start-btn"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#4F46E5] text-white text-xs font-semibold hover:bg-indigo-700"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
                 >
-                  Start Free Workspace <ArrowRight className="w-3.5 h-3.5" />
+                  Start Free Company Account <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
               </>
             )}
@@ -81,148 +81,256 @@ export default function LandingPage() {
         </div>
       </header>
 
-      {/* Hero Section */}
-      <section className="pt-16 pb-20 px-6 bg-gradient-to-b from-[#F8FAFC] to-white border-b border-slate-200">
-        <div className="max-w-5xl mx-auto text-center space-y-6">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-xs font-semibold text-[#4F46E5]">
-            <Zap className="w-3.5 h-3.5" />
-            Built for Founders &amp; Operators Deploying Today — $0/Seat During MVP
+      {/* Hero Section with Animated Shapes & Live Data Flow Diagram */}
+      <section className="relative overflow-hidden bg-[#09090B] text-white pt-16 pb-20 px-6 border-b border-zinc-800">
+        {/* Subtle Animated Background Geometric Glow */}
+        <div className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-[#FF6600]/15 blur-3xl animate-pulse" />
+        <div className="pointer-events-none absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-[#FF6600]/10 blur-3xl animate-pulse" />
+
+        <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-center relative z-10">
+          <div className="lg:col-span-6 space-y-6">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-900 border border-zinc-700 text-xs font-bold text-[#FF6600]">
+              <Zap className="w-3.5 h-3.5" />
+              Deploy to Your Whole Team Today — $0/Month MVP
+            </div>
+
+            <h1 className="text-4xl sm:text-5xl font-black tracking-tight leading-[1.08]">
+              Track every workday across your team{" "}
+              <span className="text-[#FF6600]">in real time.</span>
+            </h1>
+
+            <p className="text-sm sm:text-base text-zinc-300 leading-relaxed max-w-xl">
+              Built for business owners managing growing teams (5 to 50+ computers). Create your company
+              workspace in 60 seconds, send employees a 1-click installer, and see live apps, 24-hour
+              timelines, attendance, and blurred screenshots—without paying cloud storage bills.
+            </p>
+
+            <div className="flex items-center gap-3 flex-wrap pt-1">
+              <Link
+                href="/login?mode=create"
+                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-[#FF6600] text-white text-sm font-bold shadow-lg hover:bg-[#E55A00] transition-colors"
+              >
+                Create Free Company Account <ArrowRight className="w-4 h-4" />
+              </Link>
+              <button
+                type="button"
+                onClick={() => void handlePreviewDemo()}
+                data-testid="landing-try-demo"
+                className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl bg-zinc-900 border border-zinc-700 text-white text-sm font-semibold hover:border-[#FF6600] transition-colors"
+              >
+                <Play className="w-4 h-4 text-[#FF6600]" /> View Sample Demo
+              </button>
+            </div>
+
+            <div className="pt-2 flex items-center gap-5 text-xs text-zinc-400 flex-wrap">
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-[#FF6600]" /> No Credit Card Needed
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-[#FF6600]" /> 6-Digit Code Pairing
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-[#FF6600]" /> Windows &amp; macOS Apps
+              </span>
+            </div>
           </div>
 
-          <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-slate-950 leading-[1.12]">
-            Know how your team&apos;s workday actually happens —{" "}
-            <span className="text-[#4F46E5]">without handing private screens to a cloud vendor.</span>
-          </h1>
+          {/* Animated Visual Sync Architecture Diagram */}
+          <div className="lg:col-span-6">
+            <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-6 space-y-5 shadow-2xl">
+              <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                <span>LIVE ARCHITECTURE FLOW</span>
+                <span className="text-[#FF6600] font-bold">● DIRECT P2P SYNC</span>
+              </div>
 
-          <p className="text-base sm:text-lg text-slate-600 max-w-3xl mx-auto leading-relaxed">
-            PulseLite gives CEOs and managers live presence, 24-hour color-coded app &amp; domain timelines,
-            meeting-aware idle detection, and attendance timesheets. Telemetry stays locally encrypted on your
-            company computers and syncs peer-to-peer straight into your browser.
-          </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
+                {/* Employee PCs */}
+                <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-4 space-y-2.5 animate-float">
+                  <div className="flex items-center gap-2 text-xs font-bold text-white">
+                    <Laptop className="w-4 h-4 text-[#FF6600]" />
+                    Employee PCs
+                  </div>
+                  <div className="space-y-1.5 text-[11px]">
+                    <div className="flex items-center justify-between bg-zinc-900 px-2 py-1 rounded">
+                      <span className="text-zinc-300">PC #1 · Sales</span>
+                      <span className="text-emerald-400 font-bold">Working</span>
+                    </div>
+                    <div className="flex items-center justify-between bg-zinc-900 px-2 py-1 rounded">
+                      <span className="text-zinc-300">PC #2 · Ops</span>
+                      <span className="text-sky-400 font-bold">Meeting</span>
+                    </div>
+                    <div className="flex items-center justify-between bg-zinc-900 px-2 py-1 rounded">
+                      <span className="text-zinc-300">PC #3..9</span>
+                      <span className="text-amber-400 font-bold">Local Vault</span>
+                    </div>
+                  </div>
+                </div>
 
-          <div className="flex items-center justify-center gap-3 flex-wrap pt-2">
-            <Link
-              href="/login?mode=create"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#4F46E5] text-white text-sm font-semibold shadow-sm hover:bg-indigo-700"
-            >
-              Create Company Workspace (Free) <ArrowRight className="w-4 h-4" />
-            </Link>
-            <button
-              type="button"
-              onClick={() => void handleTryDemo()}
-              data-testid="landing-try-demo"
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white border border-slate-300 text-slate-800 text-sm font-semibold hover:bg-slate-50"
-            >
-              <Cpu className="w-4 h-4 text-[#4F46E5]" /> Preview Live 5-Employee Demo
-            </button>
-          </div>
+                {/* Animated Connector */}
+                <div className="flex flex-col items-center justify-center py-2">
+                  <div className="relative flex items-center justify-center">
+                    <span className="absolute w-10 h-10 rounded-full bg-[#FF6600]/30 animate-ping-soft" />
+                    <div className="w-9 h-9 rounded-full bg-[#FF6600] text-white grid place-items-center font-black text-xs z-10">
+                      P2P
+                    </div>
+                  </div>
+                  <svg viewBox="0 0 120 24" className="w-full h-6 mt-2">
+                    <line
+                      x1="4"
+                      y1="12"
+                      x2="116"
+                      y2="12"
+                      stroke="#FF6600"
+                      strokeWidth="2.5"
+                      className="animate-dash"
+                    />
+                  </svg>
+                  <span className="text-[10px] font-mono text-zinc-400 text-center">
+                    Encrypted Direct Sync
+                    <br />
+                    $0 Cloud Media Cost
+                  </span>
+                </div>
 
-          <div className="pt-4 flex items-center justify-center gap-6 text-xs text-slate-500 flex-wrap">
-            <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-emerald-500" /> Ready for Windows &amp; macOS</span>
-            <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-emerald-500" /> 6-Digit Invite Code Pairing</span>
-            <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-emerald-500" /> Zero Keylogging · Local Blur</span>
+                {/* Manager Browser */}
+                <div className="bg-white text-[#09090B] rounded-xl p-4 space-y-2.5 animate-float">
+                  <div className="flex items-center gap-2 text-xs font-bold">
+                    <Monitor className="w-4 h-4 text-[#FF6600]" />
+                    Owner Dashboard
+                  </div>
+                  <div className="text-[11px] text-zinc-600 space-y-1.5">
+                    <div className="flex justify-between font-semibold">
+                      <span>Team Focus</span>
+                      <span className="text-emerald-600">86%</span>
+                    </div>
+                    <div className="h-2 bg-zinc-100 rounded-full overflow-hidden flex">
+                      <div className="w-3/5 bg-emerald-500" />
+                      <div className="w-1/5 bg-sky-500" />
+                      <div className="w-1/5 bg-amber-400" />
+                    </div>
+                    <div className="text-[10px] text-zinc-500 pt-1">
+                      Live apps, 24h strip &amp; blurred proof saved in your browser.
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* YC Founder Story Section */}
-      <section id="story" className="py-16 px-6 border-b border-slate-200">
+      {/* YC Startup Storytelling: Why We Built PulseLite */}
+      <section id="story" className="py-16 px-6 bg-white border-b border-[#E4E4E7]">
         <div className="max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-10 items-center">
           <div className="space-y-4">
-            <div className="text-xs font-bold uppercase tracking-wider text-[#4F46E5]">
-              The Problem We Solved
+            <div className="text-xs font-bold uppercase tracking-wider text-[#FF6600]">
+              Why Business Owners Switch
             </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-slate-950 tracking-tight">
-              You have 9 employees and zero clarity on bottlenecks, meetings, or true focus hours.
+            <h2 className="text-3xl font-black tracking-tight text-[#09090B]">
+              Stop paying SaaS bloat just to see what your 9 employees worked on today.
             </h2>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Legacy workforce trackers punish employees during Zoom/Google Meet calls by marking them
-              &ldquo;Idle,&rdquo; upload gigabytes of sensitive customer screenshots to third-party AWS S3 buckets,
-              and bill $10–$15 per seat every month before you even see your first timeline.
+            <p className="text-sm text-zinc-600 leading-relaxed">
+              Most tracking platforms charge per seat every month, store sensitive employee screenshots on
+              third-party servers, and falsely flag Zoom or phone meetings as &ldquo;Idle time.&rdquo;
             </p>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              PulseLite flips the architecture: each employee&apos;s tiny Rust agent keeps a local SQLite WAL
-              vault on their own machine, strips full URLs down to root domains (`github.com`, `figma.com`),
-              checks audio sessions so meetings count as productive work, and streams delta updates directly to
-              your manager browser via encrypted WebRTC.
+            <p className="text-sm text-zinc-600 leading-relaxed">
+              PulseLite flips that completely: each employee computer keeps its own encrypted activity log
+              locally, automatically recognizes calls as Meetings, strips sensitive URL parameters down to clean
+              website names (like <code>github.com</code> or <code>docs.google.com</code>), and syncs straight to
+              your manager dashboard when you open your browser.
             </p>
           </div>
 
-          <div className="bg-[#F8FAFC] border border-slate-200 rounded-2xl p-6 space-y-4">
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Architectural Breakthrough
-            </div>
-            <div className="space-y-3">
-              {[
-                {
-                  title: "Tier 1 · Employee Local Edge Vault",
-                  desc: "60s coalesced intervals + 6px blurred WebP captures stored on the employee PC (~200 MB rolling 90-day cap).",
-                },
-                {
-                  title: "Tier 2 · Stateless Signaling Edge",
-                  desc: "Cloudflare Worker + Durable Object relays WebRTC offers & <15 KB policy manifests. Zero screenshots touch our servers.",
-                },
-                {
-                  title: "Tier 3 · Manager Browser Vault",
-                  desc: "Your browser holds live reports in IndexedDB + OPFS, with 1-click .zip workspace backup and optional Google Drive BYOS.",
-                },
-              ].map((tier) => (
-                <div key={tier.title} className="bg-white border border-slate-200 rounded-xl p-4">
-                  <div className="font-semibold text-sm text-slate-900">{tier.title}</div>
-                  <div className="text-xs text-slate-600 mt-1">{tier.desc}</div>
+          <div className="grid grid-cols-1 gap-3">
+            {[
+              {
+                num: "01",
+                title: "Zero Server Storage Fees",
+                desc: "Every screenshot stays on the employee computer until you click to inspect it. You only back up a compact .zip snapshot whenever you want.",
+              },
+              {
+                num: "02",
+                title: "No Complex IT Setup",
+                desc: "Your whole company connects through a single 6-digit Company Code. No database passwords, API keys, or cloud buckets to configure.",
+              },
+              {
+                num: "03",
+                title: "Built for Real Operations",
+                desc: "Includes 200 pre-classified work/distraction apps, daily payroll CSV exports, and offline time approval requests out of the box.",
+              },
+            ].map((item) => (
+              <div key={item.num} className="p-4 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7] flex gap-3.5">
+                <div className="w-8 h-8 rounded-lg bg-[#09090B] text-[#FF6600] font-mono font-bold text-xs grid place-items-center shrink-0">
+                  {item.num}
                 </div>
-              ))}
-            </div>
+                <div>
+                  <div className="font-bold text-sm text-[#09090B]">{item.title}</div>
+                  <div className="text-xs text-zinc-600 mt-1">{item.desc}</div>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* How It Works Step-by-Step Process Guide */}
-      <section id="how-it-works" className="py-16 px-6 bg-[#F8FAFC] border-b border-slate-200">
+      {/* Owner vs Employee Role Breakdown + How Sync Works */}
+      <section id="roles" className="py-16 px-6 bg-[#FAFAFA] border-b border-[#E4E4E7]">
         <div className="max-w-5xl mx-auto space-y-10">
           <div className="text-center max-w-2xl mx-auto space-y-2">
-            <div className="text-xs font-bold uppercase tracking-wider text-[#4F46E5]">How It Works</div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-slate-950">
-              From Signup to 9 Tracked Computers in 10 Minutes
+            <div className="text-xs font-bold uppercase tracking-wider text-[#FF6600]">
+              Crystal-Clear Workflow
+            </div>
+            <h2 className="text-3xl font-black text-[#09090B]">
+              How Setup &amp; Sync Work for Every New Company
             </h2>
-            <p className="text-sm text-slate-600">
-              Designed for non-technical founders. Create your company workspace once, follow the 4-step guided
-              wizard, and send each employee a 1-click setup link.
+            <p className="text-sm text-zinc-600">
+              Four simple steps from creating your account to monitoring all 9 employees online.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div id="architecture" className="grid grid-cols-1 md:grid-cols-4 gap-5">
             {[
               {
-                step: "STEP 01",
-                title: "Create Your Company Profile",
-                desc: "Enter your company name (e.g. NFYO), founder email, and password. PulseLite instantly generates your unique 6-digit Team Invite Code.",
+                step: "STEP 1",
+                role: "Business Owner",
+                title: "Create Company Account",
+                desc: "Sign up with your company name (e.g. NFYO) and email. PulseLite gives you one private 6-digit Company Code.",
                 icon: Lock,
               },
               {
-                step: "STEP 02",
-                title: "Guided Roster & Policy Wizard",
-                desc: "Pick your work shift, idle alert threshold, screenshot blur setting, and add all 9 employee names & emails in one guided screen.",
+                step: "STEP 2",
+                role: "Business Owner",
+                title: "Add Employees in Team Page",
+                desc: "Go to Team & Account, add your 9 employees' names and emails, and copy each person's 1-click setup message.",
                 icon: Users,
               },
               {
-                step: "STEP 03",
-                title: "1-Click Install & Live Tracking",
-                desc: "Employees download PulseLite_1.0.0_x64-setup.exe (or .dmg) and click your personalized deep link. Watch them flip from Pending to Live.",
+                step: "STEP 3",
+                role: "Each Employee",
+                title: "Install & Enter 6-Digit Code",
+                desc: "Employees install the Windows or Mac desktop app, enter the 6-digit Company Code + their email, and click Connect.",
                 icon: Download,
               },
-            ].map((item) => {
-              const Icon = item.icon;
+              {
+                step: "STEP 4",
+                role: "Live Sync",
+                title: "Track Live & Export Reports",
+                desc: "Their computer records active apps, meetings & blurred screenshots locally and syncs straight to your browser dashboard.",
+                icon: Activity,
+              },
+            ].map((s) => {
+              const Icon = s.icon;
               return (
-                <div key={item.step} className="bg-white border border-slate-200 rounded-2xl p-6 space-y-3">
+                <div key={s.step} className="bg-white border border-[#E4E4E7] rounded-2xl p-5 space-y-3 hover:border-[#FF6600] transition-colors">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold font-mono text-[#4F46E5] bg-indigo-50 px-2.5 py-1 rounded-full">
-                      {item.step}
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#FFF3EB] text-[#FF6600] font-mono text-[11px] font-bold">
+                      {s.step}
                     </span>
-                    <Icon className="w-5 h-5 text-slate-400" />
+                    <Icon className="w-4 h-4 text-zinc-400" />
                   </div>
-                  <h3 className="font-bold text-base text-slate-900">{item.title}</h3>
-                  <p className="text-xs text-slate-600 leading-relaxed">{item.desc}</p>
+                  <div className="text-[11px] font-bold uppercase text-zinc-400">{s.role}</div>
+                  <h3 className="font-bold text-sm text-[#09090B]">{s.title}</h3>
+                  <p className="text-xs text-zinc-600 leading-relaxed">{s.desc}</p>
                 </div>
               );
             })}
@@ -230,54 +338,28 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Feature Matrix */}
-      <section id="features" className="py-16 px-6 border-b border-slate-200">
+      {/* Feature Grid */}
+      <section id="features" className="py-16 px-6 bg-white border-b border-[#E4E4E7]">
         <div className="max-w-5xl mx-auto space-y-8">
-          <div className="text-center max-w-2xl mx-auto">
-            <h2 className="text-2xl sm:text-3xl font-bold text-slate-950">
-              Everything Needed to Manage a Growing Team
-            </h2>
+          <div className="text-center max-w-xl mx-auto">
+            <h2 className="text-3xl font-black text-[#09090B]">Complete Workforce Intelligence</h2>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {[
-              {
-                icon: Activity,
-                title: "Real-Time Pulse Board",
-                desc: "See who is Active, In Meeting, Idle, or Pending Setup right now with live active apps and root domains.",
-              },
-              {
-                icon: Video,
-                title: "Meeting-Aware Idle Engine",
-                desc: "Checks active audio/mic streams & Zoom/Meet/Teams context so calls are counted as Meeting time instead of Idle.",
-              },
-              {
-                icon: Clock,
-                title: "24h Color-Coded Timelines",
-                desc: "Apache ECharts timeline blocks inspect every hour across Productive, Neutral, Idle, and Unproductive tools.",
-              },
-              {
-                icon: Camera,
-                title: "Privacy-Blurred Screenshots",
-                desc: "Randomized local WebP captures blurred in memory before disk write, pulled full-res on demand over WebRTC.",
-              },
-              {
-                icon: ShieldCheck,
-                title: "200-App Auto Classification",
-                desc: "Pre-classified catalog covering VS Code, Figma, Excel, WeCom, GitHub, YouTube, and custom company rules.",
-              },
-              {
-                icon: CheckCircle2,
-                title: "Timesheets & Manual Approvals",
-                desc: "Automated Clock-In/Out matrix, offline time claims queue, and 1-click CSV + printable PDF payroll exports.",
-              },
+              { icon: Activity, title: "Real-Time Team Pulse", desc: "See who is Working, In Meeting, Idle, or Pending Install at a glance." },
+              { icon: Video, title: "Smart Meeting Detection", desc: "Zoom, Meet, Teams, and active audio calls never count as idle." },
+              { icon: Clock, title: "24-Hour Visual Timelines", desc: "Inspect every minute across Productive, Neutral, Idle, and Distraction categories." },
+              { icon: Camera, title: "Blurred Visual Proof", desc: "Randomized captures blurred locally on device before saving." },
+              { icon: ShieldCheck, title: "Team & Account Control", desc: "Dedicated page to manage employees, roles, and your 6-digit invite code." },
+              { icon: CheckCircle2, title: "1-Click CSV & PDF Payroll", desc: "Export clean Clock-In, Clock-Out, and Productive hours anytime." },
             ].map((f) => {
               const Icon = f.icon;
               return (
-                <div key={f.title} className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-5 space-y-2">
-                  <Icon className="w-5 h-5 text-[#4F46E5]" />
-                  <div className="font-semibold text-sm text-slate-900">{f.title}</div>
-                  <div className="text-xs text-slate-600 leading-relaxed">{f.desc}</div>
+                <div key={f.title} className="p-5 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7] space-y-2">
+                  <Icon className="w-5 h-5 text-[#FF6600]" />
+                  <div className="font-bold text-sm text-[#09090B]">{f.title}</div>
+                  <div className="text-xs text-zinc-600 leading-relaxed">{f.desc}</div>
                 </div>
               );
             })}
@@ -285,32 +367,27 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Bottom CTA (NFYO / 9-Employee Ready) */}
-      <section id="rollout" className="py-16 px-6 bg-[#0F172A] text-white">
-        <div className="max-w-4xl mx-auto text-center space-y-5">
-          <div className="text-xs font-bold uppercase tracking-wider text-indigo-300">
-            Free MVP Plan · Unlimited Workspace Setup
-          </div>
-          <h2 className="text-2xl sm:text-3xl font-bold">
-            Ready to roll out PulseLite to your company today?
-          </h2>
-          <p className="text-sm text-slate-300 max-w-2xl mx-auto">
-            Create your CEO workspace in 60 seconds, pre-add your 9 employees in our guided setup wizard, and
-            track every computer from one browser dashboard. No credit card required.
+      {/* Final CTA */}
+      <section className="py-16 px-6 bg-[#09090B] text-white text-center">
+        <div className="max-w-3xl mx-auto space-y-5">
+          <h2 className="text-3xl font-black">Ready to set up your company today?</h2>
+          <p className="text-sm text-zinc-300">
+            Free MVP access — create your manager account, add your employees, and start tracking in minutes.
           </p>
-          <div className="flex items-center justify-center gap-3 pt-2 flex-wrap">
+          <div className="flex items-center justify-center gap-3 flex-wrap pt-2">
             <Link
               href="/login?mode=create"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#4F46E5] text-white text-sm font-semibold hover:bg-indigo-500"
+              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-[#FF6600] text-white text-sm font-bold hover:bg-[#E55A00]"
             >
-              Create My Company Workspace Now <ArrowRight className="w-4 h-4" />
+              Start Free Company Account <ArrowRight className="w-4 h-4" />
             </Link>
-            <Link
-              href="/download"
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-slate-800 border border-slate-700 text-white text-sm font-semibold hover:bg-slate-700"
+            <button
+              type="button"
+              onClick={() => void handlePreviewDemo()}
+              className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl bg-zinc-900 border border-zinc-700 text-white text-sm font-semibold hover:border-[#FF6600]"
             >
-              <Download className="w-4 h-4" /> View Employee Installers
-            </Link>
+              View Sample Demo
+            </button>
           </div>
         </div>
       </section>

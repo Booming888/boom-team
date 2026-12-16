@@ -96,12 +96,11 @@ export function AddEmployeeModal({
   const setupMsg = addedMember
     ? [
         `Hi ${addedMember.displayName}, welcome to ${orgName} on PulseLite!`,
-        `1. Download & install: ${winUrl}`,
-        `2. Open PulseLite from your system tray and pair using:`,
-        `   - Signaling URL: ${sig}`,
-        `   - 6-Digit Invite Code: ${inviteCode}`,
-        `   - Work Email: ${addedMember.email}`,
-        `Or click 1-click pair after installing: ${deepLink}`,
+        `1. Download & install the desktop app: ${winUrl}`,
+        `2. Open PulseLite from your system tray and enter:`,
+        `   - 6-Digit Company Code: ${inviteCode}`,
+        `   - Your Work Email: ${addedMember.email}`,
+        `Or click this 1-click connect link after installing: ${deepLink}`,
       ].join("\n")
     : "";
 
@@ -122,8 +121,8 @@ export function AddEmployeeModal({
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <UserPlus className="w-4 h-4 text-[#4F46E5]" />
-            <h3 className="font-bold text-base text-slate-900">
+            <UserPlus className="w-4 h-4 text-[#FF6600]" />
+            <h3 className="font-bold text-base text-[#09090B]">
               {addedMember ? "Employee Added — Send Setup Instructions" : "Add New Employee to Workspace"}
             </h3>
           </div>
@@ -202,7 +201,7 @@ export function AddEmployeeModal({
                 type="submit"
                 disabled={saving}
                 data-testid="submit-add-employee"
-                className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#4F46E5] text-white hover:bg-indigo-700"
+                className="px-4 py-2 text-xs font-bold rounded-lg bg-[#FF6600] text-white hover:bg-[#E55A00]"
               >
                 {saving ? "Adding..." : "Add Employee & Generate Setup Link"}
               </button>
@@ -231,7 +230,7 @@ export function AddEmployeeModal({
                 <button
                   type="button"
                   onClick={copyInstructions}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#4F46E5] text-white text-xs font-semibold hover:bg-indigo-700"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
                 >
                   <Copy className="w-3.5 h-3.5" />
                   {copied ? "Copied!" : "Copy Setup Message"}
