@@ -21,7 +21,7 @@ export type ProductivityScore = z.infer<typeof ProductivityScoreSchema>;
 export const TrackingPolicySchema = z.object({
   mode: z.enum(["visible", "silent"]).default("silent"),
   idleThresholdSec: z.number().int().min(60).max(3600).default(300),
-  screenshotIntervalSec: z.number().int().min(0).max(3600).default(600),
+  screenshotIntervalSec: z.number().int().min(0).max(3600).default(900),
   blurEnabled: z.boolean().default(false),
   retentionDays: z.number().int().min(7).max(365).default(90),
   workStart: z.string().default("09:00"),

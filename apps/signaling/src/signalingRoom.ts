@@ -243,10 +243,19 @@ export class SignalingRoom implements DurableObject {
         );
       }
 
-      // Rolling 35-day edge cache prune to support Today / Week / Past Month views
+      // Keep 35-day intervals cache; keep DO screenshot buffer to 7 days & <=200 thumbnails/employee
       const cutoff = now - 35 * 86400;
+      const shotCutoff = now - 7 * 86400;
       sql.exec("DELETE FROM synced_intervals WHERE started_at < ?", cutoff);
-      sql.exec("DELETE FROM synced_screenshots WHERE captured_at < ?", cutoff);
+      sql.exec("DELETE FROM synced_screenshots WHERE captured_at < ?", shotCutoff);
+      sql.exec(
+        `DELETE FROM synced_screenshots
+         WHERE employee_id = ? AND id NOT IN (
+           SELECT id FROM synced_screenshots WHERE employee_id = ? ORDER BY captured_at DESC LIMIT 200
+         )`,
+        claims.sub,
+        claims.sub
+      );
 
       this.broadcastPeerLists();
       return Response.json({ ok: true, syncedAt: now });
@@ -350,7 +359,7 @@ export class SignalingRoom implements DurableObject {
 
       const rawShots = sql
         .exec(
-          "SELECT id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64 FROM synced_screenshots WHERE captured_at > ? ORDER BY captured_at ASC LIMIT 80",
+          "SELECT id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64 FROM synced_screenshots WHERE captured_at > ? ORDER BY captured_at ASC LIMIT 81",
           sinceShot
         )
         .toArray() as Array<{
@@ -363,7 +372,10 @@ export class SignalingRoom implements DurableObject {
         thumb_base64: string | null;
       }>;
 
-      const screenshots = rawShots
+      const hasMoreShots = rawShots.length > 80;
+      const slicedShots = hasMoreShots ? rawShots.slice(0, 80) : rawShots;
+
+      const screenshots = slicedShots
         .filter((s) => allowedIds.has(s.employee_id) || viewerRole === "owner" || viewerRole === "admin")
         .map((s) => ({
           id: s.id,
@@ -403,7 +415,14 @@ export class SignalingRoom implements DurableObject {
           updatedAt: m.updated_at,
         }));
 
-      return Response.json({ ok: true, hasMore, peers, intervals, screenshots, manualRequests });
+      return Response.json({
+        ok: true,
+        hasMore: hasMore || hasMoreShots,
+        peers,
+        intervals,
+        screenshots,
+        manualRequests,
+      });
     }
 
     if (req.headers.get("Upgrade") !== "websocket") {

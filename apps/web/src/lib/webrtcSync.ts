@@ -91,12 +91,20 @@ export class WebRTCSyncManager {
       let committedAny = false;
       let hasMore = true;
 
-      const wms = await db.watermarks.toArray();
+      const [wms, memberCount] = await Promise.all([
+        db.watermarks.toArray(),
+        db.members.count(),
+      ]);
       const ivTimestamps = wms.map((w) => w.lastSyncedIntervalAt).filter((n) => n > 0);
-      // Wait for at least 1 active watermark; re-poll last 3 minutes so active minute updates flow live
+      const shotTimestamps = wms.map((w) => w.lastSyncedScreenshotAt).filter((n) => n > 0);
       let cursorSince =
-        ivTimestamps.length > 0 ? Math.max(0, Math.min(...ivTimestamps) - 180) : 0;
-      let cursorShotTs = wms.reduce((acc, w) => Math.max(acc, w.lastSyncedScreenshotAt), 0);
+        wms.length >= Math.max(1, memberCount) && ivTimestamps.length === wms.length && ivTimestamps.length > 0
+          ? Math.max(0, Math.min(...ivTimestamps) - 180)
+          : 0;
+      let cursorShotTs =
+        wms.length >= Math.max(1, memberCount) && shotTimestamps.length === wms.length && shotTimestamps.length > 0
+          ? Math.max(0, Math.min(...shotTimestamps) - 60)
+          : 0;
 
       while (hasMore && loops < 25) {
         loops += 1;

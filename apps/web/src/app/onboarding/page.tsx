@@ -24,7 +24,7 @@ import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote } from "@/lib/orgAp
 import { useWorkspace } from "@/lib/workspaceContext";
 
 const WINDOWS_EXE_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.3/BOOM-TEAM_1.1.3_x64-setup.exe";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.4/BOOM-TEAM_1.1.4_x64-setup.exe";
 const MAC_DMG_URL =
   "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.0/BOOM-TEAM_1.1.0_universal.dmg";
 
@@ -37,7 +37,7 @@ export default function OnboardingPage() {
   const [workStart, setWorkStart] = useState("09:00");
   const [workEnd, setWorkEnd] = useState("18:00");
   const [idleSec, setIdleSec] = useState(300);
-  const [shotSec, setShotSec] = useState(600);
+  const [shotSec, setShotSec] = useState(900);
   const [blurEnabled, setBlurEnabled] = useState(false);
 
   const [newEmpCode, setNewEmpCode] = useState("");

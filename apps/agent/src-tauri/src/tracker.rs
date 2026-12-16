@@ -1,6 +1,6 @@
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, Notify};
 use url::Url;
 
 use crate::db::{DbWriteCmd, VaultHandle};
@@ -18,6 +18,8 @@ pub struct LiveTrackerState {
     pub idle_sec: u64,
     pub selected_project_id: Option<String>,
     pub selected_task_id: Option<String>,
+    pub last_screenshot_at: i64,
+    pub capture_notify: Arc<Notify>,
 }
 
 impl Default for LiveTrackerState {
@@ -33,6 +35,8 @@ impl Default for LiveTrackerState {
             idle_sec: 0,
             selected_project_id: None,
             selected_task_id: None,
+            last_screenshot_at: 0,
+            capture_notify: Arc::new(Notify::new()),
         }
     }
 }
@@ -379,7 +383,8 @@ pub fn spawn_tracker_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTracker
                 vault.classify_activity(proc_name.as_deref(), domain.as_deref());
             let proj_id = manual_proj.or(auto_proj);
 
-            {
+            let now_unix = chrono::Utc::now().timestamp();
+            let trigger_capture_notify = {
                 let mut st = live_state.write().unwrap();
                 st.current_state = state.clone();
                 st.current_app = proc_name.clone();
@@ -387,9 +392,17 @@ pub fn spawn_tracker_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTracker
                 st.current_title = win_title.clone();
                 st.current_url = full_url.clone();
                 st.idle_sec = idle_sec;
+                if score < 0 && state != "idle" && now_unix - st.last_screenshot_at >= 120 {
+                    st.last_screenshot_at = now_unix;
+                    Some(st.capture_notify.clone())
+                } else {
+                    None
+                }
+            };
+            if let Some(notify) = trigger_capture_notify {
+                notify.notify_one();
             }
 
-            let now_unix = chrono::Utc::now().timestamp();
             let bucket_ts = (now_unix / 60) * 60;
             let (ack, _rx) = oneshot::channel();
             let _ = vault

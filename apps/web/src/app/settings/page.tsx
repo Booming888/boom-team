@@ -40,7 +40,7 @@ export default function SettingsPage() {
   const [unclassified, setUnclassified] = useState<UnclassifiedItem[]>([]);
   const [search, setSearch] = useState("");
   const [idleSec, setIdleSec] = useState(300);
-  const [shotSec, setShotSec] = useState(600);
+  const [shotSec, setShotSec] = useState(900);
   const [blurEnabled, setBlurEnabled] = useState(false);
   const [retentionDays, setRetentionDays] = useState(90);
   const [mode, setMode] = useState<"visible" | "silent">("visible");

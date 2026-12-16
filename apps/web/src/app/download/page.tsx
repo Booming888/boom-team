@@ -11,12 +11,12 @@ import { useWorkspace } from "@/lib/workspaceContext";
 type OsTarget = "windows" | "macos" | "linux";
 
 const WINDOWS_EXE_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.3/BOOM-TEAM_1.1.3_x64-setup.exe";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.4/BOOM-TEAM_1.1.4_x64-setup.exe";
 const MAC_DMG_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.3/BOOM-TEAM_1.1.3_universal.dmg";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.4/BOOM-TEAM_1.1.4_universal.dmg";
 const RELEASES_BASE =
   process.env.NEXT_PUBLIC_AGENT_RELEASES_BASE_URL ||
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.3";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.4";
 
 export default function DownloadPage() {
   const { tx } = useI18n();
@@ -35,8 +35,8 @@ export default function DownloadPage() {
   const INSTALLERS: Record<OsTarget, { label: string; file: string; dlName: string; url: string; note: string }> = {
     windows: {
       label: "Windows 10 / 11 (x64)",
-      file: "BOOM-TEAM_1.1.3_x64-setup.exe",
-      dlName: "BOOM-TEAM_1.1.3_x64-setup.exe",
+      file: "BOOM-TEAM_1.1.4_x64-setup.exe",
+      dlName: "BOOM-TEAM_1.1.4_x64-setup.exe",
       url: WINDOWS_EXE_URL,
       note: tx(
         "Includes EN / 简中 / 繁中 tray app, Company ID + Employee ID pairing, and active window tracking.",

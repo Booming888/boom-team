@@ -75,6 +75,7 @@ fn capture_and_save_blocking(
 
 pub fn spawn_capture_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTrackerState>>) {
     tokio::spawn(async move {
+        let notify = live_state.read().unwrap().capture_notify.clone();
         let mut first_run = true;
         loop {
             let policy = vault.get_policy();
@@ -90,9 +91,12 @@ pub fn spawn_capture_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTracker
             } else {
                 let max_wait = (interval_sec as u64).max(60);
                 let mut rng = rand::thread_rng();
-                rng.gen_range(60..=max_wait)
+                rng.gen_range(120..=max_wait.max(120))
             };
-            tokio::time::sleep(Duration::from_secs(wait_secs)).await;
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(wait_secs)) => {}
+                _ = notify.notified() => {}
+            }
 
             let (skip, app, dom) = {
                 let st = live_state.read().unwrap();
@@ -114,6 +118,9 @@ pub fn spawn_capture_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTracker
                 })
                 .await
             {
+                if let Ok(mut st) = live_state.write() {
+                    st.last_screenshot_at = captured_at;
+                }
                 let (ack, _rx) = oneshot::channel();
                 let _ = vault
                     .tx

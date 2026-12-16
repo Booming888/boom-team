@@ -19,7 +19,7 @@ impl Default for PolicyConfig {
         Self {
             mode: "silent".into(),
             idle_threshold_sec: 300,
-            screenshot_interval_sec: 600,
+            screenshot_interval_sec: 900,
             blur_enabled: false,
             retention_days: 90,
         }
