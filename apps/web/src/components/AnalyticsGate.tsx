@@ -3,11 +3,12 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowRight, CheckCircle2, CreditCard, Lock, Play, Rocket } from "lucide-react";
+import { ArrowRight, CheckCircle2, CreditCard, ExternalLink, Lock, Play, Rocket, ShieldCheck } from "lucide-react";
 import { GuidedArrow } from "./GuidedArrow";
+import { buildGumroadCheckoutUrl } from "@/lib/db";
 import { useI18n } from "@/lib/i18n";
 import { pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
-import { getTrialStatus } from "@/lib/subscription";
+import { getTrialStatus, GUMROAD_CHECKOUT_URL } from "@/lib/subscription";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 interface Props {
@@ -31,37 +32,84 @@ export function AnalyticsGate({ children, requireSetup = true }: Props) {
   const trial = getTrialStatus(session, simulatorActive);
   const bypassTrialLock = pathname === "/billing" || pathname === "/team";
 
-  if (trial.trialExpired && !bypassTrialLock) {
+  if ((trial.trialExpired || trial.subscriptionStatus === "past_due") && !bypassTrialLock) {
+    const recommendedSeats = Math.max(
+      1,
+      session?.expectedSeats ?? 0,
+      members.filter((m) => m.role !== "owner" || Boolean(m.deviceId)).length || 5
+    );
+    const dynamicCheckoutUrl = buildGumroadCheckoutUrl({
+      productUrl: GUMROAD_CHECKOUT_URL,
+      quantity: recommendedSeats,
+      email: session?.currentUser?.email,
+      workspaceId: session?.orgId,
+    });
+    const isPastDue = trial.subscriptionStatus === "past_due";
+
     return (
-      <div className="max-w-xl mx-auto mt-8 bg-white border border-rose-200 rounded-2xl p-6 sm:p-8 text-center space-y-4 shadow-sm">
-        <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 grid place-items-center mx-auto">
+      <div
+        data-testid="trial-end-paywall"
+        className="max-w-xl mx-auto mt-8 bg-white border border-rose-200 rounded-2xl p-6 sm:p-8 text-center space-y-4 shadow-sm"
+      >
+        <div className="w-12 h-12 rounded-2xl bg-[#FEE2E2] text-[#EF4444] grid place-items-center mx-auto">
           <CreditCard className="w-6 h-6" />
         </div>
         <h1 className="text-xl font-black text-[#09090B]">
-          {tx(
-            "Your 7-Day Free Trial Has Ended",
-            "您的 7 天免费试用已结束（第 8 天起需订阅）",
-            "您的 7 天免費試用已結束（第 8 天起需訂閱）"
-          )}
+          {isPastDue
+            ? tx(
+                "Subscription Payment Past Due",
+                "订阅扣款失败，请更新付款方式",
+                "訂閱扣款失敗，請更新付款方式"
+              )
+            : tx(
+                "Your 7-Day Free Trial Has Ended",
+                "您的 7 天免费试用已结束（第 8 天起需订阅）",
+                "您的 7 天免費試用已結束（第 8 天起需訂閱）"
+              )}
         </h1>
         <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed max-w-md mx-auto">
           {tx(
-            "Subscribe via Gumroad and enter your License Key in Subscription & Billing to unlock live employee tracking.",
-            "请前往 Gumroad 订阅并在“订阅与计费”中输入授权密钥，即可立即恢复团队实时监控与深度分析。",
-            "請前往 Gumroad 訂閱並在「訂閱與計費」中輸入授權金鑰，即可立即恢復團隊即時監控與深度分析。"
+            "100% of your company history, employee timelines, and screenshots are safely preserved. Activate your Gumroad seats to resume live analytics immediately.",
+            "您的全部历史记录、员工时间轴与截图证据均已 100% 完整保留。完成 Gumroad 订阅后即可立即恢复实时效率监控。",
+            "您的全部歷史紀錄、員工時間軸與截圖證據均已 100% 完整保留。完成 Gumroad 訂閱後即可立即恢復即時效率監控。"
           )}
         </p>
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#DCFCE7] text-[#15803D] text-[11px] font-bold">
+          <ShieldCheck className="w-3.5 h-3.5" />
+          {tx("Zero Data Loss — All Records Intact", "零数据丢失 — 全部企业数据已安全保留", "零資料遺失 — 全部企業資料已安全保留")}
+        </div>
         <div className="pt-2 flex flex-col items-center gap-3">
           <GuidedArrow
             direction="down"
-            label={tx("Activate Plan to Continue", "点击前往激活订阅", "點擊前往啟用訂閱")}
+            label={tx(
+              `Unlock ${recommendedSeats} Employee Seats via Gumroad`,
+              `前往 Gumroad 解锁 ${recommendedSeats} 个员工席位`,
+              `前往 Gumroad 解鎖 ${recommendedSeats} 個員工席位`
+            )}
           />
-          <Link
-            href="/billing"
-            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-2.5 rounded-xl bg-[#FF6600] text-white text-sm font-bold hover:bg-[#e55b00]"
-          >
-            {tx("Go to Subscription & Billing", "前往订阅与计费", "前往訂閱與計費")} <ArrowRight className="w-4 h-4" />
-          </Link>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 w-full">
+            <a
+              href={dynamicCheckoutUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="paywall-gumroad-cta"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-2.5 rounded-xl bg-[#FF6600] text-white text-sm font-bold hover:bg-[#e55b00] w-full sm:w-auto tabular-nums"
+            >
+              {tx(
+                `Subscribe ${recommendedSeats} Seats ($${recommendedSeats * 10}/mo)`,
+                `订阅 ${recommendedSeats} 席位 ($${recommendedSeats * 10}/月)`,
+                `訂閱 ${recommendedSeats} 席位 ($${recommendedSeats * 10}/月)`
+              )}
+              <ExternalLink className="w-4 h-4" />
+            </a>
+            <Link
+              href="/billing"
+              data-testid="paywall-billing-link"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-5 py-2.5 rounded-xl border border-[#E5E7EB] bg-white text-xs sm:text-sm font-bold text-[#09090B] hover:border-[#FF6600] w-full sm:w-auto"
+            >
+              {tx("Enter License Key", "输入授权密钥", "輸入授權金鑰")} <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
         </div>
       </div>
     );

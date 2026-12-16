@@ -152,3 +152,19 @@
   - `pnpm lint`: 0 violations across 60 TypeScript/TSX files.
   - `pnpm test`: 11/11 tests passed.
   - `pnpm build`: all 4 packages built + 18 static routes exported cleanly.
+
+
+---
+
+## V3 Phase 4 — P1 Guided 4-Step Onboarding Launchpad, Reverse-Trial & Gumroad Paywall
+- **Delivered:**
+  - `apps/web/src/app/onboarding/page.tsx`: Persisted 4-step Business Owner Launchpad (`expectedSeats`, `onboardingStep`, `onboardingCompletedAt` synced to Dexie & Worker), Step 1 Workspace & Team Size presets, Step 2 Add/Invite Employee + v1.1.4 installers + 1-click Invite Kit, Step 3 Live Heartbeat verifier + 1-click `"Preview with Sample Data"`, Step 4 Optional Gumroad Checkout pre-filled with `N` seats (`wanted=true&quantity=N&email=...&workspace_id=...`). Animated `GuidedArrow` cues vanish automatically upon step completion.
+  - `apps/web/src/app/billing/page.tsx`: Centralized `buildGumroadCheckoutUrl` injecting `quantity`, `email`, and `workspace_id`, pre-filled from `expectedSeats` / tracked employees.
+  - `apps/web/src/components/AnalyticsGate.tsx`: Graceful Trial-End / Past-Due Paywall (`data-testid="trial-end-paywall"`) preserving 100% of stored user data with pre-filled dynamic Gumroad checkout CTA and `/billing` license key fallback.
+  - `apps/web/src/components/AppShell.tsx`: Reverse-trial Top Status Banner upgraded with pre-filled Gumroad `"Upgrade (N Seats)"` link + conditional `"Super Admin"` sidebar link when `isSuperAdmin` is true.
+  - `apps/web/src/components/AddEmployeeModal.tsx` & `apps/web/src/lib/demoSandbox.ts`: Explicit `isSuperAdmin: false` on all `OrgMember` literals for strict schema compatibility.
+- **Verification Gate (`exit 0`):**
+  - `pnpm typecheck`: 5/5 packages passed.
+  - `pnpm lint`: 0 violations across 60 TypeScript/TSX files.
+  - `pnpm test`: 11/11 tests passed (`@pulselite/protocol`: 8/8, `@pulselite/signaling`: 3/3).
+  - `pnpm build`: all 4 packages built + 18 static Next.js routes exported cleanly.

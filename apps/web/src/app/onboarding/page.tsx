@@ -1,15 +1,20 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
   Copy,
+  CreditCard,
   Download,
+  ExternalLink,
+  Play,
+  Radio,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Users,
 } from "lucide-react";
@@ -19,9 +24,14 @@ import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { GuidedArrow } from "@/components/GuidedArrow";
 import { SectionTabs } from "@/components/SectionTabs";
 import { useToast } from "@/components/ToastProvider";
-import { db } from "@/lib/db";
+import {
+  buildGumroadCheckoutUrl,
+  calculateSubscriptionPricing,
+  db,
+} from "@/lib/db";
 import { useI18n } from "@/lib/i18n";
 import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
+import { getTrialStatus, GUMROAD_CHECKOUT_URL } from "@/lib/subscription";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 const WINDOWS_EXE_URL =
@@ -29,37 +39,81 @@ const WINDOWS_EXE_URL =
 const MAC_DMG_URL =
   "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.4/BOOM-TEAM_1.1.4_universal.dmg";
 
+const TEAM_SIZE_PRESETS = [3, 5, 10, 25, 50];
+
 export default function OnboardingPage() {
   const router = useRouter();
   const { tx } = useI18n();
   const { pushToast } = useToast();
-  const { session, members, livePeers, simulatorActive, demoSandbox, completeWorkspaceSetup, refreshVault, bumpDemoVersion, vaultVersion } =
-    useWorkspace();
+  const {
+    session,
+    members,
+    livePeers,
+    simulatorActive,
+    demoSandbox,
+    enterDemoMode,
+    completeWorkspaceSetup,
+    refreshVault,
+    bumpDemoVersion,
+    vaultVersion,
+  } = useWorkspace();
+
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [stepInitialized, setStepInitialized] = useState(false);
+
+  // Step 1: Workspace Name, Expected Team Size N & Policy Defaults
+  const [workspaceName, setWorkspaceName] = useState("");
+  const [expectedSeats, setExpectedSeats] = useState<number>(5);
+  const [showAdvancedPolicy, setShowAdvancedPolicy] = useState(false);
   const [workStart, setWorkStart] = useState("09:00");
   const [workEnd, setWorkEnd] = useState("18:00");
   const [idleSec, setIdleSec] = useState(300);
   const [shotSec, setShotSec] = useState(900);
   const [blurEnabled, setBlurEnabled] = useState(false);
 
+  // Step 2: Add / Invite Employees
   const [newEmpCode, setNewEmpCode] = useState("");
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newTeam, setNewTeam] = useState("Sales");
   const [bulkText, setBulkText] = useState("");
+
+  // Step 4: Optional Gumroad Subscription
+  const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">("monthly");
+  const [checkoutSeats, setCheckoutSeats] = useState<number>(5);
+
   const [statusMsg, setStatusMsg] = useState("");
   const [copiedId, setCopiedId] = useState("");
   const [saving, setSaving] = useState(false);
+  const [step1Saved, setStep1Saved] = useState(false);
 
   useEffect(() => {
-    if (session?.policy) {
+    if (!session) return;
+    setWorkspaceName(session.orgName || "");
+    const initialSeats = Math.max(
+      1,
+      session.expectedSeats ?? Math.max(5, members.length)
+    );
+    setExpectedSeats(initialSeats);
+    setCheckoutSeats(initialSeats);
+    if (session.policy) {
       setWorkStart(session.policy.workStart || "09:00");
       setWorkEnd(session.policy.workEnd || "18:00");
       setIdleSec(session.policy.idleThresholdSec);
       setShotSec(session.policy.screenshotIntervalSec);
       setBlurEnabled(session.policy.blurEnabled);
     }
-  }, [session, vaultVersion]);
+    if (!stepInitialized) {
+      const persisted = session.onboardingStep;
+      if (persisted && persisted >= 1 && persisted <= 4) {
+        setStep(persisted as 1 | 2 | 3 | 4);
+      }
+      if ((persisted ?? 1) > 1 || session.setupCompleted) {
+        setStep1Saved(true);
+      }
+      setStepInitialized(true);
+    }
+  }, [session, vaultVersion, members.length, stepInitialized]);
 
   useEffect(() => {
     if (!newEmpCode) {
@@ -68,15 +122,64 @@ export default function OnboardingPage() {
   }, [members.length, newEmpCode]);
 
   const companyId = session?.inviteCode || "";
-  const orgName = session?.orgName || "Your Company";
+  const orgName = workspaceName.trim() || session?.orgName || "Your Company";
   const employeesOnly = members.filter((m) => m.id !== session?.currentUser.id);
-  const onlineIds = new Set(livePeers.map((p) => p.employeeId));
+  const onlineIds = useMemo(() => new Set(livePeers.map((p) => p.employeeId)), [livePeers]);
+  const pairedOrOnlineCount = useMemo(
+    () =>
+      members.filter((m) => Boolean(m.deviceId) || onlineIds.has(m.id)).length,
+    [members, onlineIds]
+  );
+  const liveDataFlowing = livePeers.length > 0 || pairedOrOnlineCount > 0;
 
-  async function savePolicyStep() {
+  const trial = getTrialStatus(session, simulatorActive);
+  const pricing = calculateSubscriptionPricing(checkoutSeats, billingCycle);
+  const gumroadDynamicUrl = buildGumroadCheckoutUrl({
+    productUrl: GUMROAD_CHECKOUT_URL,
+    quantity: pricing.seatCount,
+    email: session?.currentUser?.email,
+    workspaceId: session?.orgId,
+  });
+
+  // Step completion flags (drive animated GuidedArrow visibility — arrows disappear automatically once done!)
+  const step1Done = step1Saved || (session?.onboardingStep ?? 1) >= 2 || Boolean(session?.setupCompleted);
+  const step2Done = employeesOnly.length > 0;
+  const step3Done = liveDataFlowing || simulatorActive;
+  const step4Done = Boolean(session?.onboardingCompletedAt) || Boolean(session?.setupCompleted) || trial.isPaid;
+
+  async function persistOnboardingState(patch: {
+    orgName?: string;
+    expectedSeats?: number;
+    onboardingStep?: number;
+    onboardingCompletedAt?: number | null;
+    setupCompleted?: boolean;
+    policy?: NonNullable<typeof session>["policy"];
+  }) {
+    if (!session) return;
+    if (simulatorActive && demoSandbox) {
+      if (patch.orgName !== undefined) demoSandbox.session.orgName = patch.orgName;
+      if (patch.expectedSeats !== undefined) demoSandbox.session.expectedSeats = patch.expectedSeats;
+      if (patch.onboardingStep !== undefined) demoSandbox.session.onboardingStep = patch.onboardingStep;
+      if (patch.onboardingCompletedAt !== undefined) {
+        demoSandbox.session.onboardingCompletedAt = patch.onboardingCompletedAt;
+      }
+      if (patch.setupCompleted !== undefined) demoSandbox.session.setupCompleted = patch.setupCompleted;
+      if (patch.policy !== undefined) demoSandbox.session.policy = patch.policy;
+      bumpDemoVersion();
+      return;
+    }
+    await db.sessions.update("active", patch);
+    await pushCurrentVaultConfigToRemote();
+    await refreshVault();
+  }
+
+  async function saveStep1AndContinue() {
     if (!session) return;
     setSaving(true);
     setStatusMsg("");
     try {
+      const cleanSeats = Math.max(1, Math.min(10000, Math.floor(expectedSeats || 5)));
+      const cleanName = workspaceName.trim() || session.orgName;
       const nextPolicy = {
         ...session.policy,
         workStart,
@@ -85,18 +188,24 @@ export default function OnboardingPage() {
         screenshotIntervalSec: shotSec,
         blurEnabled,
       };
-      if (simulatorActive && demoSandbox) {
-        demoSandbox.session.policy = nextPolicy;
-        bumpDemoVersion();
-        pushToast(tx("Tracking policy saved (Demo Sandbox).", "追踪策略已保存（演示模式）。", "追蹤策略已儲存（展示模式）。"), "success");
-        setStep(3);
-        return;
-      }
-      await db.sessions.update("active", { policy: nextPolicy });
-      await pushCurrentVaultConfigToRemote();
-      await refreshVault();
-      pushToast(tx("Tracking policy saved and synced.", "追踪策略已保存并同步。", "追蹤策略已儲存並同步。"), "success");
-      setStep(3);
+      await persistOnboardingState({
+        orgName: cleanName,
+        expectedSeats: cleanSeats,
+        onboardingStep: Math.max(2, session.onboardingStep ?? 1),
+        policy: nextPolicy,
+      });
+      setExpectedSeats(cleanSeats);
+      setCheckoutSeats(cleanSeats);
+      setStep1Saved(true);
+      pushToast(
+        tx(
+          `Workspace saved (${cleanSeats} expected seats).`,
+          `工作区已保存（预计 ${cleanSeats} 名员工）。`,
+          `工作區已儲存（預計 ${cleanSeats} 位員工）。`
+        ),
+        "success"
+      );
+      setStep(2);
     } finally {
       setSaving(false);
     }
@@ -109,7 +218,13 @@ export default function OnboardingPage() {
     const nm = newName.trim();
     const em = newEmail.trim().toLowerCase();
     if (!nm || !code) {
-      setStatusMsg("Please enter both Employee ID and Employee Name.");
+      setStatusMsg(
+        tx(
+          "Please enter both Employee ID and Employee Name.",
+          "请同时输入员工编号与姓名。",
+          "請同時輸入員工編號與姓名。"
+        )
+      );
       return;
     }
     if (members.some((m) => (m.employeeCode || "").trim().toUpperCase() === code)) {
@@ -124,6 +239,7 @@ export default function OnboardingPage() {
       role: "employee",
       teamId: newTeam.trim() || "default",
       joinedAt: Math.floor(Date.now() / 1000),
+      isSuperAdmin: false,
     };
     if (simulatorActive && demoSandbox) {
       demoSandbox.members.push(member);
@@ -131,7 +247,7 @@ export default function OnboardingPage() {
       setNewEmail("");
       setNewEmpCode(`EMP-${String(members.length + 2).padStart(3, "0")}`);
       bumpDemoVersion();
-      pushToast(tx(`Added ${member.displayName} (${code}).`, `已添加员工 ${member.displayName} (${code})。`, `已新增員工 ${member.displayName} (${code})。`), "success");
+      pushToast(tx(`Added ${member.displayName} (${code}).`, `已添加 ${member.displayName} (${code})。`, `已新增 ${member.displayName} (${code})。`), "success");
       return;
     }
     await db.members.put(member);
@@ -139,7 +255,7 @@ export default function OnboardingPage() {
     setNewEmail("");
     setNewEmpCode(`EMP-${String(members.length + 2).padStart(3, "0")}`);
     await refreshVault();
-    pushToast(tx(`Added ${member.displayName} (${code}).`, `已添加员工 ${member.displayName} (${code})。`, `已新增員工 ${member.displayName} (${code})。`), "success");
+    pushToast(tx(`Added ${member.displayName} (${code}).`, `已添加 ${member.displayName} (${code})。`, `已新增 ${member.displayName} (${code})。`), "success");
   }
 
   async function importBulkEmployees() {
@@ -157,7 +273,6 @@ export default function OnboardingPage() {
     for (const line of lines) {
       const parts = line.split(/[,\t;]+/).map((s) => s.trim());
       if (parts.length < 2) continue;
-      // Format: Employee ID, Name, Department, [Optional Email]
       const rawCode = parts[0].toUpperCase().replace(/\s+/g, "-");
       const nm = parts[1];
       const team = parts[2] || "default";
@@ -174,6 +289,7 @@ export default function OnboardingPage() {
         role: "employee",
         teamId: team,
         joinedAt: Math.floor(Date.now() / 1000),
+        isSuperAdmin: false,
       });
     }
     if (toAdd.length) {
@@ -186,7 +302,11 @@ export default function OnboardingPage() {
         setBulkText("");
         await refreshVault();
       }
-      const msg = tx(`Added ${toAdd.length} employees to roster.`, `已批量导入 ${toAdd.length} 名员工。`, `已批次匯入 ${toAdd.length} 名員工。`);
+      const msg = tx(
+        `Added ${toAdd.length} employees to roster.`,
+        `已批量导入 ${toAdd.length} 名员工。`,
+        `已批次匯入 ${toAdd.length} 名員工。`
+      );
       setStatusMsg(msg);
       pushToast(msg, "success");
     }
@@ -213,20 +333,45 @@ export default function OnboardingPage() {
     await refreshVault();
   }
 
-  async function saveRosterAndContinue() {
+  async function saveStep2AndContinue() {
     setSaving(true);
     try {
-      if (simulatorActive) {
-        setStep(4);
-        return;
+      const targetSeats = Math.max(expectedSeats, employeesOnly.length || 1);
+      setCheckoutSeats(targetSeats);
+      await persistOnboardingState({
+        expectedSeats: targetSeats,
+        onboardingStep: Math.max(3, session?.onboardingStep ?? 2),
+      });
+      setStep(3);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function refreshConnectionStatus() {
+    setSaving(true);
+    try {
+      if (!simulatorActive) {
+        await pullRemoteOrgConfig();
+        await refreshVault();
       }
-      const res = await pushCurrentVaultConfigToRemote();
-      const msg = res.ok
-        ? tx("Roster & policy synced to server.", "员工名单与策略已同步至云端。", "員工名單與策略已同步至雲端。")
-        : `Saved locally (${res.error || ""})`;
-      setStatusMsg(msg);
-      pushToast(msg, res.ok ? "success" : "warning");
-      await refreshVault();
+      pushToast(
+        liveDataFlowing
+          ? tx("Live workstation telemetry detected!", "已检测到员工电脑实时回传数据！", "已偵測到員工電腦即時回傳資料！")
+          : tx("Checked for live heartbeats. Install the desktop agent on 1 PC or try Sample Data.", "已检查连接状态。请在 1 台电脑安装客户端，或点击体验示例数据。", "已檢查連線狀態。請在 1 台電腦安裝客戶端，或點擊體驗範例資料。"),
+        liveDataFlowing ? "success" : "info"
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function goToStep4() {
+    setSaving(true);
+    try {
+      await persistOnboardingState({
+        onboardingStep: 4,
+      });
       setStep(4);
     } finally {
       setSaving(false);
@@ -236,98 +381,134 @@ export default function OnboardingPage() {
   async function finishSetupAndOpenDashboard() {
     setSaving(true);
     try {
+      const now = Math.floor(Date.now() / 1000);
       await completeWorkspaceSetup();
-      await pushCurrentVaultConfigToRemote();
+      await persistOnboardingState({
+        expectedSeats: Math.max(1, checkoutSeats),
+        onboardingStep: 4,
+        onboardingCompletedAt: now,
+        setupCompleted: true,
+      });
       router.push("/dashboard");
     } finally {
       setSaving(false);
     }
   }
 
-  async function refreshConnectionStatus() {
-    await pullRemoteOrgConfig();
-    await refreshVault();
-    setStatusMsg("Refreshed paired computer status.");
-  }
-
   function copyEmployeeInvite(m: OrgMember) {
-    const winUrl = WINDOWS_EXE_URL;
-    const macUrl = MAC_DMG_URL;
     const empCode = m.employeeCode || m.email || m.id;
     const deepLink = `boomteam://pair?company=${encodeURIComponent(companyId)}&emp=${encodeURIComponent(empCode)}`;
     const txt = [
-      `Hi ${m.displayName} — please set up BOOM TEAM for ${orgName}:`,
-      `• Windows installer: ${winUrl}`,
-      `• macOS installer: ${macUrl}`,
-      `• Open BOOM TEAM Agent from your system tray and enter:`,
-      `  - Company Account ID: ${companyId}`,
-      `  - Your Employee ID: ${empCode}`,
-      `• Or click 1-Click Connect after installing: ${deepLink}`,
+      `Hi ${m.displayName} — please install BOOM TEAM Desktop Tracker for ${orgName}:`,
+      `• Windows installer (v1.1.4): ${WINDOWS_EXE_URL}`,
+      `• macOS installer (v1.1.4): ${MAC_DMG_URL}`,
+      `• Enter Company Account ID: ${companyId}  |  Employee ID: ${empCode}`,
+      `• Or 1-Click Connect after install: ${deepLink}`,
     ].join("\n");
     void navigator.clipboard.writeText(txt);
     setCopiedId(m.id);
-    pushToast(tx(`Copied setup message for ${m.displayName}.`, `已复制 ${m.displayName} 的安装配对指引。`, `已複製 ${m.displayName} 的安裝配對指引。`), "success");
+    pushToast(
+      tx(
+        `Copied install & pair kit for ${m.displayName}.`,
+        `已复制 ${m.displayName} 的安装配对指引。`,
+        `已複製 ${m.displayName} 的安裝配對指引。`
+      ),
+      "success"
+    );
     setTimeout(() => setCopiedId(""), 2000);
   }
+
+  const stepsMeta = [
+    {
+      num: 1 as const,
+      title: tx("1. Workspace & Team Size", "1. 工作区与团队规模", "1. 工作區與團隊規模"),
+      done: step1Done,
+    },
+    {
+      num: 2 as const,
+      title: tx("2. Add Employee & Install", "2. 添加员工与下载客户端", "2. 新增員工與下載客戶端"),
+      done: step2Done,
+    },
+    {
+      num: 3 as const,
+      title: tx("3. Verify Live Data", "3. 验证实时数据回传", "3. 驗證即時資料回傳"),
+      done: step3Done,
+    },
+    {
+      num: 4 as const,
+      title: tx("4. Activate Plan / Launch", "4. 订阅激活 / 开启看板", "4. 訂閱啟用 / 開啟看板"),
+      done: step4Done,
+    },
+  ];
+
+  const completedCount = stepsMeta.filter((s) => s.done).length;
 
   return (
     <AppShell>
       <AnalyticsGate requireSetup={false}>
-        <div className="max-w-4xl mx-auto space-y-5">
+        <div className="max-w-4xl mx-auto space-y-5" data-testid="onboarding-launchpad">
           <SectionTabs group="workspace" />
-          <div className="flex items-center justify-between flex-wrap gap-3">
-            <div>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FFF3EB] text-[#FF6600] text-[11px] font-bold">
-                {tx("GUIDED COMPANY SETUP", "公司引导式设置", "公司引導式設定")}
-              </span>
-              <h1 className="text-xl sm:text-2xl font-bold text-[#09090B] mt-1">
-                {tx(`Set Up ${orgName} in 4 Simple Steps`, `4 步完成 ${orgName} 的团队设置`, `4 步完成 ${orgName} 的團隊設定`)}
-              </h1>
-              <p className="text-xs sm:text-sm text-zinc-500 mt-0.5">
-                {tx(
-                  "Follow the orange arrow at each step to configure your Company ID, employees, and desktop pairing.",
-                  "跟随每一步的橙色动态箭头指引，快速完成公司 ID、员工编号与电脑配对。",
-                  "跟隨每一步的橙色動態箭頭指引，快速完成公司 ID、員工編號與電腦配對。"
-                )}
-              </p>
-            </div>
-            <GuidedArrow
-              direction="down"
-              label={
-                step === 1
-                  ? tx("Step 1: Confirm Company ID below", "第 1 步：确认下方公司 ID", "第 1 步：確認下方公司 ID")
-                  : step === 2
-                    ? tx("Step 2: Save Work Hours & Policy", "第 2 步：保存工时与规则", "第 2 步：儲存工時與規則")
-                    : step === 3
-                      ? tx("Step 3: Add Employee IDs below", "第 3 步：添加员工编号", "第 3 步：新增員工編號")
-                      : tx("Step 4: Install & Launch Dashboard", "第 4 步：安装并打开看板", "第 4 步：安裝並開啟看板")
-              }
-            />
-          </div>
 
-          {/* 4-Step Progress Stepper */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {[
-              { num: 1, label: tx("1. Company ID", "1. 公司 ID", "1. 公司 ID") },
-              { num: 2, label: tx("2. Tracking Policy", "2. 监控规则", "2. 監控規則") },
-              { num: 3, label: tx("3. Assign Employee IDs", "3. 分配员工编号", "3. 分配員工編號") },
-              { num: 4, label: tx("4. Pair & Launch", "4. 配对并启动", "4. 配對並啟動") },
-            ].map((s) => (
-              <button
-                key={s.num}
-                type="button"
-                onClick={() => setStep(s.num as 1 | 2 | 3 | 4)}
-                className={`min-h-[44px] px-3 py-2.5 rounded-xl border text-xs font-semibold text-left transition-colors ${
-                  step === s.num
-                    ? "bg-[#FF6600] text-white border-[#FF6600]"
-                    : step > s.num
-                      ? "bg-[#09090B] text-white border-[#09090B]"
-                      : "bg-white text-zinc-600 border-[#E4E4E7]"
-                }`}
-              >
-                {s.label}
-              </button>
-            ))}
+          {/* Launchpad Hero Header */}
+          <div className="bg-white border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 space-y-4">
+            <div className="flex items-start justify-between flex-wrap gap-3">
+              <div>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FFF3EB] text-[#FF6600] text-[11px] font-bold">
+                  <Sparkles className="w-3 h-3" />
+                  {tx("BUSINESS OWNER LAUNCHPAD", "企业主引导启动台", "企業主引導啟動台")}
+                </span>
+                <h1 className="text-xl sm:text-2xl font-black text-[#09090B] mt-1.5">
+                  {tx(
+                    `Launch ${orgName} in 4 Guided Steps`,
+                    `4 步开启 ${orgName} 团队效率追踪`,
+                    `4 步開啟 ${orgName} 團隊效率追蹤`
+                  )}
+                </h1>
+                <p className="text-xs sm:text-sm text-zinc-500 mt-0.5">
+                  {tx(
+                    "Your progress is saved automatically. Complete each step below — animated arrows disappear as you finish.",
+                    "您的配置进度会自动保存。按下方引导完成每一步，完成后橙色指引箭头会自动隐藏。",
+                    "您的設定進度會自動儲存。按下方引導完成每一步，完成後橙色指引箭頭會自動隱藏。"
+                  )}
+                </p>
+              </div>
+              <div className="text-right shrink-0">
+                <div className="text-xs font-bold text-zinc-500">
+                  {tx("Setup Progress", "完成进度", "完成進度")}
+                </div>
+                <div className="text-xl font-black font-mono text-[#FF6600] tabular-nums">
+                  {completedCount}/4
+                </div>
+              </div>
+            </div>
+
+            {/* 4-Step Horizontal Progress Stepper */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              {stepsMeta.map((s) => (
+                <button
+                  key={s.num}
+                  type="button"
+                  data-testid={`onboarding-stepper-${s.num}`}
+                  onClick={() => setStep(s.num)}
+                  className={`min-h-[46px] px-3 py-2.5 rounded-xl border text-xs font-bold text-left flex items-center justify-between gap-2 transition-all ${
+                    step === s.num
+                      ? "bg-[#FF6600] text-white border-[#FF6600] shadow-sm"
+                      : s.done
+                        ? "bg-[#09090B] text-white border-[#09090B]"
+                        : "bg-[#F8F9FC] text-zinc-700 border-[#E5E7EB] hover:border-[#FF6600]"
+                  }`}
+                >
+                  <span className="truncate">{s.title}</span>
+                  {s.done && (
+                    <CheckCircle2
+                      className={`w-4 h-4 shrink-0 ${
+                        step === s.num ? "text-white" : "text-[#22C55E]"
+                      }`}
+                    />
+                  )}
+                </button>
+              ))}
+            </div>
           </div>
 
           {statusMsg && (
@@ -336,225 +517,329 @@ export default function OnboardingPage() {
             </div>
           )}
 
-          {/* STEP 1 */}
+          {/* STEP 1: WORKSPACE & TEAM SIZE */}
           {step === 1 && (
-            <div className="bg-white border border-[#E4E4E7] rounded-xl p-6 space-y-5">
-              <div className="flex items-start justify-between flex-wrap gap-4">
+            <div
+              data-testid="onboarding-step-1"
+              className="bg-white border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 space-y-5"
+            >
+              <div className="flex items-start justify-between flex-wrap gap-3">
                 <div>
-                  <h2 className="text-base font-bold text-[#09090B]">
-                    Step 1: Confirm Your Company Account ID
+                  <h2 className="text-base font-black text-[#09090B]">
+                    {tx("Step 1: Workspace Name & Expected Team Size", "第 1 步：确认公司名称与预计团队规模", "第 1 步：確認公司名稱與預計團隊規模")}
                   </h2>
                   <p className="text-xs text-zinc-500 mt-1">
-                    Employees enter this <strong>Company Account ID</strong> alongside their assigned Employee ID to link their computer to <strong>{orgName}</strong>.
+                    {tx(
+                      "Choose how many employees you plan to track. This pre-fills your seat quota and checkout calculator automatically.",
+                      "设定您预计监控的员工数量，系统将自动同步您的席位配额与订阅测算。",
+                      "設定您預計監控的員工數量，系統將自動同步您的席位配額與訂閱試算。"
+                    )}
                   </p>
                 </div>
-                <ShieldCheck className="w-6 h-6 text-[#FF6600]" />
+                <ShieldCheck className="w-6 h-6 text-[#FF6600] shrink-0" />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="p-4 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7]">
-                  <div className="text-[11px] font-semibold text-zinc-500 uppercase">Company</div>
-                  <div className="text-base font-bold text-[#09090B] mt-1">{orgName}</div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-zinc-700 mb-1.5">
+                    {tx("Company / Workspace Name", "公司 / 工作区名称", "公司 / 工作區名稱")}
+                  </label>
+                  <input
+                    type="text"
+                    value={workspaceName}
+                    onChange={(e) => setWorkspaceName(e.target.value)}
+                    data-testid="onboarding-workspace-name"
+                    className="w-full min-h-[42px] px-3.5 py-2 border border-[#E5E7EB] rounded-xl text-sm font-semibold focus:border-[#FF6600] outline-none"
+                  />
                 </div>
-                <div className="p-4 rounded-xl bg-[#FAFAFA] border border-[#E4E4E7]">
-                  <div className="text-[11px] font-semibold text-zinc-500 uppercase">Owner Login</div>
-                  <div className="text-sm font-semibold text-[#09090B] mt-1 truncate">
-                    {session?.currentUser.email || "Not signed in"}
+
+                <div className="p-3.5 rounded-xl bg-[#FFF3EB] border border-[#FFD5B8]">
+                  <div className="text-[11px] font-bold text-[#FF6600] uppercase">
+                    {tx("Company Account ID (For Employee Pairing)", "公司账号 ID（员工配对专用）", "公司帳號 ID（員工配對專用）")}
                   </div>
-                </div>
-                <div className="p-4 rounded-xl bg-[#FFF3EB] border border-[#FFD5B8]">
-                  <div className="text-[11px] font-semibold text-[#FF6600] uppercase">Company Account ID</div>
                   <div className="flex items-center justify-between mt-1">
-                    <span className="text-xl font-extrabold font-mono text-[#FF6600] tracking-wider">
+                    <span className="text-xl font-black font-mono text-[#FF6600] tracking-wider tabular-nums">
                       {companyId}
                     </span>
                     <button
                       type="button"
                       onClick={() => {
                         void navigator.clipboard.writeText(companyId);
-                        setStatusMsg("Copied Company Account ID.");
+                        pushToast(tx("Copied Company Account ID.", "已复制公司账号 ID。", "已複製公司帳號 ID。"), "success");
                       }}
-                      className="p-1.5 rounded bg-white text-[#FF6600] border border-[#FFD5B8] hover:bg-[#FFF3EB]"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white text-[#FF6600] border border-[#FFD5B8] text-xs font-bold hover:bg-orange-50"
                     >
-                      <Copy className="w-3.5 h-3.5" />
+                      <Copy className="w-3.5 h-3.5" /> {tx("Copy", "复制", "複製")}
                     </button>
                   </div>
                 </div>
               </div>
 
-              <div className="flex justify-end">
+              {/* Expected Team Size N */}
+              <div className="p-4 rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <label className="text-xs font-bold text-[#09090B]">
+                    {tx("Expected Team Size (Tracked Employees)", "预计监控的员工人数", "預計監控的員工人數")}
+                  </label>
+                  <span className="text-xs font-mono font-bold text-[#FF6600] tabular-nums">
+                    {expectedSeats} {tx("seats", "个席位", "個席位")} · ${expectedSeats * 10}/mo {tx("after 7-day trial", "（7 天试用后）", "（7 天試用後）")}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {TEAM_SIZE_PRESETS.map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => {
+                        setExpectedSeats(n);
+                        setCheckoutSeats(n);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-mono font-bold tabular-nums transition-colors ${
+                        expectedSeats === n
+                          ? "bg-[#09090B] text-white border-[#09090B]"
+                          : "bg-white text-zinc-700 border-[#E5E7EB] hover:border-[#FF6600]"
+                      }`}
+                    >
+                      {n} {tx("seats", "人", "人")}
+                    </button>
+                  ))}
+                  <input
+                    type="number"
+                    min={1}
+                    max={1000}
+                    data-testid="onboarding-expected-seats"
+                    value={expectedSeats}
+                    onChange={(e) => {
+                      const v = Math.max(1, Number(e.target.value) || 1);
+                      setExpectedSeats(v);
+                      setCheckoutSeats(v);
+                    }}
+                    className="w-24 px-3 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs font-mono font-bold tabular-nums"
+                  />
+                </div>
+              </div>
+
+              {/* Collapsible Policy Fine-Tuning */}
+              <div>
                 <button
                   type="button"
-                  onClick={() => setStep(2)}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+                  onClick={() => setShowAdvancedPolicy((v) => !v)}
+                  className="text-xs font-bold text-zinc-600 hover:text-[#FF6600] underline"
                 >
-                  Continue to Tracking Policy <ArrowRight className="w-3.5 h-3.5" />
+                  {showAdvancedPolicy
+                    ? tx("Hide tracking schedule & screenshot defaults", "隐藏默认工时与截图设置", "隱藏預設工時與截圖設定")
+                    : tx("Customize tracking schedule & screenshot defaults (Optional)", "自定义默认考勤时间与截图频率（可选）", "自訂預設考勤時間與截圖頻率（選用）")}
                 </button>
-              </div>
-            </div>
-          )}
-
-          {/* STEP 2 */}
-          {step === 2 && (
-            <div className="bg-white border border-[#E4E4E7] rounded-xl p-6 space-y-5">
-              <div>
-                <h2 className="text-base font-bold text-[#09090B]">Step 2: Configure Company Tracking Rules</h2>
-                <p className="text-xs text-zinc-500 mt-1">
-                  These rules automatically apply to all employee computers when they pair.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <div>
-                  <label className="block font-semibold text-zinc-700 mb-1">Work Shift Start</label>
-                  <input type="time" value={workStart} onChange={(e) => setWorkStart(e.target.value)} className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg" />
-                </div>
-                <div>
-                  <label className="block font-semibold text-zinc-700 mb-1">Work Shift End</label>
-                  <input type="time" value={workEnd} onChange={(e) => setWorkEnd(e.target.value)} className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg" />
-                </div>
-                <div>
-                  <label className="block font-semibold text-zinc-700 mb-1">Idle Detection Threshold</label>
-                  <select value={idleSec} onChange={(e) => setIdleSec(Number(e.target.value))} className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg">
-                    <option value={180}>3 minutes</option>
-                    <option value={300}>5 minutes (Recommended)</option>
-                    <option value={600}>10 minutes</option>
-                    <option value={900}>15 minutes</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold text-zinc-700 mb-1">
-                    {tx("Screenshot Capture Interval", "屏幕截图间隔", "螢幕截圖間隔")}
-                  </label>
-                  <select value={shotSec} onChange={(e) => setShotSec(Number(e.target.value))} className="w-full px-3 py-2 border border-[#E5E7EB] rounded-lg">
-                    <option value={300}>{tx("Every 5 min (Randomized)", "每 5 分钟（随机）", "每 5 分鐘（隨機）")}</option>
-                    <option value={600}>{tx("Every 10 min (Randomized)", "每 10 分钟（随机）", "每 10 分鐘（隨機）")}</option>
-                    <option value={900}>{tx("Every 15 min + Distraction Trigger (Recommended)", "每 15 分钟 + 分心立即抓拍（推荐）", "每 15 分鐘 + 分心立即抓拍（推薦）")}</option>
-                    <option value={0}>{tx("Off (Activity Only)", "关闭截图（仅记录活动）", "關閉截圖（僅記錄活動）")}</option>
-                  </select>
-                </div>
-              </div>
-
-              <label className="flex items-center gap-2 text-xs font-medium text-zinc-700">
-                <input type="checkbox" checked={blurEnabled} onChange={(e) => setBlurEnabled(e.target.checked)} />
-                {tx(
-                  "Optional: apply 6px Gaussian privacy blur locally before saving WebP screenshots (off by default for clear proof)",
-                  "可选：截图保存前在本地应用 6px 隐私模糊（默认关闭，保留清晰工作截图）",
-                  "選用：截圖儲存前在本地套用 6px 隱私模糊（預設關閉，保留清晰工作截圖）"
+                {showAdvancedPolicy && (
+                  <div className="mt-3 p-4 rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <label className="block font-semibold text-zinc-700 mb-1">Work Shift Start</label>
+                      <input type="time" value={workStart} onChange={(e) => setWorkStart(e.target.value)} className="w-full px-3 py-2 border border-[#E5E7EB] rounded-lg bg-white" />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-zinc-700 mb-1">Work Shift End</label>
+                      <input type="time" value={workEnd} onChange={(e) => setWorkEnd(e.target.value)} className="w-full px-3 py-2 border border-[#E5E7EB] rounded-lg bg-white" />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-zinc-700 mb-1">Idle Threshold</label>
+                      <select value={idleSec} onChange={(e) => setIdleSec(Number(e.target.value))} className="w-full px-3 py-2 border border-[#E5E7EB] rounded-lg bg-white">
+                        <option value={180}>3 minutes</option>
+                        <option value={300}>5 minutes (Recommended)</option>
+                        <option value={600}>10 minutes</option>
+                        <option value={900}>15 minutes</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-zinc-700 mb-1">Screenshot Interval</label>
+                      <select value={shotSec} onChange={(e) => setShotSec(Number(e.target.value))} className="w-full px-3 py-2 border border-[#E5E7EB] rounded-lg bg-white">
+                        <option value={900}>Every 15 min + Distraction Trigger (Recommended)</option>
+                        <option value={600}>Every 10 min</option>
+                        <option value={300}>Every 5 min</option>
+                        <option value={0}>Off (Activity Only)</option>
+                      </select>
+                    </div>
+                    <label className="sm:col-span-2 flex items-center gap-2 font-medium text-zinc-700 pt-1">
+                      <input type="checkbox" checked={blurEnabled} onChange={(e) => setBlurEnabled(e.target.checked)} />
+                      {tx("Apply optional 6px local privacy blur on screenshots", "在本地对截图启用 6px 隐私模糊（默认清晰）", "在本地對截圖啟用 6px 隱私模糊（預設清晰）")}
+                    </label>
+                  </div>
                 )}
-              </label>
+              </div>
 
-              <div className="flex justify-between">
-                <button type="button" onClick={() => setStep(1)} className="inline-flex items-center gap-1 px-4 py-2 rounded-lg border border-[#E4E4E7] text-xs font-semibold">
-                  <ArrowLeft className="w-3.5 h-3.5" /> Back
-                </button>
+              <div className="flex items-center justify-end gap-3 flex-wrap pt-2">
+                {!step1Done && (
+                  <GuidedArrow
+                    direction="right"
+                    label={tx("Save team size & continue", "确认规模并进入下一步", "確認規模並進入下一步")}
+                  />
+                )}
                 <button
                   type="button"
                   disabled={saving}
-                  onClick={() => void savePolicyStep()}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+                  data-testid="onboarding-step1-next"
+                  onClick={() => void saveStep1AndContinue()}
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00] disabled:opacity-60"
                 >
-                  {saving ? "Saving..." : "Save Policy & Add Employees"} <ArrowRight className="w-3.5 h-3.5" />
+                  {saving
+                    ? tx("Saving...", "保存中...", "儲存中...")
+                    : tx("Save & Add First Employee", "保存并添加首位员工", "儲存並新增首位員工")}{" "}
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
           )}
 
-          {/* STEP 3 */}
-          {step === 3 && (
-            <div className="bg-white border border-[#E4E4E7] rounded-xl p-6 space-y-5">
-              <div className="flex items-center justify-between flex-wrap gap-3">
+          {/* STEP 2: ADD / INVITE FIRST EMPLOYEE & INSTALL TRACKER */}
+          {step === 2 && (
+            <div
+              data-testid="onboarding-step-2"
+              className="bg-white border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 space-y-5"
+            >
+              <div className="flex items-start justify-between flex-wrap gap-3">
                 <div>
-                  <h2 className="text-base font-bold text-[#09090B]">Step 3: Assign Employee IDs</h2>
+                  <h2 className="text-base font-black text-[#09090B]">
+                    {tx("Step 2: Add Employees & Install Desktop Tracker (v1.1.4)", "第 2 步：添加员工编号并安装桌面客户端 (v1.1.4)", "第 2 步：新增員工編號並安裝桌面客戶端 (v1.1.4)")}
+                  </h2>
                   <p className="text-xs text-zinc-500 mt-1">
-                    Give each employee a unique Employee ID (like <code>EMP-001</code>) and Name. Work email is completely optional.
+                    {tx(
+                      "Assign each employee an Employee ID (work email optional), then download BOOM TEAM v1.1.4 or copy their 1-click invite kit.",
+                      "为每位员工分配编号（邮箱选填），然后下载 v1.1.4 客户端或复制专属一键配对指引发送给员工。",
+                      "為每位員工分配編號（信箱選填），然後下載 v1.1.4 客戶端或複製專屬一鍵配對指引傳送給員工。"
+                    )}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={fillStarterTemplate}
-                  data-testid="fill-starter-employees-btn"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFF3EB] text-[#FF6600] border border-[#FFD5B8] text-xs font-bold hover:bg-orange-100"
-                >
-                  <Users className="w-3.5 h-3.5" /> Fill 5 Sample Employee Rows
-                </button>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <a
+                    href={WINDOWS_EXE_URL}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#FF6600]" /> Windows .EXE
+                  </a>
+                  <a
+                    href={MAC_DMG_URL}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E5E7EB] bg-white text-xs font-bold hover:border-[#FF6600]"
+                  >
+                    <Download className="w-3.5 h-3.5" /> macOS .DMG
+                  </a>
+                </div>
               </div>
+
+              {!step2Done && (
+                <div>
+                  <GuidedArrow
+                    direction="down"
+                    label={tx(
+                      "Add your first employee below (or click Fill 5 Sample Rows)",
+                      "在下方添加首位员工（或点击一键填充 5 名示例员工）",
+                      "在下方新增首位員工（或點擊一鍵填充 5 位範例員工）"
+                    )}
+                  />
+                </div>
+              )}
 
               <form onSubmit={(e) => void addSingleEmployee(e)} className="grid grid-cols-1 sm:grid-cols-5 gap-2">
                 <input
                   type="text"
                   value={newEmpCode}
                   onChange={(e) => setNewEmpCode(e.target.value.toUpperCase())}
-                  placeholder="ID (e.g. EMP-001)"
-                  className="px-3 py-2 border border-[#E4E4E7] rounded-lg text-xs font-mono uppercase"
+                  placeholder="EMP-001"
+                  className="px-3 py-2 border border-[#E5E7EB] rounded-lg text-xs font-mono uppercase"
                 />
                 <input
                   type="text"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  placeholder="Employee Name *"
-                  className="px-3 py-2 border border-[#E4E4E7] rounded-lg text-xs"
+                  data-testid="onboarding-emp-name-input"
+                  placeholder={tx("Employee Name *", "员工姓名 *", "員工姓名 *")}
+                  className="px-3 py-2 border border-[#E5E7EB] rounded-lg text-xs"
                 />
                 <input
                   type="text"
                   value={newTeam}
                   onChange={(e) => setNewTeam(e.target.value)}
-                  placeholder="Department"
-                  className="px-3 py-2 border border-[#E4E4E7] rounded-lg text-xs"
+                  placeholder={tx("Team / Dept", "部门", "部門")}
+                  className="px-3 py-2 border border-[#E5E7EB] rounded-lg text-xs"
                 />
                 <input
                   type="email"
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
-                  placeholder="Email (optional)"
-                  className="px-3 py-2 border border-[#E4E4E7] rounded-lg text-xs"
+                  placeholder={tx("Email (optional)", "邮箱（选填）", "信箱（選填）")}
+                  className="px-3 py-2 border border-[#E5E7EB] rounded-lg text-xs"
                 />
-                <button type="submit" className="px-3 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800">
-                  + Add Row
+                <button
+                  type="submit"
+                  data-testid="onboarding-add-emp-btn"
+                  className="px-3 py-2 rounded-lg bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800"
+                >
+                  + {tx("Add Employee", "添加员工", "新增員工")}
                 </button>
               </form>
 
-              <div className="space-y-2">
-                <label className="block text-xs font-semibold text-zinc-700">
-                  Or Bulk Import (Format: <code>Employee ID, Name, Department</code> per line)
-                </label>
+              <div className="p-3.5 rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] space-y-2">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <span className="text-xs font-bold text-zinc-700">
+                    {tx("Quick Bulk Import (Employee ID, Name, Department)", "批量粘贴导入（员工编号, 姓名, 部门）", "批次貼上匯入（員工編號, 姓名, 部門）")}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={fillStarterTemplate}
+                    data-testid="fill-starter-employees-btn"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFF3EB] text-[#FF6600] border border-[#FFD5B8] text-[11px] font-bold hover:bg-orange-100"
+                  >
+                    <Users className="w-3 h-3" /> {tx("Fill 5 Sample Rows", "一键填充 5 人示例", "一鍵填充 5 人範例")}
+                  </button>
+                </div>
                 <textarea
-                  rows={4}
+                  rows={3}
                   value={bulkText}
                   onChange={(e) => setBulkText(e.target.value)}
                   placeholder={"EMP-001, Sarah Lin, Sales\nEMP-002, Ken Wu, Operations"}
-                  className="w-full p-3 border border-[#E4E4E7] rounded-lg text-xs font-mono"
+                  className="w-full p-2.5 border border-[#E5E7EB] rounded-lg text-xs font-mono bg-white"
                 />
-                <button
-                  type="button"
-                  onClick={() => void importBulkEmployees()}
-                  data-testid="bulk-import-btn"
-                  className="px-3.5 py-1.5 rounded-lg border border-[#E4E4E7] bg-[#FAFAFA] text-xs font-semibold hover:bg-zinc-100"
-                >
-                  Import Lines to Roster
-                </button>
+                {bulkText.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => void importBulkEmployees()}
+                    data-testid="bulk-import-btn"
+                    className="px-3.5 py-1.5 rounded-lg bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800"
+                  >
+                    {tx("Import Lines to Roster", "确认批量导入", "確認批次匯入")}
+                  </button>
+                )}
               </div>
 
-              <div className="border border-[#E4E4E7] rounded-xl overflow-hidden">
+              <div className="border border-[#E5E7EB] rounded-xl overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-[#FAFAFA] uppercase text-zinc-500 border-b border-[#E4E4E7]">
+                  <thead className="bg-[#F8F9FC] uppercase text-zinc-500 border-b border-[#E5E7EB]">
                     <tr>
                       <th className="px-4 py-2.5">Employee ID</th>
                       <th className="px-4 py-2.5">Name</th>
-                      <th className="px-4 py-2.5">Department</th>
-                      <th className="px-4 py-2.5">Email (Optional)</th>
-                      <th className="px-4 py-2.5"></th>
+                      <th className="px-4 py-2.5">Team</th>
+                      <th className="px-4 py-2.5 text-right">Invite Kit &amp; Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E4E4E7]">
+                  <tbody className="divide-y divide-[#E5E7EB]">
                     {employeesOnly.map((m) => (
                       <tr key={m.id}>
-                        <td className="px-4 py-2 font-mono font-bold text-[#09090B]">{m.employeeCode || m.id}</td>
-                        <td className="px-4 py-2 font-semibold text-[#09090B]">{m.displayName}</td>
-                        <td className="px-4 py-2 text-zinc-600">{m.teamId}</td>
-                        <td className="px-4 py-2 font-mono text-zinc-500">{m.email || "--"}</td>
-                        <td className="px-4 py-2 text-right">
-                          <button type="button" onClick={() => void removeMember(m.id)} className="text-zinc-400 hover:text-rose-600">
+                        <td className="px-4 py-2.5 font-mono font-bold text-[#09090B]">{m.employeeCode || m.id}</td>
+                        <td className="px-4 py-2.5 font-semibold text-[#09090B]">{m.displayName}</td>
+                        <td className="px-4 py-2.5 text-zinc-600">{m.teamId}</td>
+                        <td className="px-4 py-2.5 text-right space-x-2">
+                          <button
+                            type="button"
+                            onClick={() => copyEmployeeInvite(m)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#E5E7EB] bg-[#F8F9FC] hover:border-[#FF6600] font-semibold"
+                          >
+                            <Copy className="w-3 h-3" />
+                            {copiedId === m.id ? tx("Copied!", "已复制!", "已複製!") : tx("Copy Invite Kit", "复制配对指引", "複製配對指引")}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void removeMember(m.id)}
+                            className="p-1 text-zinc-400 hover:text-rose-600"
+                            aria-label={`Remove ${m.displayName}`}
+                          >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </td>
@@ -562,8 +847,8 @@ export default function OnboardingPage() {
                     ))}
                     {employeesOnly.length === 0 && (
                       <tr>
-                        <td colSpan={5} className="px-4 py-6 text-center text-zinc-400">
-                          No employees added yet. Add rows above or click &ldquo;Fill 5 Sample Employee Rows&rdquo;.
+                        <td colSpan={4} className="px-4 py-6 text-center text-zinc-400">
+                          {tx("No employees added yet.", "暂未添加员工。", "尚未新增員工。")}
                         </td>
                       </tr>
                     )}
@@ -571,128 +856,308 @@ export default function OnboardingPage() {
                 </table>
               </div>
 
-              <div className="flex justify-between">
-                <button type="button" onClick={() => setStep(2)} className="inline-flex items-center gap-1 px-4 py-2 rounded-lg border border-[#E4E4E7] text-xs font-semibold">
-                  <ArrowLeft className="w-3.5 h-3.5" /> Back
+              <div className="flex items-center justify-between flex-wrap gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  className="inline-flex items-center gap-1 px-4 py-2 rounded-xl border border-[#E5E7EB] text-xs font-semibold hover:bg-zinc-50"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> {tx("Back", "上一步", "上一步")}
+                </button>
+                <div className="flex items-center gap-3">
+                  {step2Done && (
+                    <GuidedArrow
+                      direction="right"
+                      label={tx("Roster ready! Verify live data next", "名单就绪！前往验证实时数据", "名單就緒！前往驗證即時資料")}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void saveStep2AndContinue()}
+                    data-testid="save-roster-next-btn"
+                    className="inline-flex items-center gap-1.5 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+                  >
+                    {saving
+                      ? tx("Syncing...", "同步中...", "同步中...")
+                      : tx(`Save Roster (${employeesOnly.length}) & Verify Data`, `保存名单 (${employeesOnly.length}人) 并验证回传`, `儲存名單 (${employeesOnly.length}人) 並驗證回傳`)}{" "}
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 3: VERIFY LIVE DATA FLOWING (OR PREVIEW WITH SAMPLE DATA) */}
+          {step === 3 && (
+            <div
+              data-testid="onboarding-step-3"
+              className="bg-white border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 space-y-5"
+            >
+              <div className="flex items-start justify-between flex-wrap gap-3">
+                <div>
+                  <h2 className="text-base font-black text-[#09090B]">
+                    {tx("Step 3: Verify Live Data Flowing", "第 3 步：验证电脑实时数据回传", "第 3 步：驗證電腦即時資料回傳")}
+                  </h2>
+                  <p className="text-xs text-zinc-500 mt-1">
+                    {tx(
+                      "Check that at least one employee desktop is sending live heartbeats — or click Preview with Sample Data to explore dashboards immediately.",
+                      "确认至少有一台员工电脑开始回传实时心跳数据，或一键开启隔离示例预览提前体验完整看板。",
+                      "確認至少有一台員工電腦開始回傳即時心跳資料，或一鍵開啟隔離範例預覽提前體驗完整看板。"
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void refreshConnectionStatus()}
+                  data-testid="onboarding-check-heartbeat-btn"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E5E7EB] bg-white text-xs font-bold hover:border-[#FF6600]"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${saving ? "animate-spin" : ""}`} />
+                  {tx("Check Live Heartbeats", "检测实时心跳", "偵測即時心跳")}
+                </button>
+              </div>
+
+              <div
+                className={`rounded-2xl border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                  liveDataFlowing
+                    ? "bg-[#DCFCE7]/60 border-emerald-200"
+                    : "bg-[#F8F9FC] border-[#E5E7EB]"
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <div
+                    className={`w-10 h-10 rounded-xl grid place-items-center shrink-0 ${
+                      liveDataFlowing
+                        ? "bg-[#22C55E] text-white"
+                        : "bg-[#09090B] text-[#FF6600]"
+                    }`}
+                  >
+                    <Radio className={`w-5 h-5 ${liveDataFlowing ? "animate-pulse" : ""}`} />
+                  </div>
+                  <div>
+                    <div className="text-sm font-black text-[#09090B]">
+                      {liveDataFlowing
+                        ? tx(
+                            `Live Telemetry Connected (${livePeers.length} online, ${pairedOrOnlineCount} paired)`,
+                            `已检测到实时回传数据（${livePeers.length} 台在线，${pairedOrOnlineCount} 台已配对）`,
+                            `已偵測到即時回傳資料（${livePeers.length} 台上線，${pairedOrOnlineCount} 台已配對）`
+                          )
+                        : tx(
+                            "Waiting for first desktop heartbeat...",
+                            "正在等待首台员工电脑回传心跳...",
+                            "正在等待首台員工電腦回傳心跳..."
+                          )}
+                    </div>
+                    <p className="text-xs text-zinc-600 mt-1">
+                      {liveDataFlowing
+                        ? tx(
+                            "Real-time window tracking, 24h timelines, and distraction captures are flowing directly to your browser vault.",
+                            "软件轨迹、24 小时时间轴与分心截图已开始实时同步至您的管理端。",
+                            "軟件軌跡、24 小時時間軸與分心截圖已開始即時同步至您的管理端。"
+                          )
+                        : tx(
+                            "Not at an employee desk right now? Launch our isolated Sample Data Preview to inspect live employee cards and timelines without modifying your company account.",
+                            "暂时还没在员工电脑上安装？点击右侧按钮即可安全预览虚拟团队数据（绝不污染您的真实企业账号）。",
+                            "暫時還沒在員工電腦上安裝？點擊右側按鈕即可安全預覽虛擬團隊資料（絕不污染您的真實企業帳號）。"
+                          )}
+                    </p>
+                  </div>
+                </div>
+
+                {!simulatorActive && (
+                  <button
+                    type="button"
+                    data-testid="onboarding-preview-sample-btn"
+                    onClick={() => void enterDemoMode().then(() => router.push("/dashboard"))}
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2 rounded-xl bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800 shrink-0"
+                  >
+                    <Play className="w-3.5 h-3.5 text-[#FF6600]" />
+                    {tx("Preview with Sample Data", "一键体验示例数据", "一鍵體驗範例資料")}
+                  </button>
+                )}
+              </div>
+
+              {!step3Done && (
+                <div>
+                  <GuidedArrow
+                    direction="down"
+                    label={tx(
+                      "Install on 1 computer, preview sample data, or continue to Step 4",
+                      "安装客户端、体验示例数据，或直接进入第 4 步",
+                      "安裝客戶端、體驗範例資料，或直接進入第 4 步"
+                    )}
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center justify-between flex-wrap gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setStep(2)}
+                  className="inline-flex items-center gap-1 px-4 py-2 rounded-xl border border-[#E5E7EB] text-xs font-semibold hover:bg-zinc-50"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" /> {tx("Back to Roster", "返回员工名单", "返回員工名單")}
                 </button>
                 <button
                   type="button"
                   disabled={saving}
-                  onClick={() => void saveRosterAndContinue()}
-                  data-testid="save-roster-next-btn"
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+                  data-testid="onboarding-step3-next"
+                  onClick={() => void goToStep4()}
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
                 >
-                  {saving ? "Syncing..." : `Save Roster (${employeesOnly.length}) & Continue`} <ArrowRight className="w-3.5 h-3.5" />
+                  {tx("Continue to Trial & Subscription", "下一步：试用与订阅激活", "下一步：試用與訂閱啟用")}{" "}
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
           )}
 
-          {/* STEP 4 */}
+          {/* STEP 4: ACTIVATE GUMROAD SUBSCRIPTION (OPTIONAL DURING 7-DAY FREE TRIAL) */}
           {step === 4 && (
-            <div className="bg-white border border-[#E4E4E7] rounded-xl p-6 space-y-5">
-              <div className="flex items-center justify-between flex-wrap gap-3">
+            <div
+              data-testid="onboarding-step-4"
+              className="bg-white border border-[#E5E7EB] rounded-2xl p-5 sm:p-6 space-y-5"
+            >
+              <div className="flex items-start justify-between flex-wrap gap-3">
                 <div>
-                  <h2 className="text-base font-bold text-[#09090B]">
-                    {tx("Step 4: Pair Employee Computers & Launch", "第 4 步：安装配对员工电脑并启动看板", "第 4 步：安裝配對員工電腦並啟動看板")}
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] text-[11px] font-bold">
+                    {tx(
+                      `7-Day Free Trial Active (${trial.daysLeft}d ${trial.hoursLeft}h left)`,
+                      `7 天免费试用生效中（剩 ${trial.daysLeft} 天 ${trial.hoursLeft} 小时）`,
+                      `7 天免費試用生效中（剩 ${trial.daysLeft} 天 ${trial.hoursLeft} 小時）`
+                    )}
+                  </span>
+                  <h2 className="text-base font-black text-[#09090B] mt-2">
+                    {tx(
+                      "Step 4: Lock In Your Team Plan (Optional During Trial)",
+                      "第 4 步：锁定团队席位订阅（试用期内可选）",
+                      "第 4 步：鎖定團隊席位訂閱（試用期內可選）"
+                    )}
                   </h2>
                   <p className="text-xs text-zinc-500 mt-1">
                     {tx(
-                      "Each employee installs BOOM TEAM Desktop Agent (v1.1.4) and connects using Company ID",
-                      "每位员工安装 BOOM TEAM 电脑客户端 (v1.1.4)，填入公司 ID",
-                      "每位員工安裝 BOOM TEAM 電腦客戶端 (v1.1.4)，填入公司 ID"
-                    )}{" "}
-                    <strong>{companyId}</strong> + {tx("their Employee ID.", "对应员工编号即可实时回传。", "對應員工編號即可即時回傳。")}
+                      "Start monitoring free right now, or pre-authorize your team seats via Gumroad so tracking continues uninterrupted after Day 7.",
+                      "您现在即可免费进入控制台，也可直接通过 Gumroad 绑定席位订阅，确保第 8 天后无缝衔接不中断。",
+                      "您現在即可免費進入控制台，也可直接透過 Gumroad 綁定席位訂閱，確保第 8 天後無縫銜接不中斷。"
+                    )}
                   </p>
                 </div>
-                <div className="flex gap-2">
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 bg-[#F8F9FC] border border-[#E5E7EB] rounded-2xl p-4 sm:p-5 items-center">
+                <div className="md:col-span-7 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-[#09090B]">
+                      {tx("Seats Pre-Filled From Your Team Size", "已根据团队规模自动预填席位数", "已根據團隊規模自動預填席位數")}
+                    </label>
+                    <div className="inline-flex rounded-lg border border-[#E5E7EB] bg-white p-0.5 text-[11px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setBillingCycle("monthly")}
+                        className={`px-2.5 py-1 rounded ${
+                          billingCycle === "monthly" ? "bg-[#09090B] text-white" : "text-zinc-600"
+                        }`}
+                      >
+                        $10/mo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBillingCycle("annual")}
+                        className={`px-2.5 py-1 rounded ${
+                          billingCycle === "annual" ? "bg-[#FF6600] text-white" : "text-zinc-600"
+                        }`}
+                      >
+                        $8/mo (-20%)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="range"
+                      min={1}
+                      max={100}
+                      value={Math.min(100, checkoutSeats)}
+                      onChange={(e) => setCheckoutSeats(Number(e.target.value))}
+                      className="flex-1 accent-[#FF6600]"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      max={1000}
+                      data-testid="onboarding-checkout-seats"
+                      value={checkoutSeats}
+                      onChange={(e) => setCheckoutSeats(Math.max(1, Number(e.target.value) || 1))}
+                      className="w-20 px-2.5 py-1.5 border border-[#E5E7EB] rounded-lg bg-white text-xs font-mono font-bold tabular-nums"
+                    />
+                  </div>
+                  <div className="text-[11px] text-zinc-500">
+                    {tx(
+                      "Managers and executives are 100% free. Checkout automatically passes your workspace_id and email for instant webhook activation.",
+                      "老板与管理员席位永久免费。结账链接已自动附带您的 workspace_id 与邮箱，付款后 Webhook 秒级自动扩容。",
+                      "老闆與管理員席位永遠免費。結帳連結已自動附帶您的 workspace_id 與信箱，付款後 Webhook 秒級自動擴容。"
+                    )}
+                  </div>
+                </div>
+
+                <div className="md:col-span-5 bg-[#09090B] text-white rounded-xl p-4 space-y-3">
+                  <div className="flex items-baseline justify-between tabular-nums">
+                    <span className="text-xs text-zinc-400 font-semibold">
+                      {pricing.seatCount} {tx("seats", "个席位", "個席位")}
+                    </span>
+                    <span className="text-2xl font-black font-mono text-[#FF6600]">
+                      ${pricing.monthlyTotal}
+                      <span className="text-xs font-normal text-zinc-400">/mo</span>
+                    </span>
+                  </div>
                   <a
-                    href={WINDOWS_EXE_URL}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+                    href={gumroadDynamicUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="onboarding-gumroad-checkout-btn"
+                    className="w-full inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-xl bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
                   >
-                    <Download className="w-3.5 h-3.5" /> Windows .EXE
+                    <CreditCard className="w-4 h-4" />
+                    {tx(
+                      `Subscribe ${pricing.seatCount} Seats on Gumroad`,
+                      `前往 Gumroad 订阅 ${pricing.seatCount} 席位`,
+                      `前往 Gumroad 訂閱 ${pricing.seatCount} 席位`
+                    )}
+                    <ExternalLink className="w-3.5 h-3.5" />
                   </a>
-                  <a
-                    href={MAC_DMG_URL}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E4E4E7] text-xs font-semibold hover:bg-zinc-50"
-                  >
-                    <Download className="w-3.5 h-3.5" /> macOS .DMG
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => void refreshConnectionStatus()}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E4E4E7] text-xs font-semibold hover:bg-zinc-50"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" /> Refresh Status
-                  </button>
                 </div>
               </div>
 
-              <div className="border border-[#E4E4E7] rounded-xl overflow-hidden">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#FAFAFA] uppercase text-zinc-500 border-b border-[#E4E4E7]">
-                    <tr>
-                      <th className="px-4 py-2.5">Employee ID</th>
-                      <th className="px-4 py-2.5">Name</th>
-                      <th className="px-4 py-2.5">Setup Status</th>
-                      <th className="px-4 py-2.5 text-right">Rollout Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E4E4E7]">
-                    {employeesOnly.map((m) => {
-                      const isLive = onlineIds.has(m.id);
-                      const isPaired = Boolean(m.deviceId) || isLive;
-                      return (
-                        <tr key={m.id}>
-                          <td className="px-4 py-2.5 font-mono font-bold text-[#09090B]">
-                            {m.employeeCode || m.id}
-                          </td>
-                          <td className="px-4 py-2.5 font-semibold text-[#09090B]">{m.displayName}</td>
-                          <td className="px-4 py-2.5">
-                            {isLive ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
-                                <CheckCircle2 className="w-3 h-3" /> Live Tracking
-                              </span>
-                            ) : isPaired ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-700 font-semibold">
-                                Paired (Offline)
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFF3EB] text-[#FF6600] font-semibold">
-                                Pending Setup
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-4 py-2.5 text-right">
-                            <button
-                              type="button"
-                              onClick={() => copyEmployeeInvite(m)}
-                              className="inline-flex items-center gap-1 px-3 py-1 rounded border border-[#E4E4E7] bg-[#FAFAFA] hover:border-[#FF6600] font-semibold"
-                            >
-                              <Copy className="w-3 h-3" />
-                              {copiedId === m.id ? "Copied!" : "Copy Setup Message"}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="flex justify-between items-center pt-2">
-                <button type="button" onClick={() => setStep(3)} className="inline-flex items-center gap-1 px-4 py-2 rounded-lg border border-[#E4E4E7] text-xs font-semibold">
-                  <ArrowLeft className="w-3.5 h-3.5" /> Edit Roster
-                </button>
+              <div className="flex items-center justify-between flex-wrap gap-3 pt-2">
                 <button
                   type="button"
-                  disabled={saving}
-                  onClick={() => void finishSetupAndOpenDashboard()}
-                  data-testid="finish-onboarding-btn"
-                  className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+                  onClick={() => setStep(3)}
+                  className="inline-flex items-center gap-1 px-4 py-2 rounded-xl border border-[#E5E7EB] text-xs font-semibold hover:bg-zinc-50"
                 >
-                  {saving ? "Activating..." : "Complete Setup & Unlock Analytics"} <ArrowRight className="w-3.5 h-3.5" />
+                  <ArrowLeft className="w-3.5 h-3.5" /> {tx("Back", "上一步", "上一步")}
                 </button>
+                <div className="flex items-center gap-3">
+                  {!step4Done && (
+                    <GuidedArrow
+                      direction="right"
+                      label={tx("Ready! Launch live dashboard now", "已就绪！立即开启控制台", "已就緒！立即開啟控制台")}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void finishSetupAndOpenDashboard()}
+                    data-testid="finish-onboarding-btn"
+                    className="inline-flex items-center gap-1.5 min-h-[44px] px-6 py-2.5 rounded-xl bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800"
+                  >
+                    {saving
+                      ? tx("Launching...", "正在开启...", "正在開啟...")
+                      : tx("Continue Free Trial & Open Dashboard", "继续免费试用并进入实时看板", "繼續免費試用並進入即時看板")}{" "}
+                    <ArrowRight className="w-3.5 h-3.5 text-[#FF6600]" />
+                  </button>
+                </div>
               </div>
             </div>
           )}

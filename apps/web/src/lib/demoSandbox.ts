@@ -28,11 +28,11 @@ export interface DemoSandboxData {
 }
 
 const DEMO_MEMBERS: OrgMember[] = [
-  { id: "sim_alice", employeeCode: "EMP-001", email: "alice@boomdemo.com", displayName: "Alice Wang", role: "owner", teamId: "eng", deviceId: "dev_demo_1", joinedAt: 1730000000 },
-  { id: "sim_bob", employeeCode: "EMP-002", email: "bob@boomdemo.com", displayName: "Bob Chen", role: "employee", teamId: "eng", deviceId: "dev_demo_2", joinedAt: 1730000100 },
-  { id: "sim_chloe", employeeCode: "EMP-003", email: "chloe@boomdemo.com", displayName: "Chloe Lin", role: "team_manager", teamId: "design", deviceId: "dev_demo_3", joinedAt: 1730000200 },
-  { id: "sim_david", employeeCode: "EMP-004", email: "david@boomdemo.com", displayName: "David Park", role: "employee", teamId: "design", deviceId: "dev_demo_4", joinedAt: 1730000300 },
-  { id: "sim_elena", employeeCode: "EMP-005", email: "elena@boomdemo.com", displayName: "Elena Cruz", role: "employee", teamId: "sales", deviceId: "dev_demo_5", joinedAt: 1730000400 },
+  { id: "sim_alice", employeeCode: "EMP-001", email: "alice@boomdemo.com", displayName: "Alice Wang", role: "owner", teamId: "eng", deviceId: "dev_demo_1", joinedAt: 1730000000, isSuperAdmin: false },
+  { id: "sim_bob", employeeCode: "EMP-002", email: "bob@boomdemo.com", displayName: "Bob Chen", role: "employee", teamId: "eng", deviceId: "dev_demo_2", joinedAt: 1730000100, isSuperAdmin: false },
+  { id: "sim_chloe", employeeCode: "EMP-003", email: "chloe@boomdemo.com", displayName: "Chloe Lin", role: "team_manager", teamId: "design", deviceId: "dev_demo_3", joinedAt: 1730000200, isSuperAdmin: false },
+  { id: "sim_david", employeeCode: "EMP-004", email: "david@boomdemo.com", displayName: "David Park", role: "employee", teamId: "design", deviceId: "dev_demo_4", joinedAt: 1730000300, isSuperAdmin: false },
+  { id: "sim_elena", employeeCode: "EMP-005", email: "elena@boomdemo.com", displayName: "Elena Cruz", role: "employee", teamId: "sales", deviceId: "dev_demo_5", joinedAt: 1730000400, isSuperAdmin: false },
 ];
 
 const DEMO_PROJECTS: Project[] = [

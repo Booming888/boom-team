@@ -18,7 +18,7 @@ import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { GuidedArrow } from "@/components/GuidedArrow";
 import { useToast } from "@/components/ToastProvider";
-import { calculateSubscriptionPricing, db, safePct } from "@/lib/db";
+import { buildGumroadCheckoutUrl, calculateSubscriptionPricing, db, safePct } from "@/lib/db";
 import { pushCurrentVaultConfigToRemote, resolveApiBaseUrl } from "@/lib/orgApi";
 import { getTrialStatus, GUMROAD_CHECKOUT_URL } from "@/lib/subscription";
 import { useI18n } from "@/lib/i18n";
@@ -37,14 +37,17 @@ export default function BillingPage() {
   const [err, setErr] = useState("");
 
   const trackedEmployees = members.filter((m) => m.role !== "owner" || Boolean(m.deviceId)).length;
-  const [seatCount, setSeatCount] = useState<number>(Math.max(5, trackedEmployees || 5));
+  const [seatCount, setSeatCount] = useState<number>(
+    Math.max(5, session?.expectedSeats ?? 0, trackedEmployees || 5)
+  );
   const [cycle, setCycle] = useState<BillingCycle>("monthly");
 
   useEffect(() => {
-    if (trackedEmployees > 0) {
-      setSeatCount((prev) => Math.max(prev, trackedEmployees));
+    const baseline = Math.max(session?.expectedSeats ?? 0, trackedEmployees);
+    if (baseline > 0) {
+      setSeatCount((prev) => Math.max(prev, baseline));
     }
-  }, [trackedEmployees]);
+  }, [trackedEmployees, session?.expectedSeats]);
 
   const status = getTrialStatus(session, simulatorActive);
   const pairedCount = members.filter((m) => Boolean(m.deviceId)).length;
@@ -54,9 +57,13 @@ export default function BillingPage() {
   const unitPrice = pricing.unitPriceMonthly;
   const estimatedMonthly = pricing.monthlyTotal;
 
-  function buildGumroadCheckoutUrl(qty: number): string {
-    const sep = GUMROAD_CHECKOUT_URL.includes("?") ? "&" : "?";
-    return `${GUMROAD_CHECKOUT_URL}${sep}wanted=true&quantity=${Math.max(1, qty)}`;
+  function makeCheckoutHref(qty: number): string {
+    return buildGumroadCheckoutUrl({
+      productUrl: GUMROAD_CHECKOUT_URL,
+      quantity: qty,
+      email: session?.currentUser?.email,
+      workspaceId: session?.orgId,
+    });
   }
 
   async function handleActivate(e: React.FormEvent) {
@@ -293,7 +300,7 @@ export default function BillingPage() {
                     )}
                   />
                   <a
-                    href={buildGumroadCheckoutUrl(seatCount)}
+                    href={makeCheckoutHref(seatCount)}
                     target="_blank"
                     rel="noopener noreferrer"
                     data-testid="gumroad-subscribe-btn"
@@ -444,9 +451,10 @@ export default function BillingPage() {
                   </div>
                 )}
                 <a
-                  href={buildGumroadCheckoutUrl(pricing.seatCount)}
+                  href={makeCheckoutHref(pricing.seatCount)}
                   target="_blank"
                   rel="noopener noreferrer"
+                  data-testid="billing-calculator-checkout-btn"
                   className="inline-flex items-center justify-center gap-2 min-h-[44px] w-full rounded-xl bg-[#FF6600] text-white text-xs font-bold hover:bg-[#e55b00]"
                 >
                   {tx(

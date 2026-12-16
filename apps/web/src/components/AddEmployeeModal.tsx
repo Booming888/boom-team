@@ -84,6 +84,7 @@ export function AddEmployeeModal({
         role,
         teamId: teamId || "default",
         joinedAt: Math.floor(Date.now() / 1000),
+        isSuperAdmin: false,
       };
       await db.members.put(member);
       const syncRes = await pushCurrentVaultConfigToRemote();

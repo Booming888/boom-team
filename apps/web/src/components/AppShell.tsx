@@ -26,8 +26,9 @@ import {
 } from "lucide-react";
 import { CommandPalette } from "./CommandPalette";
 import { TopFilterBar } from "./TopFilterBar";
+import { buildGumroadCheckoutUrl } from "@/lib/db";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
-import { getTrialStatus } from "@/lib/subscription";
+import { getTrialStatus, GUMROAD_CHECKOUT_URL } from "@/lib/subscription";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 interface NavItem {
@@ -45,6 +46,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const {
     session,
     realSession,
+    members,
     simulatorActive,
     analyticsUnlocked,
     sidebarCollapsed,
@@ -54,6 +56,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     signOutWorkspace,
   } = useWorkspace();
   const trial = getTrialStatus(session, simulatorActive);
+  const bannerSeatCount = Math.max(
+    1,
+    session?.expectedSeats ?? 0,
+    members.filter((m) => m.role !== "owner" || Boolean(m.deviceId)).length || 5
+  );
+  const bannerGumroadUrl = buildGumroadCheckoutUrl({
+    productUrl: GUMROAD_CHECKOUT_URL,
+    quantity: bannerSeatCount,
+    email: session?.currentUser?.email,
+    workspaceId: session?.orgId,
+  });
 
   // Clean 5-destination information architecture (preserving 100% of existing routes)
   const coreItems: NavItem[] = [
@@ -181,12 +194,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </button>
               </>
             ) : (
-              <Link
-                href="/billing"
-                className="px-2.5 py-0.5 rounded-md bg-[#FF6600] text-white text-[11px] font-bold hover:bg-[#E55A00]"
-              >
-                {tx("Manage Subscription →", "管理订阅方案 →", "管理訂閱方案 →")}
-              </Link>
+              <>
+                <a
+                  href={bannerGumroadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="banner-gumroad-cta"
+                  className="px-2.5 py-0.5 rounded-md bg-[#09090B] text-white text-[11px] font-bold hover:bg-zinc-800"
+                >
+                  {tx(`Upgrade (${bannerSeatCount} Seats)`, `升级订阅 (${bannerSeatCount}席位)`, `升級訂閱 (${bannerSeatCount}席位)`)}
+                </a>
+                <Link
+                  href="/billing"
+                  className="px-2.5 py-0.5 rounded-md bg-[#FF6600] text-white text-[11px] font-bold hover:bg-[#E55A00]"
+                >
+                  {tx("Manage Billing →", "管理订阅 →", "管理訂閱 →")}
+                </Link>
+              </>
             )}
           </div>
         </div>
@@ -328,6 +352,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <div className="pt-3 mt-3 border-t border-zinc-800/80 space-y-1.5">
                     {renderLinks([
                       { href: "/glossary", label: tx("Glossary & Help", "名词与帮助文档", "名詞與幫助文件"), icon: BookOpen },
+                      ...(session?.currentUser?.isSuperAdmin
+                        ? [{ href: "/admin", label: tx("Super Admin", "超级管理后台", "超級管理後台"), icon: Shield }]
+                        : []),
                     ])}
                     {!simulatorActive && (
                       <button

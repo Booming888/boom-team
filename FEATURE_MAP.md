@@ -142,15 +142,15 @@ Brand primary `#FF6600` (explicitly defined in `apps/web/src/app/globals.css`) i
   - Secondary high-density `Table` view toggle persisted in `localStorage` with identical centralized metrics, search, sort, filters, and CSV/JSON export.
 
 ### V3 P1 — Guided Onboarding Launchpad, Hybrid Reverse-Trial & Billing UI
-- [IN_PROGRESS] **V3-P1-2: 4-Step Commercial Onboarding Launchpad (`/onboarding`) with Persisted Progress & Animated Arrows**
+- [VERIFIED] **V3-P1-2: 4-Step Commercial Onboarding Launchpad (`/onboarding`) with Persisted Progress & Animated Arrows**
   - Step 1: Workspace Name & Expected Team Size `N` (persisted `expectedSeats`, `onboardingStep`).
   - Step 2: Add / Invite First Employee & Install v1.1.4 Desktop Tracker (copyable invite kit + direct installers).
   - Step 3: Verify Live Data Flowing (live heartbeat detector + 1-click "Preview with Sample Data").
   - Step 4: Activate Gumroad Subscription (seat selector pre-filled with `N`, dynamic Gumroad checkout URL with `wanted=true&quantity=N&email=...&workspace_id=...`).
   - Animated hinting arrows that disappear automatically once each step completes.
-- [IN_PROGRESS] **V3-P1-3: Hybrid Reverse-Trial Countdown Banner, Dynamic Gumroad `/billing` & Graceful Trial-End Paywall (`AnalyticsGate`)**
+- [VERIFIED] **V3-P1-3: Hybrid Reverse-Trial Countdown Banner, Dynamic Gumroad `/billing` & Graceful Trial-End Paywall (`AnalyticsGate`)**
   - Pre-filled dynamic Gumroad checkout button (`quantity`, `email`, `workspace_id`) on Onboarding Step 4, Top Trial Banner / Trial-End Paywall, and `/billing`, plus manual License Key sync fallback preserving 100% of stored user data when trial expires.
 
 ### V3 P2 — Global UI Polish, Adversarial Verification & Branch Push
-- [ ] **V3-P2-1: Full Zero-Dead-Controls Audit & Responsive Verification (`1440px`, `1024px`, `390px`)**
+- [IN_PROGRESS] **V3-P2-1: Full Zero-Dead-Controls Audit & Responsive Verification (`1440px`, `1024px`, `390px`)**
 - [ ] **V3-P2-2: Adversarial E2E Crawl (6-Digit OTP, `/admin`, Cards/Table Toggle, Onboarding, Gumroad Webhooks, Expired Trial Paywall) & Push `autopilot/100x-live-sales-20261217`**
