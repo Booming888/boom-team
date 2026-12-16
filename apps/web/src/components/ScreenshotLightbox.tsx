@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { X, ShieldAlert } from "lucide-react";
 import { ScreenshotMeta } from "@pulselite/protocol";
 import { readFullScreenshotFromOpfs } from "@/lib/opfs";
+import { useI18n } from "@/lib/i18n";
 import { webrtcSync } from "@/lib/webrtcSync";
 
 interface Props {
@@ -13,6 +14,7 @@ interface Props {
 }
 
 export function ScreenshotLightbox({ screenshot, peerId, onClose }: Props) {
+  const { tx } = useI18n();
   const [fullSrc, setFullSrc] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -72,8 +74,8 @@ export function ScreenshotLightbox({ screenshot, peerId, onClose }: Props) {
               {screenshot.activeDomain ? `· ${screenshot.activeDomain}` : ""}
             </div>
             <div className="text-xs text-slate-500 tabular-nums">
-              Captured {new Date(screenshot.capturedAt * 1000).toLocaleString()}
-              {screenshot.isBlurred ? " · Privacy Blur Enabled" : ""}
+              {tx("Captured", "截图时间", "截圖時間")} {new Date(screenshot.capturedAt * 1000).toLocaleString()}
+              {screenshot.isBlurred ? tx(" · Privacy Blur Enabled", " · 已启用隐私模糊", " · 已啟用隱私模糊") : ""}
             </div>
           </div>
           <button
@@ -87,7 +89,7 @@ export function ScreenshotLightbox({ screenshot, peerId, onClose }: Props) {
 
         <div className="p-4 bg-slate-950 flex items-center justify-center min-h-[320px]">
           {loading ? (
-            <div className="text-xs text-slate-300">Fetching 1280px WebP via OPFS / WebRTC...</div>
+            <div className="text-xs text-slate-300">{tx("Loading full screenshot...", "正在加载高清截图...", "正在載入高畫質截圖...")}</div>
           ) : fullSrc ? (
             <img
               src={fullSrc}
@@ -96,7 +98,7 @@ export function ScreenshotLightbox({ screenshot, peerId, onClose }: Props) {
             />
           ) : (
             <div className="text-xs text-amber-300 flex items-center gap-2">
-              <ShieldAlert className="w-4 h-4" /> Full image unavailable while agent is offline.
+              <ShieldAlert className="w-4 h-4" /> {tx("Full image unavailable while device is offline.", "员工电脑离线时暂无法拉取原图。", "員工電腦離線時暫無法拉取原圖。")}
             </div>
           )}
         </div>

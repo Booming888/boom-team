@@ -9,6 +9,7 @@ import {
   Clock,
   CalendarCheck,
   Camera,
+  CreditCard,
   FolderKanban,
   Download,
   Settings,
@@ -23,7 +24,8 @@ import {
   LogIn,
 } from "lucide-react";
 import { TopFilterBar } from "./TopFilterBar";
-import { useI18n } from "@/lib/i18n";
+import { LanguageSwitcher, useI18n } from "@/lib/i18n";
+import { getTrialStatus } from "@/lib/subscription";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 interface NavItem {
@@ -38,6 +40,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { tx } = useI18n();
   const [mobileOpen, setMobileOpen] = useState(false);
   const { session, simulatorActive, analyticsUnlocked, enterDemoMode } = useWorkspace();
+  const trial = getTrialStatus(session, simulatorActive);
 
   const monitoringItems: NavItem[] = [
     { href: "/dashboard", label: tx("Real-Time Team", "实时团队看板", "即時團隊看板"), icon: Activity },
@@ -49,6 +52,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const orgItems: NavItem[] = [
     { href: "/projects", label: tx("Projects & Tasks", "项目与任务", "專案與任務"), icon: FolderKanban },
     { href: "/team", label: tx("Team & Employees", "团队与账号", "團隊與帳號"), icon: Users },
+    { href: "/billing", label: tx("Subscription & Billing", "订阅与计费管理", "訂閱與計費管理"), icon: CreditCard },
     { href: "/settings", label: tx("Settings & AI Rules", "规则与 AI 分类", "規則與 AI 分類"), icon: Settings },
   ];
 
@@ -56,7 +60,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/onboarding", label: tx("1. Setup Checklist", "1. 引导设置步骤", "1. 引導設定步驟"), icon: Rocket },
     { href: "/team", label: tx("2. Company & Employees", "2. 公司与员工编号", "2. 公司與員工編號"), icon: Users },
     { href: "/download", label: tx("3. Install Desktop App", "3. 安装桌面软件", "3. 安裝桌面軟件"), icon: Download },
-    { href: "/settings", label: tx("4. Tracking Rules", "4. 追踪与分类规则", "4. 追蹤與分類規則"), icon: Settings },
+    { href: "/billing", label: tx("4. Plan & 3-Day Trial", "4. 3天试用与订阅", "4. 3天試用與訂閱"), icon: CreditCard },
   ];
 
   function renderLinks(items: NavItem[]) {
@@ -82,16 +86,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen flex bg-[#FAFAFA] text-[#09090B]">
-      {/* Mobile Sidebar Drawer Toggle */}
-      <button
-        type="button"
-        onClick={() => setMobileOpen(!mobileOpen)}
-        className="lg:hidden fixed bottom-4 right-4 z-40 p-3 rounded-full bg-[#FF6600] text-white shadow-lg"
-        aria-label="Toggle Navigation"
-      >
-        {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-      </button>
+    <div className="min-h-screen flex flex-col lg:flex-row bg-[#FAFAFA] text-[#09090B]">
+      {/* Mobile Sticky Top Header */}
+      <header className="lg:hidden sticky top-0 z-40 h-14 px-4 bg-[#09090B] text-white border-b border-zinc-800 flex items-center justify-between gap-2">
+        <Link href="/" className="flex items-center gap-2 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-[#FF6600] text-white grid place-items-center font-black text-xs shrink-0">
+            BT
+          </div>
+          <span className="font-extrabold text-sm tracking-tight truncate">BOOM TEAM</span>
+        </Link>
+        <div className="flex items-center gap-2 shrink-0">
+          <LanguageSwitcher dark />
+          <button
+            type="button"
+            onClick={() => setMobileOpen(!mobileOpen)}
+            className="w-10 h-10 rounded-lg bg-zinc-900 border border-zinc-700 grid place-items-center text-white"
+            aria-label="Toggle Navigation"
+          >
+            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
+      </header>
 
       {/* Left Navigation Rail (Obsidian Black + YC Orange) */}
       <aside
@@ -196,27 +211,78 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </nav>
         </div>
 
-        <Link
-          href={session ? "/team" : "/login"}
-          className="p-4 border-t border-zinc-800 text-xs text-zinc-400 hover:bg-zinc-900 block"
-        >
-          <div className="flex items-center gap-1.5 font-semibold text-white mb-1">
-            <Shield className="w-3.5 h-3.5 text-[#FF6600]" />
-            {session ? session.currentUser.displayName : tx("Not Signed In", "未登录", "未登入")}
-          </div>
-          <div className="truncate">
-            {session
-              ? `${session.orgName} · ID: ${session.inviteCode}`
-              : tx("Create Company or Sign In", "创建公司或登录", "建立公司或登入")}
-          </div>
-        </Link>
+        <div className="border-t border-zinc-800">
+          {session && (
+            <Link
+              href="/billing"
+              className={`block px-4 py-2.5 text-[11px] font-bold border-b border-zinc-800 ${
+                trial.trialExpired
+                  ? "bg-rose-950/70 text-rose-300"
+                  : trial.isPaid
+                    ? "bg-emerald-950/50 text-emerald-300"
+                    : "bg-zinc-900 text-[#FF6600]"
+              }`}
+            >
+              {trial.isPaid
+                ? `${trial.planLabel.toUpperCase()} · ${trial.maxSeats} seats`
+                : trial.trialExpired
+                  ? tx("Trial Ended · Upgrade via Gumroad →", "试用已结束 · 去 Gumroad 订阅 →", "試用已結束 · 去 Gumroad 訂閱 →")
+                  : tx(
+                      `Free Trial: ${trial.daysLeft}d ${trial.hoursLeft}h left`,
+                      `免费试用剩余：${trial.daysLeft}天${trial.hoursLeft}小时`,
+                      `免費試用剩餘：${trial.daysLeft}天${trial.hoursLeft}小時`
+                    )}
+            </Link>
+          )}
+          <Link
+            href={session ? "/team" : "/login"}
+            className="p-4 text-xs text-zinc-400 hover:bg-zinc-900 block"
+          >
+            <div className="flex items-center gap-1.5 font-semibold text-white mb-1">
+              <Shield className="w-3.5 h-3.5 text-[#FF6600]" />
+              {session ? session.currentUser.displayName : tx("Not Signed In", "未登录", "未登入")}
+            </div>
+            <div className="truncate">
+              {session
+                ? `${session.orgName} · ID: ${session.inviteCode}`
+                : tx("Create Company or Sign In", "创建公司或登录", "建立公司或登入")}
+            </div>
+          </Link>
+        </div>
       </aside>
 
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
         <TopFilterBar />
-        <main className="flex-1 p-4 sm:p-6 max-w-[1400px] w-full mx-auto">{children}</main>
+        <main className="flex-1 p-3 sm:p-6 pb-20 lg:pb-6 max-w-[1400px] w-full mx-auto">{children}</main>
       </div>
+
+      {/* Mobile Bottom Quick Nav (iPhone-friendly 44px+ tap targets) */}
+      {(session || simulatorActive) && (
+        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-[#E4E4E7] grid grid-cols-4 h-16 px-1">
+          {[
+            { href: "/dashboard", label: tx("Pulse", "看板", "看板"), icon: Activity },
+            { href: "/timeline", label: tx("Timeline", "轨迹", "軌跡"), icon: Clock },
+            { href: "/team", label: tx("Team", "员工", "員工"), icon: Users },
+            { href: "/billing", label: tx("Plan", "订阅", "訂閱"), icon: CreditCard },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${
+                  active ? "text-[#FF6600]" : "text-zinc-500"
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      )}
     </div>
   );
 }

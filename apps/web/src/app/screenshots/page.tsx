@@ -8,9 +8,11 @@ import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { ScreenshotLightbox } from "@/components/ScreenshotLightbox";
 import { db, isInDateRange } from "@/lib/db";
 import { listOpfsCaptureCount } from "@/lib/opfs";
+import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 export default function ScreenshotsPage() {
+  const { tx } = useI18n();
   const { scopedMembers, livePeers, dateFrom, dateTo, selectedEmployeeId, vaultVersion } = useWorkspace();
   const [shots, setShots] = useState<ScreenshotMeta[]>([]);
   const [opfsCount, setOpfsCount] = useState(0);
@@ -54,14 +56,20 @@ export default function ScreenshotsPage() {
       <div className="space-y-6">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
-            <h1 className="text-xl font-bold text-slate-900">Visual Proof Gallery</h1>
-            <p className="text-xs text-zinc-500 mt-0.5">
-              Automatic privacy-blurred desktop screenshots synced directly from employee computers.
+            <h1 className="text-xl font-bold text-slate-900">
+              {tx("Visual Proof Gallery", "屏幕截图凭据库", "螢幕截圖憑證庫")}
+            </h1>
+            <p className="text-xs sm:text-sm text-zinc-500 mt-0.5">
+              {tx(
+                "Automatic privacy-blurred desktop screenshots synced directly from employee computers.",
+                "自动同步来自员工电脑的隐私模糊工作截图。",
+                "自動同步來自員工電腦的隱私模糊工作截圖。"
+              )}
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#E2E8F0] text-xs font-medium text-slate-600">
             <ShieldCheck className="w-4 h-4 text-emerald-500" />
-            OPFS Cached Full Captures: <strong className="tabular-nums">{opfsCount}</strong>
+            {tx("Cached Captures:", "本地缓存截图：", "本地快取截圖：")} <strong className="tabular-nums">{opfsCount}</strong>
           </span>
         </div>
 
@@ -111,7 +119,11 @@ export default function ScreenshotsPage() {
 
         {filtered.length === 0 && (
           <div className="bg-white border border-[#E2E8F0] rounded-xl p-10 text-center text-xs text-slate-500">
-            No screenshots synced yet. Pair an employee computer or view the Sample Demo from the homepage.
+            {tx(
+              "No screenshots synced yet for this period. Pair an employee computer or view the Sample Demo.",
+              "该时间段暂无同步截图。请先绑定员工电脑或查看演示示例。",
+              "該時間段暫無同步截圖。請先綁定員工電腦或檢視範例展示。"
+            )}
           </div>
         )}
 

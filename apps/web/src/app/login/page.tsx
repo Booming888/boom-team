@@ -3,10 +3,12 @@
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { RefreshCw } from "lucide-react";
+import { CheckCircle2, Mail, RefreshCw } from "lucide-react";
 import { OrgConfig, OrgMember } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
+import { GuidedArrow } from "@/components/GuidedArrow";
 import { applyOrgConfigToVault } from "@/lib/db";
+import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 type Mode = "login" | "create" | "join";
@@ -22,6 +24,7 @@ function makeRandomCompanyId(): string {
 function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { tx, lang } = useI18n();
   const { refreshVault, enterDemoMode } = useWorkspace();
   const [mode, setMode] = useState<Mode>("create");
 
@@ -38,6 +41,11 @@ function LoginContent() {
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCooldown, setOtpCooldown] = useState(0);
+  const [otpPreviewHint, setOtpPreviewHint] = useState("");
+  const [sendingOtp, setSendingOtp] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -47,9 +55,69 @@ function LoginContent() {
     }
   }, [mode, companyId]);
 
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const t = setTimeout(() => setOtpCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [otpCooldown]);
+
+  async function handleSendOtp() {
+    setError("");
+    setOtpPreviewHint("");
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError(
+        tx(
+          "Please enter a valid work email first.",
+          "请先输入有效的管理员邮箱地址。",
+          "請先輸入有效的管理員信箱地址。"
+        )
+      );
+      return;
+    }
+    setSendingOtp(true);
+    try {
+      const res = await fetch(`${DEFAULT_SIGNALING_URL.replace(/\/$/, "")}/api/auth/send-otp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: cleanEmail, lang }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        delivery?: "resend" | "preview";
+        previewCode?: string;
+        cooldownSec?: number;
+      };
+      if (!res.ok || !json.ok) {
+        setError(json.error || `HTTP ${res.status}`);
+        return;
+      }
+      setOtpSent(true);
+      setOtpCooldown(json.cooldownSec ?? 45);
+      if (json.previewCode) {
+        setOtpPreviewHint(json.previewCode);
+      }
+    } catch {
+      setError(tx("Network error sending verification code.", "发送验证码时网络错误。", "發送驗證碼時網路錯誤。"));
+    } finally {
+      setSendingOtp(false);
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    if (mode === "create" && !/^\d{4}$/.test(otpCode.trim())) {
+      setError(
+        tx(
+          "Please click 'Send 4-Digit Code' and enter the 4-digit code sent to your email.",
+          "请先点击“发送 4 位验证码”，并输入邮箱收到的 4 位数字验证码。",
+          "請先點擊「發送 4 位驗證碼」，並輸入信箱收到的 4 位數字驗證碼。"
+        )
+      );
+      return;
+    }
     setLoading(true);
     try {
       const normalizedCompanyId = companyId.trim().toUpperCase().replace(/\s+/g, "-");
@@ -61,7 +129,14 @@ function LoginContent() {
             : "/api/auth/login";
       const payload =
         mode === "create"
-          ? { orgName, companyId: normalizedCompanyId, email, displayName, password }
+          ? {
+              orgName,
+              companyId: normalizedCompanyId,
+              email,
+              displayName,
+              password,
+              otpCode: otpCode.trim(),
+            }
           : mode === "join"
             ? {
                 companyId: normalizedCompanyId,
@@ -95,8 +170,8 @@ function LoginContent() {
     } catch (err) {
       setError(
         err instanceof Error
-          ? `${err.message} (Please check your internet connection and retry)`
-          : "Network error"
+          ? `${err.message} (${tx("Please check your internet connection and retry", "请检查网络连接后重试", "請檢查網路連線後重試")})`
+          : tx("Network error", "网络错误", "網路錯誤")
       );
     } finally {
       setLoading(false);
@@ -105,192 +180,313 @@ function LoginContent() {
 
   return (
     <AppShell>
-      <div className="max-w-md mx-auto mt-8 bg-white border border-[#E4E4E7] rounded-2xl p-6 space-y-5 shadow-sm">
-        <div>
+      <div className="max-w-md mx-auto mt-4 sm:mt-8 bg-white border border-[#E4E4E7] rounded-2xl p-5 sm:p-6 space-y-5 shadow-sm">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#FFF3EB] text-[#FF6600] text-[11px] font-bold">
-            FREE MVP · NO CREDIT CARD
+            {tx("3-DAY FREE TRIAL · BOOM TECH", "3 天免费试用 · BOOM TECH", "3 天免費試用 · BOOM TECH")}
           </span>
-          <h1 className="text-xl font-black text-[#09090B] mt-2">
+          <LanguageSwitcher />
+        </div>
+
+        <div>
+          <h1 className="text-xl sm:text-2xl font-black text-[#09090B]">
             {mode === "create"
-              ? "Create Your Company Account"
+              ? tx("Create Your Company Account", "创建您的公司管理账号", "建立您的公司管理帳號")
               : mode === "join"
-                ? "Join Your Company"
-                : "Sign In to PulseLite"}
+                ? tx("Join Your Company", "加入已有公司", "加入已有公司")
+                : tx("Sign In to BOOM TEAM", "登录 BOOM TEAM 控制台", "登入 BOOM TEAM 控制台")}
           </h1>
-          <p className="text-xs text-zinc-500 mt-1">
+          <p className="text-xs sm:text-sm text-zinc-500 mt-1">
             {mode === "create"
-              ? "Step 1: Choose your Company Name and unique Company Account ID."
-              : "Access your company workspace and team console."}
+              ? tx(
+                  "Step 1: Verify your email with a 4-digit code to launch your 3-day free workspace.",
+                  "第 1 步：通过 4 位邮箱验证码验证身份，立即开启 3 天免费试用。",
+                  "第 1 步：透過 4 位信箱驗證碼驗證身分，立即開啟 3 天免費試用。"
+                )
+              : mode === "join"
+                ? tx(
+                    "Enter your Company Account ID and Employee ID assigned by your manager.",
+                    "请输入管理员分配给您的公司账号 ID 与员工编号。",
+                    "請輸入管理員分配給您的公司帳號 ID 與員工編號。"
+                  )
+                : tx(
+                    "Sign in to view live team activity, timelines, and employee reports.",
+                    "登录查看团队实时看板、工作轨迹与员工深度分析。",
+                    "登入查看團隊即時看板、工作軌跡與員工深度分析。"
+                  )}
           </p>
         </div>
 
-        <div className="grid grid-cols-3 gap-1 bg-zinc-100 p-1 rounded-lg text-xs font-semibold">
-          {(["create", "login", "join"] as Mode[]).map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => {
-                setMode(m);
-                setError("");
-                if (m !== "create") setCompanyId("");
-              }}
-              className={`py-2 rounded-md transition-colors ${
-                mode === m ? "bg-[#09090B] text-white shadow-sm" : "text-zinc-600 hover:text-[#09090B]"
-              }`}
-            >
-              {m === "create" ? "New Company" : m === "login" ? "Sign In" : "Join Team"}
-            </button>
-          ))}
+        <div className="grid grid-cols-3 gap-1.5 bg-[#FAFAFA] p-1 rounded-xl border border-[#E4E4E7] text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => {
+              setMode("create");
+              setError("");
+            }}
+            className={`min-h-[40px] py-2 rounded-lg transition-colors ${
+              mode === "create" ? "bg-[#09090B] text-white" : "text-zinc-600 hover:text-[#09090B]"
+            }`}
+          >
+            {tx("New Company", "创建公司", "建立公司")}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode("login");
+              setError("");
+            }}
+            className={`min-h-[40px] py-2 rounded-lg transition-colors ${
+              mode === "login" ? "bg-[#09090B] text-white" : "text-zinc-600 hover:text-[#09090B]"
+            }`}
+          >
+            {tx("Sign In", "账号登录", "帳號登入")}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode("join");
+              setError("");
+            }}
+            className={`min-h-[40px] py-2 rounded-lg transition-colors ${
+              mode === "join" ? "bg-[#09090B] text-white" : "text-zinc-600 hover:text-[#09090B]"
+            }`}
+          >
+            {tx("Join Team", "加入团队", "加入團隊")}
+          </button>
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           {mode === "create" && (
             <>
               <div>
-                <label className="block text-xs font-bold text-[#09090B] mb-1">Company Name</label>
+                <label className="block text-xs font-bold text-zinc-700 mb-1">
+                  {tx("Company Name", "公司名称", "公司名稱")}
+                </label>
                 <input
                   type="text"
+                  required
                   value={orgName}
                   onChange={(e) => setOrgName(e.target.value)}
-                  placeholder="e.g. Northstar Logistics"
-                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm focus:border-[#FF6600] focus:outline-none"
-                  required
+                  placeholder={tx("e.g. Acme Trading Ltd.", "例如：星辰贸易有限公司", "例如：星辰貿易有限公司")}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 border border-[#E4E4E7] rounded-xl text-base sm:text-sm bg-white"
                 />
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-bold text-[#09090B]">
-                    Company Account ID (For Employee Computer Pairing)
+                  <label className="text-xs font-bold text-zinc-700">
+                    {tx("Company Account ID (For Employee Pairing)", "公司账号 ID（员工配对用）", "公司帳號 ID（員工配對用）")}
                   </label>
                   <button
                     type="button"
                     onClick={() => setCompanyId(makeRandomCompanyId())}
                     className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#FF6600] hover:underline"
                   >
-                    <RefreshCw className="w-3 h-3" /> Randomize
+                    <RefreshCw className="w-3 h-3" /> {tx("Generate New", "重新生成", "重新產生")}
                   </button>
                 </div>
                 <input
                   type="text"
+                  required
                   value={companyId}
                   onChange={(e) => setCompanyId(e.target.value.toUpperCase())}
-                  placeholder="e.g. 880100 or NORTHSTAR"
-                  maxLength={24}
-                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm font-mono uppercase focus:border-[#FF6600] focus:outline-none"
-                  required
+                  placeholder="e.g. 482910"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 border border-[#E4E4E7] rounded-xl text-base sm:text-sm font-mono uppercase bg-[#FAFAFA]"
                 />
-                <p className="text-[11px] text-zinc-500 mt-1">
-                  Customize or keep this ID (3-24 letters/numbers). Employees enter this ID when connecting their computer.
-                </p>
               </div>
             </>
           )}
 
           {mode === "join" && (
-            <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-[#09090B] mb-1">
-                  Company Account ID
+                <label className="block text-xs font-bold text-zinc-700 mb-1">
+                  {tx("Company Account ID", "公司账号 ID", "公司帳號 ID")}
                 </label>
                 <input
                   type="text"
-                  maxLength={24}
+                  required
                   value={companyId}
                   onChange={(e) => setCompanyId(e.target.value.toUpperCase())}
-                  placeholder="Enter ID set by your company owner"
-                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm font-mono uppercase focus:border-[#FF6600] focus:outline-none"
-                  required
+                  placeholder="482910"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 border border-[#E4E4E7] rounded-xl text-base sm:text-sm font-mono uppercase"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-[#09090B] mb-1">
-                  Employee ID (Optional)
+                <label className="block text-xs font-bold text-zinc-700 mb-1">
+                  {tx("Your Employee ID", "您的员工编号", "您的員工編號")}
                 </label>
                 <input
                   type="text"
-                  maxLength={32}
                   value={employeeCode}
                   onChange={(e) => setEmployeeCode(e.target.value.toUpperCase())}
-                  placeholder="e.g. EMP-001"
-                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm font-mono uppercase focus:border-[#FF6600] focus:outline-none"
+                  placeholder="EMP-001"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 border border-[#E4E4E7] rounded-xl text-base sm:text-sm font-mono uppercase"
                 />
               </div>
-            </>
+            </div>
           )}
 
-          {mode !== "login" && (
+          {(mode === "create" || mode === "join") && (
             <div>
-              <label className="block text-xs font-bold text-[#09090B] mb-1">Your Full Name</label>
+              <label className="block text-xs font-bold text-zinc-700 mb-1">
+                {tx("Your Full Name", "您的姓名", "您的姓名")}
+              </label>
               <input
                 type="text"
+                required
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Alex Chen"
-                className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm focus:border-[#FF6600] focus:outline-none"
-                required
+                placeholder={tx("e.g. Alex Chen", "例如：陈经理", "例如：陳經理")}
+                className="w-full min-h-[44px] px-3.5 py-2.5 border border-[#E4E4E7] rounded-xl text-base sm:text-sm"
               />
             </div>
           )}
 
           <div>
-            <label className="block text-xs font-bold text-[#09090B] mb-1">
-              {mode === "create" ? "Manager Login Email" : "Account Email"}
+            <label className="block text-xs font-bold text-zinc-700 mb-1">
+              {tx("Work Email", "工作邮箱", "工作信箱")}
             </label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="manager@company.com"
-              className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm focus:border-[#FF6600] focus:outline-none"
-              required
-            />
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="email"
+                required
+                data-testid="login-email-input"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="owner@company.com"
+                className="flex-1 min-h-[44px] px-3.5 py-2.5 border border-[#E4E4E7] rounded-xl text-base sm:text-sm"
+              />
+              {mode === "create" && (
+                <button
+                  type="button"
+                  data-testid="send-otp-btn"
+                  disabled={sendingOtp || otpCooldown > 0}
+                  onClick={() => void handleSendOtp()}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800 disabled:opacity-60 whitespace-nowrap"
+                >
+                  <Mail className="w-3.5 h-3.5 text-[#FF6600]" />
+                  {sendingOtp
+                    ? tx("Sending...", "发送中...", "發送中...")
+                    : otpCooldown > 0
+                      ? `${otpCooldown}s`
+                      : otpSent
+                        ? tx("Resend Code", "重发验证码", "重發驗證碼")
+                        : tx("Send 4-Digit Code", "发送 4 位验证码", "發送 4 位驗證碼")}
+                </button>
+              )}
+            </div>
+            {mode === "create" && !otpSent && (
+              <div className="mt-2">
+                <GuidedArrow
+                  direction="up"
+                  label={tx(
+                    "Click 'Send 4-Digit Code' to verify your email",
+                    "请点击“发送 4 位验证码”验证邮箱",
+                    "請點擊「發送 4 位驗證碼」驗證信箱"
+                  )}
+                />
+              </div>
+            )}
           </div>
 
+          {mode === "create" && (
+            <div>
+              <label className="block text-xs font-bold text-zinc-700 mb-1">
+                {tx("4-Digit Email Verification Code", "4 位邮箱验证码", "4 位信箱驗證碼")}
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={4}
+                required
+                data-testid="otp-code-input"
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                placeholder="1234"
+                className="w-full min-h-[44px] px-3.5 py-2.5 border border-[#E4E4E7] rounded-xl text-center text-xl font-mono font-black tracking-[0.6em] bg-[#FAFAFA]"
+              />
+              {otpSent && (
+                <div className="mt-1.5 flex items-center gap-1.5 text-xs text-emerald-700 font-semibold">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {otpPreviewHint
+                      ? tx(
+                          `Code generated (Preview Mode): ${otpPreviewHint}`,
+                          `验证码已生成（预览模式）：${otpPreviewHint}`,
+                          `驗證碼已產生（預覽模式）：${otpPreviewHint}`
+                        )
+                      : tx(
+                          "4-digit code sent! Check your inbox or spam folder.",
+                          "4 位验证码已发送！请查收您的邮箱（含垃圾邮件）。",
+                          "4 位驗證碼已發送！請查收您的信箱（含垃圾郵件）。"
+                        )}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
           <div>
-            <label className="block text-xs font-bold text-[#09090B] mb-1">Password</label>
+            <label className="block text-xs font-bold text-zinc-700 mb-1">
+              {tx("Password (min 6 characters)", "登录密码（至少 6 位）", "登入密碼（至少 6 位）")}
+            </label>
             <input
               type="password"
+              required
+              minLength={6}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Minimum 6 characters"
-              className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm focus:border-[#FF6600] focus:outline-none"
-              required
+              placeholder="••••••••"
+              className="w-full min-h-[44px] px-3.5 py-2.5 border border-[#E4E4E7] rounded-xl text-base sm:text-sm"
             />
           </div>
 
           {error && (
-            <div className="text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded-lg p-2.5">
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
               {error}
+            </div>
+          )}
+
+          {mode === "create" && otpSent && otpCode.length === 4 && (
+            <div>
+              <GuidedArrow
+                direction="down"
+                label={tx("Ready! Click below to launch", "已就绪！点击下方开启试用", "已就緒！點擊下方開啟試用")}
+              />
             </div>
           )}
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-2.5 rounded-lg bg-[#FF6600] text-white text-sm font-bold hover:bg-[#E55A00]"
+            data-testid="login-submit-btn"
+            className="w-full min-h-[48px] py-3 rounded-xl bg-[#FF6600] text-white text-sm font-bold hover:bg-[#e55b00] disabled:opacity-60 shadow-sm"
           >
             {loading
-              ? "Please wait..."
+              ? tx("Please wait...", "处理中...", "處理中...")
               : mode === "create"
-                ? "Create Company & Start Setup ->"
+                ? tx("Verify & Start 3-Day Free Trial", "验证并开启 3 天免费试用", "驗證並開啟 3 天免費試用")
                 : mode === "join"
-                  ? "Join Company Workspace"
-                  : "Sign In"}
+                  ? tx("Join Company Workspace", "加入公司工作区", "加入公司工作區")
+                  : tx("Sign In to Dashboard", "登录管理控制台", "登入管理控制台")}
           </button>
         </form>
 
-        <div className="pt-3 border-t border-[#E4E4E7] flex items-center justify-between text-xs">
-          <Link href="/" className="text-zinc-500 hover:text-[#09090B]">
-            &larr; Back to Home
-          </Link>
+        <div className="pt-3 border-t border-[#E4E4E7] flex items-center justify-between text-xs text-zinc-500">
           <button
             type="button"
-            onClick={() => void enterDemoMode().then(() => router.push("/dashboard"))}
-            className="font-semibold text-[#FF6600] hover:underline"
+            onClick={() => {
+              void enterDemoMode().then(() => router.push("/dashboard"));
+            }}
+            className="font-semibold text-[#09090B] hover:text-[#FF6600] underline min-h-[36px]"
           >
-            View Sample Demo &rarr;
+            {tx("Explore Interactive Demo", "先体验交互式演示", "先體驗互動式展示")}
           </button>
+          <Link href="/" className="hover:underline min-h-[36px] inline-flex items-center">
+            ← {tx("Back to Home", "返回首页", "返回首頁")}
+          </Link>
         </div>
       </div>
     </AppShell>
@@ -299,7 +495,7 @@ function LoginContent() {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<div className="p-8 text-center text-sm text-zinc-500">Loading...</div>}>
       <LoginContent />
     </Suspense>
   );

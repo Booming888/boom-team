@@ -59,7 +59,8 @@ function formatDateTime(epochSec: number): string {
 }
 
 function escapeCsvCell(val: string | number | null | undefined): string {
-  const s = val == null ? "" : String(val);
+  const raw = val == null ? "" : String(val);
+  const s = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   if (/[",\n\r]/.test(s)) {
     return `"${s.replace(/"/g, '""')}"`;
   }

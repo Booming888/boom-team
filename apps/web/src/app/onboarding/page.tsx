@@ -16,7 +16,9 @@ import {
 import { OrgMember } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
+import { GuidedArrow } from "@/components/GuidedArrow";
 import { db } from "@/lib/db";
+import { useI18n } from "@/lib/i18n";
 import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
 import { useWorkspace } from "@/lib/workspaceContext";
 
@@ -27,6 +29,7 @@ const MAC_DMG_URL =
 
 export default function OnboardingPage() {
   const router = useRouter();
+  const { tx } = useI18n();
   const { session, members, livePeers, completeWorkspaceSetup, refreshVault, vaultVersion } =
     useWorkspace();
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
@@ -212,10 +215,10 @@ export default function OnboardingPage() {
     const empCode = m.employeeCode || m.email || m.id;
     const deepLink = `pulselite://pair?company=${encodeURIComponent(companyId)}&emp=${encodeURIComponent(empCode)}`;
     const txt = [
-      `Hi ${m.displayName} — please set up PulseLite for ${orgName}:`,
+      `Hi ${m.displayName} — please set up BOOM TEAM for ${orgName}:`,
       `• Windows installer: ${winUrl}`,
       `• macOS installer: ${macUrl}`,
-      `• Open PulseLite from your system tray and enter:`,
+      `• Open BOOM TEAM Agent from your system tray and enter:`,
       `  - Company Account ID: ${companyId}`,
       `  - Your Employee ID: ${empCode}`,
       `• Or click 1-Click Connect after installing: ${deepLink}`,
@@ -232,30 +235,46 @@ export default function OnboardingPage() {
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FFF3EB] text-[#FF6600] text-[11px] font-bold">
-                GUIDED COMPANY SETUP
+                {tx("GUIDED COMPANY SETUP", "公司引导式设置", "公司引導式設定")}
               </span>
-              <h1 className="text-2xl font-bold text-[#09090B] mt-1">
-                Set Up {orgName} in 4 Simple Steps
+              <h1 className="text-xl sm:text-2xl font-bold text-[#09090B] mt-1">
+                {tx(`Set Up ${orgName} in 4 Simple Steps`, `4 步完成 ${orgName} 的团队设置`, `4 步完成 ${orgName} 的團隊設定`)}
               </h1>
-              <p className="text-xs text-zinc-500 mt-0.5">
-                Confirm your Company ID, set work rules, assign Employee IDs, and unlock live monitoring.
+              <p className="text-xs sm:text-sm text-zinc-500 mt-0.5">
+                {tx(
+                  "Follow the orange arrow at each step to configure your Company ID, employees, and desktop pairing.",
+                  "跟随每一步的橙色动态箭头指引，快速完成公司 ID、员工编号与电脑配对。",
+                  "跟隨每一步的橙色動態箭頭指引，快速完成公司 ID、員工編號與電腦配對。"
+                )}
               </p>
             </div>
+            <GuidedArrow
+              direction="down"
+              label={
+                step === 1
+                  ? tx("Step 1: Confirm Company ID below", "第 1 步：确认下方公司 ID", "第 1 步：確認下方公司 ID")
+                  : step === 2
+                    ? tx("Step 2: Save Work Hours & Policy", "第 2 步：保存工时与规则", "第 2 步：儲存工時與規則")
+                    : step === 3
+                      ? tx("Step 3: Add Employee IDs below", "第 3 步：添加员工编号", "第 3 步：新增員工編號")
+                      : tx("Step 4: Install & Launch Dashboard", "第 4 步：安装并打开看板", "第 4 步：安裝並開啟看板")
+              }
+            />
           </div>
 
           {/* 4-Step Progress Stepper */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {[
-              { num: 1, label: "1. Company ID" },
-              { num: 2, label: "2. Tracking Policy" },
-              { num: 3, label: "3. Assign Employee IDs" },
-              { num: 4, label: "4. Pair & Launch" },
+              { num: 1, label: tx("1. Company ID", "1. 公司 ID", "1. 公司 ID") },
+              { num: 2, label: tx("2. Tracking Policy", "2. 监控规则", "2. 監控規則") },
+              { num: 3, label: tx("3. Assign Employee IDs", "3. 分配员工编号", "3. 分配員工編號") },
+              { num: 4, label: tx("4. Pair & Launch", "4. 配对并启动", "4. 配對並啟動") },
             ].map((s) => (
               <button
                 key={s.num}
                 type="button"
                 onClick={() => setStep(s.num as 1 | 2 | 3 | 4)}
-                className={`px-3 py-2.5 rounded-xl border text-xs font-semibold text-left transition-colors ${
+                className={`min-h-[44px] px-3 py-2.5 rounded-xl border text-xs font-semibold text-left transition-colors ${
                   step === s.num
                     ? "bg-[#FF6600] text-white border-[#FF6600]"
                     : step > s.num

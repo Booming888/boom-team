@@ -18,9 +18,11 @@ import {
   StoredInterval,
 } from "@/lib/db";
 import { webrtcSync } from "@/lib/webrtcSync";
+import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 export default function TimesheetsPage() {
+  const { tx } = useI18n();
   const { session, scopedMembers, dateFrom, dateTo, selectedEmployeeId, refreshVault, vaultVersion } =
     useWorkspace();
   const [tab, setTab] = useState<"attendance" | "manual">("attendance");
@@ -60,7 +62,7 @@ export default function TimesheetsPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `PulseLite_Timesheets_${rangeLabel}.csv`;
+    a.download = `BOOMTEAM_Timesheets_${rangeLabel}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -108,33 +110,39 @@ export default function TimesheetsPage() {
       <div className="space-y-6">
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
-            <h1 className="text-xl font-bold text-slate-900">Time &amp; Attendance</h1>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Clock-in/out attendance matrix, manual offline time approvals, and payroll-ready exports.
+            <h1 className="text-xl font-bold text-slate-900">
+              {tx("Time & Attendance", "考勤与工时报表", "考勤與工時報表")}
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+              {tx(
+                "Clock-in/out attendance matrix, manual offline time approvals, and payroll-ready exports.",
+                "员工上下班打卡明细、离线工时审批与工资核算 CSV/PDF 导出。",
+                "員工上下班打卡明細、離線工時審批與薪資核算 CSV/PDF 匯出。"
+              )}
             </p>
           </div>
-          <div className="flex items-center gap-2 no-print">
+          <div className="flex items-center gap-2 flex-wrap no-print">
             <button
               type="button"
               onClick={() => setModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-xs font-semibold hover:bg-[#F1F5F9]"
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-xs font-semibold hover:bg-[#F1F5F9]"
             >
-              <Plus className="w-3.5 h-3.5" /> Add Offline Time
+              <Plus className="w-3.5 h-3.5" /> {tx("Add Offline Time", "补录离线工时", "補錄離線工時")}
             </button>
             <button
               type="button"
               onClick={handleExportCsv}
               data-testid="export-csv-btn"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
             >
-              <Download className="w-3.5 h-3.5" /> Export CSV
+              <Download className="w-3.5 h-3.5" /> {tx("Export CSV", "导出 CSV", "匯出 CSV")}
             </button>
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-xs font-semibold hover:bg-[#F1F5F9]"
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-xs font-semibold hover:bg-[#F1F5F9]"
             >
-              <Printer className="w-3.5 h-3.5" /> Export Printable PDF
+              <Printer className="w-3.5 h-3.5" /> {tx("Printable PDF", "打印 PDF", "列印 PDF")}
             </button>
           </div>
         </div>
@@ -143,42 +151,66 @@ export default function TimesheetsPage() {
           <button
             type="button"
             onClick={() => setTab("attendance")}
-            className={`px-4 py-2 text-xs font-semibold border-b-2 ${
+            className={`min-h-[44px] px-4 py-2 text-xs font-semibold border-b-2 ${
               tab === "attendance"
                 ? "border-[#FF6600] text-[#FF6600]"
                 : "border-transparent text-zinc-500"
             }`}
           >
-            Attendance Matrix ({rows.length})
+            {tx("Attendance Matrix", "考勤汇总表", "考勤彙總表")} ({rows.length})
           </button>
           <button
             type="button"
             onClick={() => setTab("manual")}
-            className={`px-4 py-2 text-xs font-semibold border-b-2 ${
+            className={`min-h-[44px] px-4 py-2 text-xs font-semibold border-b-2 ${
               tab === "manual"
                 ? "border-[#FF6600] text-[#FF6600]"
                 : "border-transparent text-zinc-500"
             }`}
           >
-            Manual / Offline Time Queue ({manualReqs.filter((r) => r.status === "pending").length} pending)
+            {tx("Manual / Offline Time Queue", "离线工时审批队列", "離線工時審批佇列")} ({manualReqs.filter((r) => r.status === "pending").length} {tx("pending", "待审", "待審")})
           </button>
         </div>
 
         {tab === "attendance" ? (
           <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
-            <div className="overflow-x-auto">
+            {/* Mobile Card Stack */}
+            <div className="md:hidden divide-y divide-[#E2E8F0]">
+              {rows.map((r) => (
+                <div key={r.employeeId} className="p-4 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Link
+                      href={`/employee?id=${encodeURIComponent(r.employeeId)}`}
+                      className="font-bold text-sm text-slate-900 hover:text-[#FF6600]"
+                    >
+                      {r.displayName}
+                    </Link>
+                    <span className="px-2 py-0.5 rounded-full bg-[#FFF3EB] text-[#FF6600] font-mono text-xs font-bold">
+                      {r.productivityPct}%
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 text-xs font-mono text-slate-600">
+                    <div>{tx("In/Out:", "打卡：", "打卡：")} {r.clockIn}–{r.clockOut}</div>
+                    <div className="text-right font-bold text-slate-900">{tx("Total:", "总计：", "總計：")} {formatHms(r.totalSec)}</div>
+                    <div className="text-emerald-600">{tx("Prod:", "高效：", "高效：")} {formatHms(r.productiveSec)}</div>
+                    <div className="text-right text-amber-600">{tx("Idle:", "静止：", "靜止：")} {formatHms(r.idleSec)}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="bg-[#F1F5F9] text-[11px] uppercase tracking-wider text-slate-500">
                   <tr>
-                    <th className="px-4 py-3 font-semibold">Employee</th>
-                    <th className="px-4 py-3 font-semibold">Clock In</th>
-                    <th className="px-4 py-3 font-semibold">Clock Out</th>
-                    <th className="px-4 py-3 font-semibold">Total Worked</th>
-                    <th className="px-4 py-3 font-semibold">Productive</th>
-                    <th className="px-4 py-3 font-semibold">Meeting</th>
-                    <th className="px-4 py-3 font-semibold">Idle</th>
-                    <th className="px-4 py-3 font-semibold">Manual</th>
-                    <th className="px-4 py-3 font-semibold">Productivity %</th>
+                    <th className="px-4 py-3 font-semibold">{tx("Employee", "员工", "員工")}</th>
+                    <th className="px-4 py-3 font-semibold">{tx("Clock In", "上线", "上線")}</th>
+                    <th className="px-4 py-3 font-semibold">{tx("Clock Out", "下线", "下線")}</th>
+                    <th className="px-4 py-3 font-semibold">{tx("Total Worked", "总工时", "總工時")}</th>
+                    <th className="px-4 py-3 font-semibold">{tx("Productive", "高效", "高效")}</th>
+                    <th className="px-4 py-3 font-semibold">{tx("Meeting", "会议", "會議")}</th>
+                    <th className="px-4 py-3 font-semibold">{tx("Idle", "无操作", "無操作")}</th>
+                    <th className="px-4 py-3 font-semibold">{tx("Manual", "补录", "補錄")}</th>
+                    <th className="px-4 py-3 font-semibold">{tx("Productivity %", "效率占比", "效率佔比")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0] tabular-nums font-mono text-xs">

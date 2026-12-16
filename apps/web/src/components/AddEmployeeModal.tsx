@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { CheckCircle2, Copy, Link2, UserPlus, X } from "lucide-react";
 import { OrgMember, Role } from "@pulselite/protocol";
 import { db } from "@/lib/db";
+import { useI18n } from "@/lib/i18n";
 import { pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
 
 const WINDOWS_EXE_URL =
@@ -27,6 +28,7 @@ export function AddEmployeeModal({
   onClose,
   onAdded,
 }: Props) {
+  const { tx } = useI18n();
   const [employeeCode, setEmployeeCode] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
@@ -113,9 +115,9 @@ export function AddEmployeeModal({
 
   const setupMsg = addedMember
     ? [
-        `Hi ${addedMember.displayName}, please connect your work computer to ${orgName} on PulseLite:`,
+        `Hi ${addedMember.displayName}, please connect your work computer to ${orgName} on BOOM TEAM:`,
         `1. Download & install: ${winUrl}`,
-        `2. Open PulseLite from your system tray and enter:`,
+        `2. Open BOOM TEAM Agent from your system tray and enter:`,
         `   - Company Account ID: ${inviteCode}`,
         `   - Employee ID: ${empIdentifier}`,
         `Or click 1-Click Connect after installing: ${deepLink}`,
@@ -141,7 +143,9 @@ export function AddEmployeeModal({
           <div className="flex items-center gap-2">
             <UserPlus className="w-4 h-4 text-[#FF6600]" />
             <h3 className="font-bold text-base text-[#09090B]">
-              {addedMember ? "Employee Added — Send Pairing Info" : "Add Employee to Company"}
+              {addedMember
+                ? tx("Employee Added — Send Pairing Info", "员工已添加 — 发送配对信息", "員工已新增 — 發送配對資訊")
+                : tx("Add Employee to Company", "添加员工至公司", "新增員工至公司")}
             </h3>
           </div>
           <button type="button" onClick={resetAndClose} className="p-1 text-zinc-400 hover:text-zinc-700">
@@ -154,7 +158,7 @@ export function AddEmployeeModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-bold text-[#09090B] mb-1">
-                  Employee ID *
+                  {tx("Employee ID *", "员工编号 *", "員工編號 *")}
                 </label>
                 <input
                   type="text"
@@ -162,21 +166,21 @@ export function AddEmployeeModal({
                   onChange={(e) => setEmployeeCode(e.target.value.toUpperCase())}
                   placeholder="EMP-001"
                   maxLength={32}
-                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm font-mono uppercase focus:border-[#FF6600] focus:outline-none"
+                  className="w-full min-h-[44px] px-3 py-2 border border-[#E4E4E7] rounded-lg text-base sm:text-sm font-mono uppercase focus:border-[#FF6600] focus:outline-none"
                   required
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-[#09090B] mb-1">
-                  Employee Name *
+                  {tx("Employee Name *", "员工姓名 *", "員工姓名 *")}
                 </label>
                 <input
                   type="text"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="e.g. Sarah Lin"
-                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm focus:border-[#FF6600] focus:outline-none"
+                  placeholder={tx("e.g. Sarah Lin", "例如：林小雨", "例如：林小雨")}
+                  className="w-full min-h-[44px] px-3 py-2 border border-[#E4E4E7] rounded-lg text-base sm:text-sm focus:border-[#FF6600] focus:outline-none"
                   required
                 />
               </div>
@@ -184,24 +188,29 @@ export function AddEmployeeModal({
 
             <div>
               <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                Work Email <span className="text-zinc-400 font-normal">(Optional — not needed to pair)</span>
+                {tx("Work Email", "工作邮箱", "工作信箱")}{" "}
+                <span className="text-zinc-400 font-normal">
+                  ({tx("Optional — not needed to pair", "选填 — 配对时无需邮箱", "選填 — 配對時無需信箱")})
+                </span>
               </label>
               <input
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="sarah@company.com (optional)"
-                className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm focus:border-[#FF6600] focus:outline-none"
+                placeholder="sarah@company.com"
+                className="w-full min-h-[44px] px-3 py-2 border border-[#E4E4E7] rounded-lg text-base sm:text-sm focus:border-[#FF6600] focus:outline-none"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-zinc-700 mb-1">Team / Department</label>
+                <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                  {tx("Team / Department", "所属部门", "所屬部門")}
+                </label>
                 <select
                   value={teamId}
                   onChange={(e) => setTeamId(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm"
+                  className="w-full min-h-[44px] px-3 py-2 border border-[#E4E4E7] rounded-lg text-base sm:text-sm"
                 >
                   {(teams.length ? teams : [{ id: "default", name: "Core Team" }]).map((t) => (
                     <option key={t.id} value={t.id}>{t.name}</option>
@@ -209,14 +218,16 @@ export function AddEmployeeModal({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-zinc-700 mb-1">Role</label>
+                <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                  {tx("Role", "权限角色", "權限角色")}
+                </label>
                 <select
                   value={role}
                   onChange={(e) => setRole(e.target.value as Role)}
-                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm"
+                  className="w-full min-h-[44px] px-3 py-2 border border-[#E4E4E7] rounded-lg text-base sm:text-sm"
                 >
-                  <option value="employee">Employee</option>
-                  <option value="team_manager">Team Manager</option>
+                  <option value="employee">{tx("Employee", "普通员工", "一般員工")}</option>
+                  <option value="team_manager">{tx("Team Manager", "部门主管", "部門主管")}</option>
                 </select>
               </div>
             </div>

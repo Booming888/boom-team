@@ -7,9 +7,11 @@ import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { db } from "@/lib/db";
 import { webrtcSync } from "@/lib/webrtcSync";
+import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 export default function ProjectsPage() {
+  const { tx } = useI18n();
   const { refreshVault, vaultVersion } = useWorkspace();
   const [projects, setProjects] = useState<Project[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
@@ -72,21 +74,29 @@ export default function ProjectsPage() {
       <AnalyticsGate>
       <div className="space-y-6">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Projects, Tasks &amp; Auto-Tagging</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Define billable rates and wildcard domain/app rules (e.g. *.figma.com|Figma) pushed live to agents.
+          <h1 className="text-xl font-bold text-slate-900">
+            {tx("Projects, Tasks & Auto-Tagging", "项目、任务与自动归类规则", "專案、任務與自動歸類規則")}
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            {tx(
+              "Define billable rates and wildcard domain/app rules (e.g. *.figma.com|Figma) pushed live to desktop agents.",
+              "配置项目计费费率及域名/软件通配规则（如 *.figma.com|Figma），自动关联员工工时。",
+              "配置專案計費費率及網域/軟體萬用規則（如 *.figma.com|Figma），自動關聯員工工時。"
+            )}
           </p>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <form onSubmit={(e) => void addProject(e)} className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3">
-            <h2 className="font-semibold text-sm text-slate-900">Create Project &amp; Auto-Tag Rule</h2>
+            <h2 className="font-semibold text-sm text-slate-900">
+              {tx("Create Project & Auto-Tag Rule", "新建项目与自动归类规则", "新增專案與自動歸類規則")}
+            </h2>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Project Name (e.g. Website Redesign)"
-              className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
+              placeholder={tx("Project Name (e.g. Website Redesign)", "项目名称（例如：官网改版项目）", "專案名稱（例如：官網改版專案）")}
+              className="w-full min-h-[44px] px-3 py-2 border border-[#E2E8F0] rounded-lg text-base sm:text-sm"
               required
             />
             <div className="grid grid-cols-2 gap-3">
@@ -94,37 +104,39 @@ export default function ProjectsPage() {
                 type="number"
                 value={hourlyRate}
                 onChange={(e) => setHourlyRate(e.target.value)}
-                placeholder="Hourly Rate ($)"
-                className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
+                placeholder={tx("Hourly Rate ($)", "时薪费率 ($)", "時薪費率 ($)")}
+                className="w-full min-h-[44px] px-3 py-2 border border-[#E2E8F0] rounded-lg text-base sm:text-sm"
               />
-              <label className="flex items-center gap-2 text-xs font-medium text-slate-700 px-3 py-2 border border-[#E2E8F0] rounded-lg">
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-700 px-3 py-2 border border-[#E2E8F0] rounded-lg min-h-[44px]">
                 <input type="checkbox" checked={billable} onChange={(e) => setBillable(e.target.checked)} />
-                Billable Project
+                {tx("Billable Project", "可计费项目", "可計費專案")}
               </label>
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Wildcard Auto-Match Pattern
+                {tx("Wildcard Auto-Match Pattern", "通配自动匹配规则", "萬用自動匹配規則")}
               </label>
               <input
                 type="text"
                 value={autoPattern}
                 onChange={(e) => setAutoPattern(e.target.value)}
                 placeholder="*.figma.com|Figma"
-                className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-xs font-mono"
+                className="w-full min-h-[44px] px-3 py-2 border border-[#E2E8F0] rounded-lg text-base sm:text-xs font-mono"
               />
             </div>
-            <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]">
-              <Plus className="w-3.5 h-3.5" /> Add Project
+            <button type="submit" className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-[#FF6600] text-white text-xs sm:text-sm font-bold hover:bg-[#E55A00]">
+              <Plus className="w-3.5 h-3.5" /> {tx("Add Project", "添加项目", "新增專案")}
             </button>
           </form>
 
           <form onSubmit={(e) => void addTask(e)} className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3">
-            <h2 className="font-semibold text-sm text-slate-900">Add Task to Project</h2>
+            <h2 className="font-semibold text-sm text-slate-900">
+              {tx("Add Task to Project", "为项目添加子任务", "為專案新增子任務")}
+            </h2>
             <select
               value={taskProjId}
               onChange={(e) => setTaskProjId(e.target.value)}
-              className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
+              className="w-full min-h-[44px] px-3 py-2 border border-[#E2E8F0] rounded-lg text-base sm:text-sm"
             >
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>{p.name}</option>
@@ -134,24 +146,25 @@ export default function ProjectsPage() {
               type="text"
               value={taskTitle}
               onChange={(e) => setTaskTitle(e.target.value)}
-              placeholder="Task title (e.g. API Integration)"
-              className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
+              placeholder={tx("Task title (e.g. API Integration)", "任务名称（例如：客户报价单核对）", "任務名稱（例如：客戶報價單核對）")}
+              className="w-full min-h-[44px] px-3 py-2 border border-[#E2E8F0] rounded-lg text-base sm:text-sm"
               required
             />
-            <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800">
-              <Plus className="w-3.5 h-3.5" /> Add Task
+            <button type="submit" className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-slate-900 text-white text-xs sm:text-sm font-semibold hover:bg-slate-800">
+              <Plus className="w-3.5 h-3.5" /> {tx("Add Task", "添加任务", "新增任務")}
             </button>
           </form>
         </div>
 
         <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
+          <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="bg-[#F1F5F9] text-[11px] uppercase tracking-wider text-slate-500">
               <tr>
-                <th className="px-5 py-3 font-semibold">Project</th>
-                <th className="px-5 py-3 font-semibold">Auto-Match Rule</th>
-                <th className="px-5 py-3 font-semibold">Rate</th>
-                <th className="px-5 py-3 font-semibold">Tasks</th>
+                <th className="px-5 py-3 font-semibold">{tx("Project", "项目名称", "專案名稱")}</th>
+                <th className="px-5 py-3 font-semibold">{tx("Auto-Match Rule", "自动匹配规则", "自動匹配規則")}</th>
+                <th className="px-5 py-3 font-semibold">{tx("Rate", "费率", "費率")}</th>
+                <th className="px-5 py-3 font-semibold">{tx("Tasks", "子任务", "子任務")}</th>
                 <th className="px-5 py-3 font-semibold"></th>
               </tr>
             </thead>
@@ -187,6 +200,7 @@ export default function ProjectsPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       </div>
       </AnalyticsGate>

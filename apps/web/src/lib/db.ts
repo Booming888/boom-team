@@ -273,7 +273,11 @@ export function buildTimesheetRows(
 }
 
 export function exportTimesheetCsv(rows: TimesheetRow[], dateLabel: string): string {
-  const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+  const esc = (v: string | number) => {
+    const raw = String(v);
+    const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
   const header = [
     "Employee",
     "Team",

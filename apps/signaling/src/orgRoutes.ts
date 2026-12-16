@@ -35,10 +35,141 @@ function licenseKvKey(keyId: string): string {
   return `license:${keyId.trim().toUpperCase()}`;
 }
 
+function constantTimeEqual(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 function isMasterAdmin(req: Request, env: Env): boolean {
   const expected = env.ADMIN_SECRET || "boomteam-master-admin-2026";
   const provided = req.headers.get("X-Admin-Secret") || "";
-  return Boolean(provided) && provided === expected;
+  return constantTimeEqual(provided, expected);
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function clientIp(req: Request): string {
+  return (
+    req.headers.get("CF-Connecting-IP") ||
+    req.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ||
+    "unknown"
+  );
+}
+
+async function checkRateLimit(
+  env: Env,
+  scope: string,
+  ip: string,
+  limit: number,
+  windowSec: number
+): Promise<boolean> {
+  const bucket = `rl:${scope}:${ip}`;
+  const raw = await env.ORG_CONFIG_KV.get(bucket);
+  const now = Math.floor(Date.now() / 1000);
+  let count = 0;
+  let resetAt = now + windowSec;
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as { count: number; resetAt: number };
+      if (parsed.resetAt > now) {
+        count = parsed.count;
+        resetAt = parsed.resetAt;
+      }
+    } catch {
+      // ignore corrupted bucket
+    }
+  }
+  if (count >= limit) return false;
+  await env.ORG_CONFIG_KV.put(bucket, JSON.stringify({ count: count + 1, resetAt }), {
+    expirationTtl: Math.max(60, resetAt - now),
+  });
+  return true;
+}
+
+interface StoredOtpRecord {
+  email: string;
+  salt: string;
+  codeHash: string;
+  attempts: number;
+  sentAt: number;
+  expiresAt: number;
+}
+
+function otpKvKey(email: string): string {
+  return `otp:${email.trim().toLowerCase()}`;
+}
+
+function randomFourDigitOtp(): string {
+  const num = crypto.getRandomValues(new Uint32Array(1))[0] % 9000;
+  return String(1000 + num);
+}
+
+async function sendOtpEmail(
+  env: Env,
+  toEmail: string,
+  code: string,
+  lang: string
+): Promise<{ delivered: boolean; provider: "resend" | "preview" }> {
+  if (!env.RESEND_API_KEY) {
+    return { delivered: false, provider: "preview" };
+  }
+  const fromEmail = env.RESEND_FROM_EMAIL || "BOOM TEAM <onboarding@resend.dev>";
+  const subject =
+    lang === "zh-CN"
+      ? `【BOOM TEAM】您的 4 位邮箱验证码：${code}`
+      : lang === "zh-TW"
+        ? `【BOOM TEAM】您的 4 位信箱驗證碼：${code}`
+        : `Your BOOM TEAM 4-digit verification code: ${code}`;
+
+  const heading =
+    lang === "zh-CN"
+      ? "验证您的公司管理员邮箱"
+      : lang === "zh-TW"
+        ? "驗證您的公司管理員信箱"
+        : "Verify your Company Admin Email";
+  const bodyNote =
+    lang === "zh-CN"
+      ? "请输入以下 4 位验证码以完成 BOOM TEAM 公司账号创建（10 分钟内有效）："
+      : lang === "zh-TW"
+        ? "請輸入以下 4 位驗證碼以完成 BOOM TEAM 公司帳號建立（10 分鐘內有效）："
+        : "Enter this 4-digit code to finish creating your BOOM TEAM company workspace (valid for 10 minutes):";
+
+  const html = `
+    <div style="font-family:Inter,Arial,sans-serif;max-width:460px;margin:0 auto;padding:24px;border:1px solid #e4e4e7;border-radius:16px;background:#ffffff;">
+      <div style="font-weight:900;font-size:16px;color:#09090b;">BOOM TEAM <span style="color:#ff6600;">by BOOM TECH</span></div>
+      <h2 style="font-size:18px;color:#09090b;margin:16px 0 8px;">${heading}</h2>
+      <p style="font-size:13px;color:#52525b;line-height:1.6;">${bodyNote}</p>
+      <div style="margin:20px 0;padding:16px;text-align:center;background:#09090b;color:#ff6600;font-size:32px;font-weight:900;letter-spacing:10px;border-radius:12px;font-family:monospace;">
+        ${code}
+      </div>
+      <p style="font-size:11px;color:#a1a1aa;">If you did not request this code, you can safely ignore this email.</p>
+    </div>
+  `;
+
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${env.RESEND_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from: fromEmail,
+      to: [toEmail],
+      subject,
+      html,
+    }),
+  });
+  return { delivered: res.ok, provider: "resend" };
 }
 
 function randomLicenseKey(): string {
@@ -86,13 +217,66 @@ function shortId(prefix: string): string {
 
 export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise<Response | null> {
   const path = url.pathname;
+  const ip = clientIp(req);
+
+  if (path === "/api/auth/send-otp" && req.method === "POST") {
+    const allowed = await checkRateLimit(env, "otp_send", ip, 8, 600);
+    if (!allowed) {
+      return jsonResponse({ ok: false, error: "Too many OTP requests. Please wait a few minutes." }, 429);
+    }
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const email = String(body.email || "").trim().toLowerCase();
+    const lang = String(body.lang || "en");
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return jsonResponse({ ok: false, error: "Please enter a valid email address." }, 400);
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    const existingOtpRaw = await env.ORG_CONFIG_KV.get(otpKvKey(email));
+    if (existingOtpRaw) {
+      const prev = JSON.parse(existingOtpRaw) as StoredOtpRecord;
+      if (now - prev.sentAt < 45) {
+        return jsonResponse(
+          { ok: false, error: `Please wait ${45 - (now - prev.sentAt)}s before requesting another code.` },
+          429
+        );
+      }
+    }
+
+    const code = randomFourDigitOtp();
+    const salt = shortId("otp");
+    const codeHash = await sha256Hex(`${salt}:${code}`);
+    const rec: StoredOtpRecord = {
+      email,
+      salt,
+      codeHash,
+      attempts: 0,
+      sentAt: now,
+      expiresAt: now + 600,
+    };
+    await env.ORG_CONFIG_KV.put(otpKvKey(email), JSON.stringify(rec), { expirationTtl: 600 });
+
+    const delivery = await sendOtpEmail(env, email, code, lang);
+    return jsonResponse({
+      ok: true,
+      delivery: delivery.provider,
+      emailDelivered: delivery.delivered,
+      cooldownSec: 45,
+      ...(delivery.provider === "preview" ? { previewCode: code } : {}),
+    });
+  }
 
   if (path === "/api/org/create" && req.method === "POST") {
+    const allowed = await checkRateLimit(env, "org_create", ip, 10, 600);
+    if (!allowed) {
+      return jsonResponse({ ok: false, error: "Too many signup attempts. Please try again later." }, 429);
+    }
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const orgName = String(body.orgName || "").trim();
     const email = String(body.email || "").trim().toLowerCase();
     const displayName = String(body.displayName || email.split("@")[0] || "Owner").trim();
     const password = String(body.password || "");
+    const otpCode = String(body.otpCode || "").trim();
     const requestedCompanyId = normalizeCompanyId(body.companyId || body.inviteCode || "");
     const inviteCode = requestedCompanyId || randomInviteCode();
 
@@ -108,6 +292,39 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         400
       );
     }
+
+    // Verify 4-digit Email OTP
+    if (!/^\d{4}$/.test(otpCode)) {
+      return jsonResponse(
+        { ok: false, error: "Please enter the 4-digit verification code sent to your email." },
+        400
+      );
+    }
+    const rawOtp = await env.ORG_CONFIG_KV.get(otpKvKey(email));
+    if (!rawOtp) {
+      return jsonResponse(
+        { ok: false, error: "Verification code expired or not requested. Click 'Send Code' first." },
+        400
+      );
+    }
+    const otpRec = JSON.parse(rawOtp) as StoredOtpRecord;
+    const nowOtp = Math.floor(Date.now() / 1000);
+    if (otpRec.expiresAt < nowOtp) {
+      await env.ORG_CONFIG_KV.delete(otpKvKey(email));
+      return jsonResponse({ ok: false, error: "Verification code expired. Please request a new code." }, 400);
+    }
+    if (otpRec.attempts >= 5) {
+      return jsonResponse({ ok: false, error: "Too many incorrect codes. Please request a new code." }, 429);
+    }
+    const expectedHash = await sha256Hex(`${otpRec.salt}:${otpCode}`);
+    if (!constantTimeEqual(expectedHash, otpRec.codeHash)) {
+      otpRec.attempts += 1;
+      await env.ORG_CONFIG_KV.put(otpKvKey(email), JSON.stringify(otpRec), {
+        expirationTtl: Math.max(60, otpRec.expiresAt - nowOtp),
+      });
+      return jsonResponse({ ok: false, error: "Incorrect 4-digit verification code." }, 400);
+    }
+    await env.ORG_CONFIG_KV.delete(otpKvKey(email));
 
     const [existingUser, existingCompany] = await Promise.all([
       env.ORG_CONFIG_KV.get(userKvKey(email)),
@@ -144,8 +361,9 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         keyId: "",
         plan: "free",
         status: "active",
-        maxSeats: 100,
-        expiresAt: null,
+        maxSeats: 25,
+        expiresAt: now + 3 * 86400, // 3-day free trial; billing starts Day 4 via Gumroad
+        activatedAt: now,
       },
       policy: TrackingPolicySchema.parse({}),
       teams: [{ id: "default", name: "Core Team" }],
@@ -273,6 +491,10 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
   }
 
   if (path === "/api/auth/login" && req.method === "POST") {
+    const allowed = await checkRateLimit(env, "login", ip, 12, 600);
+    if (!allowed) {
+      return jsonResponse({ ok: false, error: "Too many login attempts. Please wait 10 minutes." }, 429);
+    }
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const email = String(body.email || "").trim().toLowerCase();
     const password = String(body.password || "");
@@ -313,6 +535,10 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
   }
 
   if (path === "/api/org/pair-device" && req.method === "POST") {
+    const allowed = await checkRateLimit(env, "pair_device", ip, 25, 600);
+    if (!allowed) {
+      return jsonResponse({ ok: false, error: "Too many pairing attempts. Please wait." }, 429);
+    }
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
     const inviteCode = normalizeCompanyId(body.companyId || body.inviteCode || "");
     const rawIdentifier = String(body.employeeCode || body.identifier || body.email || "").trim();
@@ -521,24 +747,43 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       const form = new URLSearchParams();
       form.set("product_id", env.GUMROAD_PRODUCT_ID);
       form.set("license_key", keyId);
+      form.set("increment_uses_count", "false");
       const gmRes = await fetch("https://api.gumroad.com/v2/licenses/verify", {
         method: "POST",
         body: form,
       });
       const gmJson = (await gmRes.json().catch(() => ({}))) as {
         success?: boolean;
-        purchase?: { refunded?: boolean; chargebacked?: boolean; subscription_ended_at?: string | null };
+        purchase?: {
+          refunded?: boolean;
+          chargebacked?: boolean;
+          subscription_ended_at?: string | null;
+          subscription_cancelled_at?: string | null;
+          subscription_failed_at?: string | null;
+          variants?: string;
+        };
       };
+      const subEnded = Boolean(
+        gmJson.purchase?.subscription_ended_at || gmJson.purchase?.subscription_failed_at
+      );
       if (
         gmRes.ok &&
         gmJson.success &&
         !gmJson.purchase?.refunded &&
-        !gmJson.purchase?.chargebacked
+        !gmJson.purchase?.chargebacked &&
+        !subEnded
       ) {
+        const variantStr = (gmJson.purchase?.variants || "").toLowerCase();
+        const plan: "pro" | "enterprise" = variantStr.includes("enterprise") ? "enterprise" : "pro";
+        const maxSeats = variantStr.includes("enterprise")
+          ? 500
+          : variantStr.includes("business")
+            ? 100
+            : 25;
         const rec: IssuedLicenseRecord = {
           keyId,
-          plan: "pro",
-          maxSeats: 50,
+          plan,
+          maxSeats,
           status: "active",
           assignedOrgId: config.orgId,
           assignedOrgName: config.name,
@@ -548,9 +793,9 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         await env.ORG_CONFIG_KV.put(licenseKvKey(keyId), JSON.stringify(rec));
         nextLicense = {
           keyId,
-          plan: "pro",
+          plan,
           status: "active",
-          maxSeats: 50,
+          maxSeats,
           expiresAt: null,
           activatedAt: now,
         };
@@ -572,6 +817,10 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
 
   // Master Developer Admin Routes
   if (path.startsWith("/api/admin/")) {
+    const allowed = await checkRateLimit(env, "admin", ip, 40, 600);
+    if (!allowed) {
+      return jsonResponse({ ok: false, error: "Too many admin requests." }, 429);
+    }
     if (!isMasterAdmin(req, env)) {
       return jsonResponse({ ok: false, error: "Invalid Master Admin secret." }, 403);
     }

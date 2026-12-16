@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { X } from "lucide-react";
 import { ManualTimeRequest, Project } from "@pulselite/protocol";
 import { db } from "@/lib/db";
+import { useI18n } from "@/lib/i18n";
 
 interface Props {
   open: boolean;
@@ -14,6 +15,7 @@ interface Props {
 }
 
 export function ManualTimeModal({ open, employeeId, projects, onClose, onSaved }: Props) {
+  const { tx } = useI18n();
   const [startHm, setStartHm] = useState("12:30");
   const [endHm, setEndHm] = useState("13:00");
   const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
@@ -59,27 +61,35 @@ export function ManualTimeModal({ open, employeeId, projects, onClose, onSaved }
         className="bg-white rounded-xl border border-[#E2E8F0] max-w-md w-full p-5 space-y-4 shadow-xl"
       >
         <div className="flex items-center justify-between">
-          <h3 className="font-semibold text-base text-slate-900">Add Offline / Manual Time</h3>
-          <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-slate-700">
+          <h3 className="font-semibold text-base text-slate-900">
+            {tx("Add Offline / Manual Time", "补录离线 / 手动工时", "補錄離線 / 手動工時")}
+          </h3>
+          <button type="button" onClick={onClose} className="p-2 text-slate-400 hover:text-slate-700">
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Start Time</label>
-            <input type="time" value={startHm} onChange={(e) => setStartHm(e.target.value)} className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm" required />
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {tx("Start Time", "开始时间", "開始時間")}
+            </label>
+            <input type="time" value={startHm} onChange={(e) => setStartHm(e.target.value)} className="w-full min-h-[44px] px-3 py-2 border border-[#E2E8F0] rounded-lg text-base sm:text-sm" required />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">End Time</label>
-            <input type="time" value={endHm} onChange={(e) => setEndHm(e.target.value)} className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm" required />
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {tx("End Time", "结束时间", "結束時間")}
+            </label>
+            <input type="time" value={endHm} onChange={(e) => setEndHm(e.target.value)} className="w-full min-h-[44px] px-3 py-2 border border-[#E2E8F0] rounded-lg text-base sm:text-sm" required />
           </div>
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">Project</label>
-          <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm">
-            <option value="">No Project</option>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            {tx("Project", "关联项目", "關聯專案")}
+          </label>
+          <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className="w-full min-h-[44px] px-3 py-2 border border-[#E2E8F0] rounded-lg text-base sm:text-sm">
+            <option value="">{tx("No Project", "无关联项目", "無關聯專案")}</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>{p.name}</option>
             ))}
@@ -87,23 +97,25 @@ export function ManualTimeModal({ open, employeeId, projects, onClose, onSaved }
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">Reason / Offline Activity</label>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            {tx("Reason / Offline Activity", "离线事由说明", "離線事由說明")}
+          </label>
           <textarea
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             rows={3}
-            placeholder="e.g. On-site client workshop"
-            className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-sm"
+            placeholder={tx("e.g. On-site client workshop", "例如：外出拜访客户或线下会议", "例如：外出拜訪客戶或線下會議")}
+            className="w-full px-3 py-2 border border-[#E2E8F0] rounded-lg text-base sm:text-sm"
             required
           />
         </div>
 
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-4 py-2 text-xs font-semibold rounded-lg border border-[#E2E8F0] hover:bg-[#F1F5F9]">
-            Cancel
+          <button type="button" onClick={onClose} className="min-h-[44px] px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg border border-[#E2E8F0] hover:bg-[#F1F5F9]">
+            {tx("Cancel", "取消", "取消")}
           </button>
-          <button type="submit" disabled={saving} className="px-4 py-2 text-xs font-bold rounded-lg bg-[#FF6600] text-white hover:bg-[#E55A00]">
-            {saving ? "Submitting..." : "Submit Claim"}
+          <button type="submit" disabled={saving} className="min-h-[44px] px-4 py-2 text-xs sm:text-sm font-bold rounded-lg bg-[#FF6600] text-white hover:bg-[#E55A00]">
+            {saving ? tx("Submitting...", "提交中...", "提交中...") : tx("Submit Claim", "提交申请", "提交申請")}
           </button>
         </div>
       </form>
