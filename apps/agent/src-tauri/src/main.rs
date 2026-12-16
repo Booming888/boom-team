@@ -1,0 +1,126 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod capture;
+mod commands;
+mod db;
+mod idle;
+mod tracker;
+
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
+    Manager,
+};
+use tauri_plugin_deep_link::DeepLinkExt;
+use tokio::sync::oneshot;
+use url::Url;
+
+use commands::AppState;
+use db::{DbWriteCmd, VaultHandle};
+use tracker::LiveTrackerState;
+
+fn spawn_retention_pruner(vault: VaultHandle) {
+    tokio::spawn(async move {
+        loop {
+            let days = vault.get_policy().retention_days;
+            let (ack, _rx) = oneshot::channel();
+            let _ = vault
+                .tx
+                .send(DbWriteCmd::PruneExpired {
+                    retention_days: days,
+                    ack,
+                })
+                .await;
+            tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+        }
+    });
+}
+
+fn handle_deep_link(app: &tauri::AppHandle, url_str: &str) {
+    let Ok(parsed) = Url::parse(url_str) else { return };
+    if parsed.scheme() != "pulselite" {
+        return;
+    }
+    let mut code = String::new();
+    let mut email = String::new();
+    let mut signaling = "http://127.0.0.1:8787".to_string();
+    for (k, v) in parsed.query_pairs() {
+        if k == "code" {
+            code = v.to_string();
+        } else if k == "email" {
+            email = v.to_string();
+        } else if k == "signaling" {
+            signaling = v.to_string();
+        }
+    }
+    if code.len() == 6 {
+        let state = app.state::<AppState>();
+        let vault = state.vault.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = commands::pair_with_code_internal(vault, signaling, code, email).await;
+        });
+    }
+}
+
+fn main() {
+    let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
+    let _guard = rt.enter();
+
+    let vault = db::spawn_vault().expect("Failed to initialize ~/.pulselite/vault.db");
+    let live = Arc::new(RwLock::new(LiveTrackerState::default()));
+
+    tracker::spawn_tracker_loop(vault.clone(), live.clone());
+    capture::spawn_capture_loop(vault.clone(), live.clone());
+    spawn_retention_pruner(vault.clone());
+
+    let app_state = AppState { vault, live };
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_deep_link::init())
+        .manage(app_state)
+        .setup(|app| {
+            let show_item = MenuItem::with_id(app, "show", "Open PulseLite", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+
+            let _tray = TrayIconBuilder::new()
+                .menu(&menu)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => {
+                        if let Some(w) = app.get_webview_window("tray") {
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                    }
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .build(app)?;
+
+            let handle = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                for url in event.urls() {
+                    handle_deep_link(&handle, url.as_str());
+                }
+            });
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::get_agent_snapshot,
+            commands::get_sync_credentials,
+            commands::toggle_pause,
+            commands::select_project_task,
+            commands::submit_manual_time,
+            commands::pair_with_code,
+            commands::get_sync_deltas,
+            commands::mark_synced_through,
+            commands::get_full_screenshot,
+            commands::apply_org_config,
+            commands::open_web_dashboard,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error running PulseLite agent");
+}

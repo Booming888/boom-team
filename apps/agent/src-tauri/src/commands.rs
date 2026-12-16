@@ -1,0 +1,296 @@
+use base64::Engine;
+use serde::Serialize;
+use std::fs;
+use std::sync::{Arc, RwLock};
+use tauri::State;
+use tokio::sync::oneshot;
+use uuid::Uuid;
+
+use crate::db::{DbWriteCmd, ManualRequestRow, SyncDeltasPayload, VaultHandle};
+use crate::tracker::LiveTrackerState;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub vault: VaultHandle,
+    pub live: Arc<RwLock<LiveTrackerState>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectItem {
+    id: String,
+    name: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskItem {
+    id: String,
+    project_id: String,
+    title: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSnapshot {
+    paired: bool,
+    org_name: String,
+    employee_name: String,
+    state: String,
+    today_active_sec: i64,
+    current_app: Option<String>,
+    current_domain: Option<String>,
+    selected_project_id: Option<String>,
+    selected_task_id: Option<String>,
+    projects: Vec<ProjectItem>,
+    tasks: Vec<TaskItem>,
+    last_sync_at: i64,
+    vault_bytes: u64,
+    dashboard_url: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncCredentials {
+    org_id: String,
+    token: String,
+    signaling_url: String,
+    state: String,
+    current_app: Option<String>,
+    current_domain: Option<String>,
+    project_id: Option<String>,
+    today_active_sec: i64,
+}
+
+#[tauri::command]
+pub fn get_agent_snapshot(state: State<'_, AppState>) -> Result<AgentSnapshot, String> {
+    let vault = &state.vault;
+    let st = state.live.read().unwrap();
+    let token = vault.get_kv("device_token").unwrap_or_default();
+    let paired = !token.is_empty();
+
+    let mut projects = Vec::new();
+    let mut tasks = Vec::new();
+    if let Ok(conn) = rusqlite::Connection::open(&vault.db_path) {
+        if let Ok(mut ps) = conn.prepare("SELECT id, name FROM projects ORDER BY name ASC") {
+            if let Ok(rows) = ps.query_map([], |r| Ok(ProjectItem { id: r.get(0)?, name: r.get(1)? })) {
+                projects = rows.flatten().collect();
+            }
+        }
+        if let Ok(mut ts) = conn.prepare("SELECT id, project_id, title FROM tasks ORDER BY title ASC") {
+            if let Ok(rows) = ts.query_map([], |r| Ok(TaskItem { id: r.get(0)?, project_id: r.get(1)?, title: r.get(2)? })) {
+                tasks = rows.flatten().collect();
+            }
+        }
+    }
+
+    Ok(AgentSnapshot {
+        paired,
+        org_name: vault.get_kv("org_name").unwrap_or_else(|| "PulseLite".into()),
+        employee_name: vault.get_kv("employee_name").unwrap_or_else(|| "Workstation".into()),
+        state: st.current_state.clone(),
+        today_active_sec: vault.today_active_seconds(),
+        current_app: st.current_app.clone(),
+        current_domain: st.current_domain.clone(),
+        selected_project_id: st.selected_project_id.clone(),
+        selected_task_id: st.selected_task_id.clone(),
+        projects,
+        tasks,
+        last_sync_at: vault.get_kv("last_sync_at").and_then(|s| s.parse().ok()).unwrap_or(0),
+        vault_bytes: vault.vault_disk_usage_bytes(),
+        dashboard_url: vault.get_kv("dashboard_url").unwrap_or_else(|| "http://localhost:3000/dashboard".into()),
+    })
+}
+
+#[tauri::command]
+pub fn get_sync_credentials(state: State<'_, AppState>) -> Result<SyncCredentials, String> {
+    let vault = &state.vault;
+    let st = state.live.read().unwrap();
+    Ok(SyncCredentials {
+        org_id: vault.get_kv("org_id").unwrap_or_default(),
+        token: vault.get_kv("device_token").unwrap_or_default(),
+        signaling_url: vault.get_kv("signaling_url").unwrap_or_default(),
+        state: st.current_state.clone(),
+        current_app: st.current_app.clone(),
+        current_domain: st.current_domain.clone(),
+        project_id: st.selected_project_id.clone(),
+        today_active_sec: vault.today_active_seconds(),
+    })
+}
+
+#[tauri::command]
+pub fn toggle_pause(state: State<'_, AppState>) -> bool {
+    let mut st = state.live.write().unwrap();
+    st.paused = !st.paused;
+    st.current_state = if st.paused { "paused".into() } else { "active".into() };
+    st.paused
+}
+
+#[tauri::command]
+pub fn select_project_task(state: State<'_, AppState>, project_id: Option<String>, task_id: Option<String>) {
+    let mut st = state.live.write().unwrap();
+    st.selected_project_id = project_id;
+    st.selected_task_id = task_id;
+}
+
+#[tauri::command]
+pub async fn submit_manual_time(
+    state: State<'_, AppState>,
+    start_hm: String,
+    end_hm: String,
+    project_id: Option<String>,
+    reason: String,
+) -> Result<(), String> {
+    let today = chrono::Local::now().date_naive();
+    let parse_hm = |hm: &str| -> i64 {
+        let mut parts = hm.split(':');
+        let h: u32 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(9);
+        let m: u32 = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+        today
+            .and_hms_opt(h, m, 0)
+            .and_then(|dt| dt.and_local_timezone(chrono::Local).earliest())
+            .map(|dt| dt.timestamp())
+            .unwrap_or(0)
+    };
+    let req = ManualRequestRow {
+        id: format!("man_{}", &Uuid::new_v4().to_string()[..8]),
+        employee_id: state.vault.get_kv("employee_id").unwrap_or_else(|| "local_emp".into()),
+        start_at: parse_hm(&start_hm),
+        end_at: parse_hm(&end_hm),
+        project_id,
+        reason,
+        status: "pending".into(),
+        reviewed_by: None,
+        updated_at: chrono::Utc::now().timestamp(),
+    };
+    let (ack, rx) = oneshot::channel();
+    state
+        .vault
+        .tx
+        .send(DbWriteCmd::InsertManualRequest { req, ack })
+        .await
+        .map_err(|e| e.to_string())?;
+    rx.await.map_err(|e| e.to_string())?
+}
+
+pub async fn pair_with_code_internal(
+    vault: VaultHandle,
+    signaling_url: String,
+    invite_code: String,
+    email: String,
+) -> Result<(), String> {
+    let base = signaling_url.trim_end_matches('/');
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(format!("{base}/api/org/pair-device"))
+        .json(&serde_json::json!({
+            "inviteCode": invite_code,
+            "email": email,
+            "deviceId": Uuid::new_v4().to_string(),
+        }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let body: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    if !body["ok"].as_bool().unwrap_or(false) {
+        return Err(body["error"].as_str().unwrap_or("Pairing failed").to_string());
+    }
+
+    let token = body["token"].as_str().unwrap_or_default();
+    let member = &body["member"];
+    let config = &body["config"];
+
+    vault.set_kv("signaling_url", base).await?;
+    vault.set_kv("device_token", token).await?;
+    vault.set_kv("org_id", config["orgId"].as_str().unwrap_or_default()).await?;
+    vault.set_kv("org_name", config["name"].as_str().unwrap_or("PulseLite")).await?;
+    vault.set_kv("employee_id", member["id"].as_str().unwrap_or_default()).await?;
+    vault.set_kv("employee_name", member["displayName"].as_str().unwrap_or("Employee")).await?;
+
+    let (ack, rx) = oneshot::channel();
+    vault
+        .tx
+        .send(DbWriteCmd::ApplyOrgConfig {
+            payload: config.clone(),
+            ack,
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    rx.await.map_err(|e| e.to_string())??;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn pair_with_code(
+    state: State<'_, AppState>,
+    signaling_url: String,
+    invite_code: String,
+    email: String,
+) -> Result<(), String> {
+    pair_with_code_internal(state.vault.clone(), signaling_url, invite_code, email).await
+}
+
+#[tauri::command]
+pub fn get_sync_deltas(
+    state: State<'_, AppState>,
+    since_timestamp: i64,
+    include_thumbnails: bool,
+) -> Result<SyncDeltasPayload, String> {
+    state.vault.read_sync_deltas(since_timestamp, include_thumbnails)
+}
+
+#[tauri::command]
+pub async fn mark_synced_through(state: State<'_, AppState>, timestamp: i64) -> Result<(), String> {
+    let (ack, rx) = oneshot::channel();
+    state
+        .vault
+        .tx
+        .send(DbWriteCmd::MarkSyncedThrough { timestamp, ack })
+        .await
+        .map_err(|e| e.to_string())?;
+    rx.await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn get_full_screenshot(state: State<'_, AppState>, screenshot_id: String) -> Result<String, String> {
+    let conn = rusqlite::Connection::open(&state.vault.db_path).map_err(|e| e.to_string())?;
+    let full_path: String = conn
+        .query_row(
+            "SELECT full_path FROM screenshots WHERE id = ?1",
+            rusqlite::params![screenshot_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    let bytes = fs::read(full_path).map_err(|e| e.to_string())?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+#[tauri::command]
+pub async fn apply_org_config(state: State<'_, AppState>, config_payload: serde_json::Value) -> Result<(), String> {
+    let (ack, rx) = oneshot::channel();
+    state
+        .vault
+        .tx
+        .send(DbWriteCmd::ApplyOrgConfig {
+            payload: config_payload,
+            ack,
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    rx.await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn open_web_dashboard(state: State<'_, AppState>) {
+    let url = state
+        .vault
+        .get_kv("dashboard_url")
+        .unwrap_or_else(|| "http://localhost:3000/dashboard".into());
+    #[cfg(windows)]
+    let _ = std::process::Command::new("cmd").args(["/C", "start", "", &url]).spawn();
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(&url).spawn();
+    #[cfg(target_os = "linux")]
+    let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+}

@@ -1,0 +1,19 @@
+name = "pulselite-signaling"
+main = "src/index.ts"
+compatibility_date = "2025-01-15"
+
+[[kv_namespaces]]
+binding = "ORG_CONFIG_KV"
+id = "6591b74dce2946be9f89d2872e51fdad"
+
+[[durable_objects.bindings]]
+name = "SIGNALING_ROOM"
+class_name = "SignalingRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SignalingRoom"]
+
+[vars]
+ENVIRONMENT = "production"
+# Set JWT_SECRET via `wrangler secret put JWT_SECRET` in production

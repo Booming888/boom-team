@@ -1,0 +1,139 @@
+"use client";
+
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { OrgMember, PeerPresence } from "@pulselite/protocol";
+import { db, scopedMembersForViewer, WorkspaceSession } from "./db";
+import {
+  disableVirtualSimulator,
+  getSimulatedLivePeers,
+  isSimulatorEnabled,
+  seedVirtualPeersIntoVault,
+} from "./peerSimulator";
+import { webrtcSync } from "./webrtcSync";
+
+interface WorkspaceContextValue {
+  session: WorkspaceSession | null;
+  members: OrgMember[];
+  scopedMembers: OrgMember[];
+  livePeers: PeerPresence[];
+  syncStatus: "disconnected" | "connecting" | "connected" | "simulator";
+  simulatorActive: boolean;
+  selectedDate: string;
+  selectedEmployeeId: string;
+  setSelectedDate: (d: string) => void;
+  setSelectedEmployeeId: (id: string) => void;
+  toggleSimulator: () => Promise<void>;
+  refreshVault: () => Promise<void>;
+  vaultVersion: number;
+}
+
+const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
+
+function todayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
+  const [session, setSession] = useState<WorkspaceSession | null>(null);
+  const [members, setMembers] = useState<OrgMember[]>([]);
+  const [livePeers, setLivePeers] = useState<PeerPresence[]>([]);
+  const [syncStatus, setSyncStatus] = useState<WorkspaceContextValue["syncStatus"]>("disconnected");
+  const [simulatorActive, setSimulatorActive] = useState<boolean>(false);
+  const [selectedDate, setSelectedDate] = useState<string>(todayIso);
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>("ALL");
+  const [vaultVersion, setVaultVersion] = useState<number>(0);
+
+  const refreshVault = useCallback(async () => {
+    const [sess, mems] = await Promise.all([db.sessions.get("active"), db.members.toArray()]);
+    setSession(sess ?? null);
+    setMembers(mems);
+    setVaultVersion((v) => v + 1);
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      if (isSimulatorEnabled()) {
+        setSimulatorActive(true);
+        setSyncStatus("simulator");
+        const peers = await seedVirtualPeersIntoVault();
+        setLivePeers(peers);
+      }
+      await refreshVault();
+    })();
+  }, [refreshVault]);
+
+  useEffect(() => {
+    if (simulatorActive || !session?.signalingUrl || !session?.orgId || !session?.token) {
+      return;
+    }
+    webrtcSync.setListeners({
+      onPeers: (peers) => setLivePeers(peers),
+      onSyncStatus: (st) => setSyncStatus(st),
+    });
+    webrtcSync.connect(session.signalingUrl, session.orgId, session.token);
+    return () => {
+      webrtcSync.disconnect();
+    };
+  }, [simulatorActive, session?.signalingUrl, session?.orgId, session?.token]);
+
+  useEffect(() => {
+    if (!simulatorActive) return;
+    const timer = setInterval(() => {
+      setLivePeers((prev) =>
+        (prev.length ? prev : getSimulatedLivePeers()).map((p) => ({
+          ...p,
+          todayActiveSec: p.state === "idle" ? p.todayActiveSec : p.todayActiveSec + 1,
+          lastSeenAt: Math.floor(Date.now() / 1000),
+        }))
+      );
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [simulatorActive]);
+
+  const toggleSimulator = useCallback(async () => {
+    if (simulatorActive) {
+      await disableVirtualSimulator();
+      setSimulatorActive(false);
+      setLivePeers([]);
+      setSyncStatus("disconnected");
+    } else {
+      webrtcSync.disconnect();
+      const peers = await seedVirtualPeersIntoVault();
+      setSimulatorActive(true);
+      setLivePeers(peers);
+      setSyncStatus("simulator");
+    }
+    await refreshVault();
+  }, [simulatorActive, refreshVault]);
+
+  const scopedMembers = scopedMembersForViewer(members, session?.currentUser ?? null);
+
+  return (
+    <WorkspaceContext.Provider
+      value={{
+        session,
+        members,
+        scopedMembers,
+        livePeers,
+        syncStatus,
+        simulatorActive,
+        selectedDate,
+        selectedEmployeeId,
+        setSelectedDate,
+        setSelectedEmployeeId,
+        toggleSimulator,
+        refreshVault,
+        vaultVersion,
+      }}
+    >
+      {children}
+    </WorkspaceContext.Provider>
+  );
+}
+
+export function useWorkspace(): WorkspaceContextValue {
+  const ctx = useContext(WorkspaceContext);
+  if (!ctx) throw new Error("useWorkspace must be used inside WorkspaceProvider");
+  return ctx;
+}

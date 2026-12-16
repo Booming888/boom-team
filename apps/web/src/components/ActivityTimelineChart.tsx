@@ -1,0 +1,157 @@
+"use client";
+
+import React, { useEffect, useRef } from "react";
+import * as echarts from "echarts";
+import { OrgMember } from "@pulselite/protocol";
+import { StoredInterval } from "@/lib/db";
+
+interface Props {
+  members: OrgMember[];
+  intervals: StoredInterval[];
+  dateIso: string;
+}
+
+const STATE_COLORS: Record<string, string> = {
+  productive: "#10B981",
+  meeting: "#0EA5E9",
+  manual_approved: "#8B5CF6",
+  neutral: "#94A3B8",
+  idle: "#F59E0B",
+  unproductive: "#F43F5E",
+};
+
+function resolveBucketColor(iv: StoredInterval): { color: string; label: string } {
+  if (iv.state === "meeting") return { color: STATE_COLORS.meeting, label: "Meeting" };
+  if (iv.state === "manual_approved") return { color: STATE_COLORS.manual_approved, label: "Manual Approved" };
+  if (iv.state === "idle") return { color: STATE_COLORS.idle, label: "Idle" };
+  if (iv.productivityScore > 0) return { color: STATE_COLORS.productive, label: "Productive" };
+  if (iv.productivityScore < 0) return { color: STATE_COLORS.unproductive, label: "Unproductive" };
+  return { color: STATE_COLORS.neutral, label: "Neutral" };
+}
+
+export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
+  const chartRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!chartRef.current) return;
+    const chart = echarts.init(chartRef.current);
+
+    const [y, m, d] = dateIso.split("-").map(Number);
+    const dayStart = Math.floor(new Date(y, (m || 1) - 1, d || 1, 0, 0, 0).getTime() / 1000);
+    const dayEnd = dayStart + 86400;
+
+    const empIndex = new Map<string, number>();
+    members.forEach((emp, i) => empIndex.set(emp.id, i));
+
+    const dataPoints: Array<{
+      value: [number, number, number, string, string, string, string];
+      itemStyle: { color: string };
+    }> = [];
+
+    for (const iv of intervals) {
+      const idx = empIndex.get(iv.employeeId);
+      if (idx === undefined) continue;
+      if (iv.startedAt < dayStart || iv.startedAt >= dayEnd) continue;
+      const { color, label } = resolveBucketColor(iv);
+      const startMs = iv.startedAt * 1000;
+      const endMs = (iv.startedAt + iv.durationSec) * 1000;
+      dataPoints.push({
+        value: [
+          idx,
+          startMs,
+          endMs,
+          iv.processName || "Unknown",
+          iv.domain || "",
+          label,
+          `${Math.round(iv.durationSec / 60)}m`,
+        ],
+        itemStyle: { color },
+      });
+    }
+
+    const fmtHm = (ms: number) => {
+      const dt = new Date(ms);
+      return `${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
+    };
+
+    chart.setOption({
+      tooltip: {
+        trigger: "item",
+        formatter: (params: unknown) => {
+          const p = params as { value: [number, number, number, string, string, string, string] };
+          const [, s, e, proc, dom, label, dur] = p.value;
+          return `<div style="font-size:12px;">
+            <strong>${proc}</strong>${dom ? ` · ${dom}` : ""}<br/>
+            <span>${fmtHm(s)} – ${fmtHm(e)} (${dur})</span><br/>
+            <span style="font-weight:600;">${label}</span>
+          </div>`;
+        },
+      },
+      grid: { left: 130, right: 24, top: 20, bottom: 32 },
+      xAxis: {
+        type: "time",
+        min: dayStart * 1000,
+        max: dayEnd * 1000,
+        axisLabel: {
+          color: "#64748B",
+          fontSize: 11,
+          formatter: (val: number) => fmtHm(val),
+        },
+        splitLine: { lineStyle: { color: "#F1F5F9" } },
+      },
+      yAxis: {
+        type: "category",
+        data: members.map((emp) => emp.displayName),
+        axisLabel: { color: "#0F172A", fontSize: 12, fontWeight: 600 },
+        splitLine: { show: true, lineStyle: { color: "#F1F5F9" } },
+      },
+      series: [
+        {
+          type: "custom",
+          renderItem: (
+            _params: unknown,
+            api: {
+              value: (idx: number) => number;
+              coord: (pt: [number, number]) => [number, number];
+              size: (sz: [number, number]) => [number, number];
+              style: () => Record<string, unknown>;
+            }
+          ) => {
+            const catIdx = api.value(0);
+            const start = api.coord([api.value(1), catIdx]);
+            const end = api.coord([api.value(2), catIdx]);
+            const h = Math.min(24, api.size([0, 1])[1] * 0.62);
+            return {
+              type: "rect",
+              shape: {
+                x: start[0],
+                y: start[1] - h / 2,
+                width: Math.max(2, end[0] - start[0]),
+                height: h,
+                r: 2,
+              },
+              style: api.style(),
+            };
+          },
+          encode: { x: [1, 2], y: 0 },
+          data: dataPoints,
+        },
+      ],
+    });
+
+    const handleResize = () => chart.resize();
+    window.addEventListener("resize", handleResize);
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      chart.dispose();
+    };
+  }, [members, intervals, dateIso]);
+
+  return (
+    <div
+      ref={chartRef}
+      style={{ width: "100%", height: Math.max(220, members.length * 54 + 60) }}
+      data-testid="echarts-timeline"
+    />
+  );
+}

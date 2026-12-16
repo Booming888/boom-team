@@ -1,0 +1,12 @@
+node_modules/
+.next/
+out/
+dist/
+build/
+.turbo/
+.wrangler/
+.dev.vars
+apps/agent/src-tauri/target/
+*.log
+.env
+.env.local

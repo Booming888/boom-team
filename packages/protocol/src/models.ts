@@ -1,0 +1,154 @@
+import { z } from "zod";
+
+export const RoleSchema = z.enum(["owner", "admin", "team_manager", "employee"]);
+export type Role = z.infer<typeof RoleSchema>;
+
+export const IntervalStateSchema = z.enum([
+  "active",
+  "meeting",
+  "idle",
+  "manual_approved",
+]);
+export type IntervalState = z.infer<typeof IntervalStateSchema>;
+
+export const ProductivityScoreSchema = z.union([
+  z.literal(1),
+  z.literal(0),
+  z.literal(-1),
+]);
+export type ProductivityScore = z.infer<typeof ProductivityScoreSchema>;
+
+export const TrackingPolicySchema = z.object({
+  mode: z.enum(["visible", "silent"]).default("visible"),
+  idleThresholdSec: z.number().int().min(60).max(3600).default(300),
+  screenshotIntervalSec: z.number().int().min(0).max(3600).default(600),
+  blurEnabled: z.boolean().default(true),
+  retentionDays: z.number().int().min(7).max(365).default(90),
+  workStart: z.string().default("09:00"),
+  workEnd: z.string().default("18:00"),
+});
+export type TrackingPolicy = z.infer<typeof TrackingPolicySchema>;
+
+export const AppRuleSchema = z.object({
+  pattern: z.string().min(1),
+  displayName: z.string().min(1),
+  category: z.string().min(1),
+  productivityScore: ProductivityScoreSchema,
+});
+export type AppRule = z.infer<typeof AppRuleSchema>;
+
+export const TeamSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+});
+export type Team = z.infer<typeof TeamSchema>;
+
+export const OrgMemberSchema = z.object({
+  id: z.string().min(1),
+  email: z.string().email(),
+  displayName: z.string().min(1),
+  role: RoleSchema,
+  teamId: z.string().default("default"),
+  deviceId: z.string().optional(),
+  joinedAt: z.number().int(),
+});
+export type OrgMember = z.infer<typeof OrgMemberSchema>;
+
+export const ProjectSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  billable: z.boolean().default(true),
+  hourlyRate: z.number().min(0).default(0),
+  autoMatchPattern: z.string().optional(),
+  updatedAt: z.number().int(),
+});
+export type Project = z.infer<typeof ProjectSchema>;
+
+export const TaskItemSchema = z.object({
+  id: z.string().min(1),
+  projectId: z.string().min(1),
+  title: z.string().min(1),
+  status: z.enum(["open", "done"]).default("open"),
+});
+export type TaskItem = z.infer<typeof TaskItemSchema>;
+
+export const OrgConfigSchema = z.object({
+  orgId: z.string().min(1),
+  name: z.string().min(1),
+  inviteCode: z.string().length(6),
+  policy: TrackingPolicySchema,
+  teams: z.array(TeamSchema),
+  members: z.array(OrgMemberSchema),
+  projects: z.array(ProjectSchema),
+  tasks: z.array(TaskItemSchema),
+  appRules: z.array(AppRuleSchema),
+  updatedAt: z.number().int(),
+});
+export type OrgConfig = z.infer<typeof OrgConfigSchema>;
+
+export const ActivityIntervalSchema = z.object({
+  employeeId: z.string().min(1),
+  startedAt: z.number().int(),
+  durationSec: z.number().int().min(1).max(86400),
+  state: IntervalStateSchema,
+  processName: z.string().nullable(),
+  domain: z.string().nullable(),
+  productivityScore: ProductivityScoreSchema,
+  projectId: z.string().nullable(),
+  taskId: z.string().nullable(),
+});
+export type ActivityInterval = z.infer<typeof ActivityIntervalSchema>;
+
+// Compact positional wire tuple:
+// [startedAt, durationSec, state, processName, domain, productivityScore, projectId, taskId]
+export const IntervalTupleSchema = z.tuple([
+  z.number().int(),
+  z.number().int(),
+  IntervalStateSchema,
+  z.string().nullable(),
+  z.string().nullable(),
+  ProductivityScoreSchema,
+  z.string().nullable(),
+  z.string().nullable(),
+]);
+export type IntervalTuple = z.infer<typeof IntervalTupleSchema>;
+
+export const ScreenshotMetaSchema = z.object({
+  id: z.string().min(1),
+  employeeId: z.string().min(1),
+  capturedAt: z.number().int(),
+  activeApp: z.string().nullable(),
+  activeDomain: z.string().nullable(),
+  isBlurred: z.boolean(),
+  thumbBase64: z.string().optional(),
+});
+export type ScreenshotMeta = z.infer<typeof ScreenshotMetaSchema>;
+
+export const ManualTimeRequestSchema = z.object({
+  id: z.string().min(1),
+  employeeId: z.string().min(1),
+  startAt: z.number().int(),
+  endAt: z.number().int(),
+  projectId: z.string().nullable(),
+  reason: z.string().min(1),
+  status: z.enum(["pending", "approved", "rejected"]),
+  reviewedBy: z.string().nullable(),
+  updatedAt: z.number().int(),
+});
+export type ManualTimeRequest = z.infer<typeof ManualTimeRequestSchema>;
+
+export const PeerPresenceSchema = z.object({
+  peerId: z.string().min(1),
+  employeeId: z.string().min(1),
+  displayName: z.string(),
+  role: RoleSchema,
+  teamId: z.string(),
+  clientKind: z.enum(["agent", "web", "simulator"]),
+  state: z.enum(["active", "meeting", "idle", "paused", "offline"]),
+  currentApp: z.string().nullable(),
+  currentDomain: z.string().nullable(),
+  projectId: z.string().nullable(),
+  todayActiveSec: z.number().int().nonnegative(),
+  lastSeenAt: z.number().int(),
+});
+export type PeerPresence = z.infer<typeof PeerPresenceSchema>;
