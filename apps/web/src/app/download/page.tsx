@@ -9,12 +9,12 @@ import { useWorkspace } from "@/lib/workspaceContext";
 type OsTarget = "windows" | "macos" | "linux";
 
 const WINDOWS_EXE_URL =
-  "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.7/PulseLite_1.0.0_x64-setup.exe";
+  "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.8/PulseLite_1.0.0_x64-setup.exe";
 const MAC_DMG_URL =
   "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.4/PulseLite_1.0.0_universal.dmg";
 const RELEASES_BASE =
   process.env.NEXT_PUBLIC_AGENT_RELEASES_BASE_URL ||
-  "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.7";
+  "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.8";
 
 export default function DownloadPage() {
   const { tx } = useI18n();

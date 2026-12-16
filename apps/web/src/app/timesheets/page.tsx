@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { Download, Printer, Plus, Check, X } from "lucide-react";
 import { ManualTimeRequest, Project } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
@@ -13,14 +14,14 @@ import {
   exportTimesheetCsv,
   formatHm,
   formatHms,
-  isInSelectedDate,
+  isInDateRange,
   StoredInterval,
 } from "@/lib/db";
 import { webrtcSync } from "@/lib/webrtcSync";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 export default function TimesheetsPage() {
-  const { session, scopedMembers, selectedDate, selectedEmployeeId, refreshVault, vaultVersion } =
+  const { session, scopedMembers, dateFrom, dateTo, selectedEmployeeId, refreshVault, vaultVersion } =
     useWorkspace();
   const [tab, setTab] = useState<"attendance" | "manual">("attendance");
   const [intervals, setIntervals] = useState<StoredInterval[]>([]);
@@ -45,20 +46,21 @@ export default function TimesheetsPage() {
     selectedEmployeeId === "ALL"
       ? scopedMembers
       : scopedMembers.filter((m) => m.id === selectedEmployeeId);
-  const dateIntervals = intervals.filter((iv) => isInSelectedDate(iv.startedAt, selectedDate));
+  const dateIntervals = intervals.filter((iv) => isInDateRange(iv.startedAt, dateFrom, dateTo));
   const rows = buildTimesheetRows(visibleMembers, dateIntervals);
   const memberNames = new Map(scopedMembers.map((m) => [m.id, m.displayName]));
+  const rangeLabel = dateFrom === dateTo ? dateTo : `${dateFrom}_to_${dateTo}`;
 
   const canApprove =
     !session || session.currentUser.role !== "employee";
 
   function handleExportCsv() {
-    const csv = exportTimesheetCsv(rows, selectedDate);
+    const csv = exportTimesheetCsv(rows, rangeLabel);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `PulseLite_Timesheets_${selectedDate}.csv`;
+    a.download = `PulseLite_Timesheets_${rangeLabel}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -182,7 +184,14 @@ export default function TimesheetsPage() {
                 <tbody className="divide-y divide-[#E2E8F0] tabular-nums font-mono text-xs">
                   {rows.map((r) => (
                     <tr key={r.employeeId} className="hover:bg-[#F8FAFC]">
-                      <td className="px-4 py-3 font-sans font-semibold text-slate-900">{r.displayName}</td>
+                      <td className="px-4 py-3 font-sans font-semibold text-slate-900">
+                        <Link
+                          href={`/employee?id=${encodeURIComponent(r.employeeId)}`}
+                          className="hover:text-[#FF6600] hover:underline"
+                        >
+                          {r.displayName}
+                        </Link>
+                      </td>
                       <td className="px-4 py-3 text-slate-700">{r.clockIn}</td>
                       <td className="px-4 py-3 text-slate-700">{r.clockOut}</td>
                       <td className="px-4 py-3 font-semibold text-slate-900">{formatHms(r.totalSec)}</td>
@@ -219,7 +228,12 @@ export default function TimesheetsPage() {
                   {manualReqs.map((r) => (
                     <tr key={r.id} className="hover:bg-[#F8FAFC]">
                       <td className="px-4 py-3 font-semibold text-slate-900">
-                        {memberNames.get(r.employeeId) || r.employeeId}
+                        <Link
+                          href={`/employee?id=${encodeURIComponent(r.employeeId)}`}
+                          className="hover:text-[#FF6600] hover:underline"
+                        >
+                          {memberNames.get(r.employeeId) || r.employeeId}
+                        </Link>
                       </td>
                       <td className="px-4 py-3 font-mono tabular-nums">
                         {formatHm(r.startAt)} – {formatHm(r.endAt)}

@@ -315,6 +315,18 @@ export function isInSelectedDate(epochSec: number, dateIso: string): boolean {
   return epochSec >= startSec && epochSec < startSec + 86400;
 }
 
+export function isInDateRange(epochSec: number, fromIso: string, toIso: string): boolean {
+  if (!fromIso && !toIso) return true;
+  const f = fromIso || toIso;
+  const t = toIso || fromIso;
+  const startMs = new Date(`${f}T00:00:00`).getTime();
+  const endMs = new Date(`${t}T00:00:00`).getTime();
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return true;
+  const startSec = Math.floor(Math.min(startMs, endMs) / 1000);
+  const endExclusive = Math.floor(Math.max(startMs, endMs) / 1000) + 86400;
+  return epochSec >= startSec && epochSec < endExclusive;
+}
+
 function ruleMatchesTarget(pattern: string, target: string): boolean {
   const pat = pattern.trim().toLowerCase();
   const val = target.trim().toLowerCase();

@@ -27,7 +27,7 @@ import {
   db,
   findUnclassifiedItems,
   formatHms,
-  isInSelectedDate,
+  isInDateRange,
   StoredInterval,
   SyncWatermark,
 } from "@/lib/db";
@@ -55,7 +55,8 @@ export default function DashboardPage() {
     session,
     scopedMembers,
     livePeers,
-    selectedDate,
+    dateFrom,
+    dateTo,
     selectedEmployeeId,
     simulatorActive,
     refreshVault,
@@ -129,11 +130,11 @@ export default function DashboardPage() {
       : scopedMembers.filter((m) => m.id === selectedEmployeeId);
   const visibleIds = new Set(visibleMembers.map((m) => m.id));
   const filteredIntervals = intervals.filter(
-    (iv) => visibleIds.has(iv.employeeId) && isInSelectedDate(iv.startedAt, selectedDate)
+    (iv) => visibleIds.has(iv.employeeId) && isInDateRange(iv.startedAt, dateFrom, dateTo)
   );
   const nowDt = new Date();
   const todayIsoStr = `${nowDt.getFullYear()}-${String(nowDt.getMonth() + 1).padStart(2, "0")}-${String(nowDt.getDate()).padStart(2, "0")}`;
-  const viewingToday = selectedDate === todayIsoStr;
+  const viewingToday = dateFrom === todayIsoStr && dateTo === todayIsoStr;
   const peerMap = new Map(livePeers.map((p) => [p.employeeId, p]));
 
   const activeNow = visibleMembers.filter((m) => peerMap.get(m.id)?.state === "active").length;
@@ -525,26 +526,30 @@ export default function DashboardPage() {
                     return (
                       <div key={m.id} className="p-4 space-y-2">
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5">
+                          <Link
+                            href={`/employee?id=${encodeURIComponent(m.id)}`}
+                            className="flex items-center gap-2.5 group"
+                          >
                             <div className="w-8 h-8 rounded-full bg-[#09090B] text-[#FF6600] font-bold text-xs grid place-items-center">
                               {m.displayName.slice(0, 2).toUpperCase()}
                             </div>
                             <div>
-                              <div className="font-bold text-sm text-[#09090B]">
+                              <div className="font-bold text-sm text-[#09090B] group-hover:text-[#FF6600] group-hover:underline">
                                 {m.displayName}
                               </div>
                               <div className="text-[11px] font-mono text-zinc-500">
                                 {m.employeeCode || m.id} · {m.teamId}
                               </div>
                             </div>
-                          </div>
+                          </Link>
                           <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FAFAFA] border border-[#E4E4E7] text-[#09090B]">
                             {state === "pending_setup" ? tx("Pending Setup", "待绑定", "待綁定") : state}
                           </span>
                         </div>
                         <div className="flex items-center justify-between text-xs pt-1">
-                          <span className="text-zinc-600 truncate max-w-[60%]">
-                            {p?.currentApp || "--"} {p?.currentDomain ? `· ${p.currentDomain}` : ""}
+                          <span className="text-zinc-600 truncate max-w-[65%]">
+                            {p?.currentApp || "--"}
+                            {p?.currentTitle ? ` — ${p.currentTitle}` : p?.currentDomain ? ` · ${p.currentDomain}` : ""}
                           </span>
                           <span className="font-mono font-bold text-[#09090B] tabular-nums">
                             {formatHms(empSec)}
@@ -613,12 +618,15 @@ export default function DashboardPage() {
                         return (
                           <tr key={m.id} className="hover:bg-[#FAFAFA]">
                             <td className="px-5 py-3.5">
-                              <div className="flex items-center gap-3">
-                                <div className="w-8 h-8 rounded-full bg-[#09090B] text-[#FF6600] font-bold text-xs grid place-items-center">
+                              <Link
+                                href={`/employee?id=${encodeURIComponent(m.id)}`}
+                                className="flex items-center gap-3 group"
+                              >
+                                <div className="w-8 h-8 rounded-full bg-[#09090B] text-[#FF6600] font-bold text-xs grid place-items-center shrink-0">
                                   {m.displayName.slice(0, 2).toUpperCase()}
                                 </div>
                                 <div>
-                                  <div className="font-semibold text-[#09090B]">
+                                  <div className="font-semibold text-[#09090B] group-hover:text-[#FF6600] group-hover:underline">
                                     {m.displayName}{" "}
                                     {m.employeeCode && (
                                       <span className="ml-1 px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 font-mono text-[10px]">
@@ -627,28 +635,38 @@ export default function DashboardPage() {
                                     )}
                                   </div>
                                   <div className="text-xs text-zinc-500">
-                                    {m.teamId} · {m.role}
+                                    {m.teamId} · {m.role} · <span className="text-[#FF6600]">{tx("View Details", "查看详情", "查看詳情")}</span>
                                   </div>
                                 </div>
-                              </div>
+                              </Link>
                             </td>
                             <td className="px-5 py-3.5">
                               <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${badgeCls}`}>
                                 <span className={`w-1.5 h-1.5 rounded-full ${dotCls}`} />
                                 {state === "pending_setup" ? tx("Pending Setup", "待绑定", "待綁定") : state}
                               </span>
+                              {typeof p?.idleSec === "number" && p.idleSec >= 60 && (
+                                <div className="text-[10px] font-mono text-amber-600 mt-0.5">
+                                  {tx("Idle", "无操作", "無操作")} {Math.floor(p.idleSec / 60)}m
+                                </div>
+                              )}
                             </td>
-                            <td className="px-5 py-3.5">
+                            <td className="px-5 py-3.5 max-w-[260px]">
                               <div className="flex items-center gap-2 text-xs">
-                                <Laptop className="w-3.5 h-3.5 text-zinc-400" />
-                                <span className="font-medium text-zinc-800">{p?.currentApp || "--"}</span>
+                                <Laptop className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                                <span className="font-medium text-zinc-800 shrink-0">{p?.currentApp || "--"}</span>
                                 {p?.currentDomain && (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-100 text-zinc-600 font-mono text-[11px]">
-                                    <Globe className="w-3 h-3" />
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-100 text-zinc-600 font-mono text-[11px] truncate">
+                                    <Globe className="w-3 h-3 shrink-0" />
                                     {p.currentDomain}
                                   </span>
                                 )}
                               </div>
+                              {p?.currentTitle && (
+                                <div className="text-[11px] text-zinc-500 truncate mt-0.5" title={p.currentTitle}>
+                                  {p.currentTitle}
+                                </div>
+                              )}
                             </td>
                             <td className="px-5 py-3.5 text-xs text-zinc-600">
                               {p?.projectId ? projectNames.get(p.projectId) || p.projectId : "--"}

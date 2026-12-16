@@ -43,8 +43,11 @@ export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
     const empIndex = new Map<string, number>();
     members.forEach((emp, i) => empIndex.set(emp.id, i));
 
+    const escHtml = (str: string) =>
+      str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
     const dataPoints: Array<{
-      value: [number, number, number, string, string, string, string];
+      value: [number, number, number, string, string, string, string, string, number];
       itemStyle: { color: string };
     }> = [];
 
@@ -63,7 +66,9 @@ export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
           iv.processName || "Unknown",
           iv.domain || "",
           label,
-          `${Math.round(iv.durationSec / 60)}m`,
+          `${Math.max(1, Math.round(iv.durationSec / 60))}m`,
+          iv.windowTitle || iv.fullUrl || "",
+          iv.idleSec ?? 0,
         ],
         itemStyle: { color },
       });
@@ -78,12 +83,15 @@ export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
       tooltip: {
         trigger: "item",
         formatter: (params: unknown) => {
-          const p = params as { value: [number, number, number, string, string, string, string] };
-          const [, s, e, proc, dom, label, dur] = p.value;
-          return `<div style="font-size:12px;">
-            <strong>${proc}</strong>${dom ? ` · ${dom}` : ""}<br/>
-            <span>${fmtHm(s)} – ${fmtHm(e)} (${dur})</span><br/>
-            <span style="font-weight:600;">${label}</span>
+          const p = params as {
+            value: [number, number, number, string, string, string, string, string, number];
+          };
+          const [, s, e, proc, dom, label, dur, title, idleS] = p.value;
+          return `<div style="font-size:12px;max-width:340px;white-space:normal;">
+            <strong>${escHtml(proc)}</strong>${dom ? ` · ${escHtml(dom)}` : ""}<br/>
+            ${title ? `<span style="color:#334155;">${escHtml(title)}</span><br/>` : ""}
+            <span>${fmtHm(s)} – ${fmtHm(e)} (${dur})</span> · <span style="font-weight:600;">${escHtml(label)}</span>
+            ${idleS >= 60 ? `<br/><span style="color:#D97706;">Mouse Idle: ${Math.floor(idleS / 60)}m ${idleS % 60}s</span>` : ""}
           </div>`;
         },
       },

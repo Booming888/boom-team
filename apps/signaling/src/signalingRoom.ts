@@ -17,10 +17,16 @@ interface AgentSyncBody {
       state?: string;
       currentApp?: string | null;
       currentDomain?: string | null;
+      currentTitle?: string | null;
+      currentUrl?: string | null;
+      idleSec?: number;
       projectId?: string | null;
       todayActiveSec?: number;
     };
-    intervals?: Array<[number, number, string, string | null, string | null, number, string | null, string | null]>;
+    intervals?: Array<
+      | [number, number, string, string | null, string | null, number, string | null, string | null]
+      | [number, number, string, string | null, string | null, number, string | null, string | null, string | null, string | null, number]
+    >;
     thumbnails?: Array<{
       id: string;
       employeeId?: string;
@@ -65,6 +71,9 @@ export class SignalingRoom implements DurableObject {
         state TEXT NOT NULL,
         current_app TEXT,
         current_domain TEXT,
+        current_title TEXT,
+        current_url TEXT,
+        idle_sec INTEGER NOT NULL DEFAULT 0,
         project_id TEXT,
         today_active_sec INTEGER NOT NULL DEFAULT 0,
         last_seen_at INTEGER NOT NULL DEFAULT 0
@@ -76,6 +85,9 @@ export class SignalingRoom implements DurableObject {
         state TEXT NOT NULL,
         process_name TEXT,
         domain TEXT,
+        window_title TEXT,
+        full_url TEXT,
+        idle_sec INTEGER NOT NULL DEFAULT 0,
         productivity_score INTEGER NOT NULL DEFAULT 0,
         project_id TEXT,
         task_id TEXT,
@@ -102,6 +114,21 @@ export class SignalingRoom implements DurableObject {
         updated_at INTEGER NOT NULL
       );
     `);
+    const migrations = [
+      "ALTER TABLE presence_cache ADD COLUMN current_title TEXT",
+      "ALTER TABLE presence_cache ADD COLUMN current_url TEXT",
+      "ALTER TABLE presence_cache ADD COLUMN idle_sec INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE synced_intervals ADD COLUMN window_title TEXT",
+      "ALTER TABLE synced_intervals ADD COLUMN full_url TEXT",
+      "ALTER TABLE synced_intervals ADD COLUMN idle_sec INTEGER NOT NULL DEFAULT 0",
+    ];
+    for (const m of migrations) {
+      try {
+        sql.exec(m);
+      } catch {
+        // Column already exists on upgraded schema
+      }
+    }
     this.schemaReady = true;
   }
 
@@ -118,8 +145,8 @@ export class SignalingRoom implements DurableObject {
       const pres = payload.presence ?? {};
       sql.exec(
         `INSERT INTO presence_cache (
-           employee_id, display_name, role, team_id, state, current_app, current_domain, project_id, today_active_sec, last_seen_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           employee_id, display_name, role, team_id, state, current_app, current_domain, current_title, current_url, idle_sec, project_id, today_active_sec, last_seen_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(employee_id) DO UPDATE SET
            display_name = excluded.display_name,
            role = excluded.role,
@@ -127,6 +154,9 @@ export class SignalingRoom implements DurableObject {
            state = excluded.state,
            current_app = excluded.current_app,
            current_domain = excluded.current_domain,
+           current_title = excluded.current_title,
+           current_url = excluded.current_url,
+           idle_sec = excluded.idle_sec,
            project_id = excluded.project_id,
            today_active_sec = excluded.today_active_sec,
            last_seen_at = excluded.last_seen_at`,
@@ -137,6 +167,9 @@ export class SignalingRoom implements DurableObject {
         pres.state || "active",
         pres.currentApp ?? null,
         pres.currentDomain ?? null,
+        pres.currentTitle ?? null,
+        pres.currentUrl ?? null,
+        Number(pres.idleSec ?? 0),
         pres.projectId ?? null,
         Number(pres.todayActiveSec ?? 0),
         now
@@ -145,8 +178,8 @@ export class SignalingRoom implements DurableObject {
       for (const iv of payload.intervals ?? []) {
         sql.exec(
           `INSERT INTO synced_intervals (
-             employee_id, started_at, duration_sec, state, process_name, domain, productivity_score, project_id, task_id
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+             employee_id, started_at, duration_sec, state, process_name, domain, productivity_score, project_id, task_id, window_title, full_url, idle_sec
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(employee_id, started_at) DO UPDATE SET
              duration_sec = excluded.duration_sec,
              state = excluded.state,
@@ -154,7 +187,10 @@ export class SignalingRoom implements DurableObject {
              domain = COALESCE(excluded.domain, synced_intervals.domain),
              productivity_score = excluded.productivity_score,
              project_id = COALESCE(excluded.project_id, synced_intervals.project_id),
-             task_id = COALESCE(excluded.task_id, synced_intervals.task_id)`,
+             task_id = COALESCE(excluded.task_id, synced_intervals.task_id),
+             window_title = COALESCE(excluded.window_title, synced_intervals.window_title),
+             full_url = COALESCE(excluded.full_url, synced_intervals.full_url),
+             idle_sec = excluded.idle_sec`,
           claims.sub,
           iv[0],
           iv[1],
@@ -163,7 +199,10 @@ export class SignalingRoom implements DurableObject {
           iv[4],
           iv[5],
           iv[6],
-          iv[7]
+          iv[7],
+          iv[8] ?? null,
+          iv[9] ?? null,
+          Number(iv[10] ?? 0)
         );
       }
 
@@ -199,8 +238,8 @@ export class SignalingRoom implements DurableObject {
         );
       }
 
-      // Rolling 14-day edge cache prune so DO stays lightweight
-      const cutoff = now - 14 * 86400;
+      // Rolling 35-day edge cache prune to support Today / Week / Past Month views
+      const cutoff = now - 35 * 86400;
       sql.exec("DELETE FROM synced_intervals WHERE started_at < ?", cutoff);
       sql.exec("DELETE FROM synced_screenshots WHERE captured_at < ?", cutoff);
 
@@ -226,6 +265,9 @@ export class SignalingRoom implements DurableObject {
         state: string;
         current_app: string | null;
         current_domain: string | null;
+        current_title: string | null;
+        current_url: string | null;
+        idle_sec: number | null;
         project_id: string | null;
         today_active_sec: number;
         last_seen_at: number;
@@ -251,6 +293,9 @@ export class SignalingRoom implements DurableObject {
             : "offline",
         currentApp: now - p.last_seen_at <= 90 ? p.current_app : null,
         currentDomain: now - p.last_seen_at <= 90 ? p.current_domain : null,
+        currentTitle: now - p.last_seen_at <= 90 ? p.current_title : null,
+        currentUrl: now - p.last_seen_at <= 90 ? p.current_url : null,
+        idleSec: now - p.last_seen_at <= 90 ? Number(p.idle_sec ?? 0) : 0,
         projectId: p.project_id,
         todayActiveSec: p.today_active_sec,
         lastSeenAt: p.last_seen_at,
@@ -258,7 +303,7 @@ export class SignalingRoom implements DurableObject {
 
       const rawIntervals = sql
         .exec(
-          "SELECT employee_id, started_at, duration_sec, state, process_name, domain, productivity_score, project_id, task_id FROM synced_intervals WHERE started_at > ? ORDER BY started_at ASC LIMIT 2001",
+          "SELECT employee_id, started_at, duration_sec, state, process_name, domain, window_title, full_url, idle_sec, productivity_score, project_id, task_id FROM synced_intervals WHERE started_at > ? ORDER BY started_at ASC LIMIT 2001",
           since
         )
         .toArray() as Array<{
@@ -268,6 +313,9 @@ export class SignalingRoom implements DurableObject {
         state: string;
         process_name: string | null;
         domain: string | null;
+        window_title: string | null;
+        full_url: string | null;
+        idle_sec: number | null;
         productivity_score: number;
         project_id: string | null;
         task_id: string | null;
@@ -285,6 +333,9 @@ export class SignalingRoom implements DurableObject {
           state: r.state,
           processName: r.process_name,
           domain: r.domain,
+          windowTitle: r.window_title,
+          fullUrl: r.full_url,
+          idleSec: Number(r.idle_sec ?? 0),
           productivityScore: r.productivity_score,
           projectId: r.project_id,
           taskId: r.task_id,

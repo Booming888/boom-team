@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Calendar, Users, Radio, ArrowRight, UserCheck, Rocket, BookOpen } from "lucide-react";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
-import { useWorkspace } from "@/lib/workspaceContext";
+import { DatePreset, useWorkspace } from "@/lib/workspaceContext";
 
 export function TopFilterBar() {
   const router = useRouter();
@@ -16,9 +16,12 @@ export function TopFilterBar() {
     syncStatus,
     simulatorActive,
     analyticsUnlocked,
-    selectedDate,
+    dateFrom,
+    dateTo,
+    datePreset,
     selectedEmployeeId,
-    setSelectedDate,
+    setDatePreset,
+    setDateRange,
     setSelectedEmployeeId,
     signOutWorkspace,
   } = useWorkspace();
@@ -39,19 +42,51 @@ export function TopFilterBar() {
     router.push("/login?mode=create");
   }
 
+  const presets: Array<{ id: DatePreset; label: string }> = [
+    { id: "today", label: tx("Today", "今天", "今天") },
+    { id: "week", label: tx("Week", "近7天", "近7天") },
+    { id: "month", label: tx("Month", "近30天", "近30天") },
+  ];
+
   return (
-    <header className="min-h-16 py-2 bg-white border-b border-[#E4E4E7] px-4 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-20 flex-wrap">
-      <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+    <header className="min-h-16 py-2 bg-white border-b border-[#E4E4E7] px-4 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 sticky top-0 z-20 flex-wrap">
+      <div className="flex items-center gap-2 flex-wrap">
         {analyticsUnlocked ? (
           <>
-            <div className="flex items-center gap-1.5 bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg px-2.5 py-1.5">
-              <Calendar className="w-3.5 h-3.5 text-zinc-400" />
+            <div className="inline-flex items-center bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg p-0.5 text-[11px] font-bold">
+              {presets.map((pr) => (
+                <button
+                  key={pr.id}
+                  type="button"
+                  data-testid={`range-${pr.id}`}
+                  onClick={() => setDatePreset(pr.id)}
+                  className={`px-2 py-1 rounded-md transition-colors ${
+                    datePreset === pr.id
+                      ? "bg-[#09090B] text-white"
+                      : "text-zinc-600 hover:text-[#09090B]"
+                  }`}
+                >
+                  {pr.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1 bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg px-2 py-1">
+              <Calendar className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
               <input
                 type="date"
-                aria-label="Date Filter"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="bg-transparent text-xs font-medium text-zinc-800 focus:outline-none tabular-nums"
+                aria-label="Start Date"
+                value={dateFrom}
+                onChange={(e) => setDateRange(e.target.value, dateTo)}
+                className="bg-transparent text-[11px] font-medium text-zinc-800 focus:outline-none tabular-nums"
+              />
+              <span className="text-[10px] text-zinc-400">-</span>
+              <input
+                type="date"
+                aria-label="End Date"
+                value={dateTo}
+                onChange={(e) => setDateRange(dateFrom, e.target.value)}
+                className="bg-transparent text-[11px] font-medium text-zinc-800 focus:outline-none tabular-nums"
               />
             </div>
 
@@ -61,7 +96,7 @@ export function TopFilterBar() {
                 aria-label="Employee Filter"
                 value={selectedEmployeeId}
                 onChange={(e) => setSelectedEmployeeId(e.target.value)}
-                className="bg-transparent text-xs font-medium text-zinc-800 focus:outline-none max-w-[140px] sm:max-w-none"
+                className="bg-transparent text-xs font-medium text-zinc-800 focus:outline-none max-w-[130px] sm:max-w-none"
               >
                 <option value="ALL">
                   {tx(`All Staff (${scopedMembers.length})`, `全部员工 (${scopedMembers.length})`, `全部員工 (${scopedMembers.length})`)}

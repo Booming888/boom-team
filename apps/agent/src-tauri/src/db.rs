@@ -57,7 +57,7 @@ pub struct ManualRequestRow {
 pub struct SyncDeltasPayload {
     pub employee_id: String,
     pub has_more: bool,
-    pub intervals: Vec<(i64, i64, String, Option<String>, Option<String>, i64, Option<String>, Option<String>)>,
+    pub intervals: Vec<(i64, i64, String, Option<String>, Option<String>, i64, Option<String>, Option<String>, Option<String>, Option<String>, i64)>,
     pub thumbnails: Vec<ScreenshotMeta>,
     pub manual_requests: Vec<ManualRequestRow>,
 }
@@ -70,13 +70,16 @@ pub enum DbWriteCmd {
         state: String,
         process_name: Option<String>,
         domain: Option<String>,
+        window_title: Option<String>,
+        full_url: Option<String>,
+        idle_sec: i64,
         productivity_score: i64,
         project_id: Option<String>,
         task_id: Option<String>,
         ack: oneshot::Sender<Result<(), String>>,
     },
     BulkInsertHistorical {
-        rows: Vec<(i64, i64, String, Option<String>, Option<String>, i64, Option<String>)>,
+        rows: Vec<(i64, i64, String, Option<String>, Option<String>, Option<String>, Option<String>, i64, Option<String>)>,
         ack: oneshot::Sender<Result<usize, String>>,
     },
     InsertScreenshot {
@@ -167,6 +170,9 @@ fn init_schema(conn: &Connection) -> Result<(), String> {
             state TEXT NOT NULL,
             process_name TEXT,
             domain TEXT,
+            window_title TEXT,
+            full_url TEXT,
+            idle_sec INTEGER NOT NULL DEFAULT 0,
             productivity_score INTEGER NOT NULL DEFAULT 0,
             project_id TEXT,
             task_id TEXT,
@@ -196,7 +202,11 @@ fn init_schema(conn: &Connection) -> Result<(), String> {
         );
         ",
     )
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    let _ = conn.execute("ALTER TABLE activity_intervals ADD COLUMN window_title TEXT", []);
+    let _ = conn.execute("ALTER TABLE activity_intervals ADD COLUMN full_url TEXT", []);
+    let _ = conn.execute("ALTER TABLE activity_intervals ADD COLUMN idle_sec INTEGER NOT NULL DEFAULT 0", []);
+    Ok(())
 }
 
 pub fn spawn_vault() -> Result<VaultHandle, String> {
@@ -237,6 +247,9 @@ pub fn spawn_vault() -> Result<VaultHandle, String> {
                     state,
                     process_name,
                     domain,
+                    window_title,
+                    full_url,
+                    idle_sec,
                     productivity_score,
                     project_id,
                     task_id,
@@ -245,14 +258,17 @@ pub fn spawn_vault() -> Result<VaultHandle, String> {
                     let res = conn
                         .execute(
                             "INSERT INTO activity_intervals(
-                                started_at, duration_sec, state, process_name, domain,
+                                started_at, duration_sec, state, process_name, domain, window_title, full_url, idle_sec,
                                 productivity_score, project_id, task_id
-                             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
                              ON CONFLICT(started_at) DO UPDATE SET
                                 duration_sec = MIN(60, activity_intervals.duration_sec + excluded.duration_sec),
                                 state = excluded.state,
                                 process_name = COALESCE(excluded.process_name, activity_intervals.process_name),
                                 domain = COALESCE(excluded.domain, activity_intervals.domain),
+                                window_title = COALESCE(excluded.window_title, activity_intervals.window_title),
+                                full_url = COALESCE(excluded.full_url, activity_intervals.full_url),
+                                idle_sec = excluded.idle_sec,
                                 productivity_score = excluded.productivity_score,
                                 project_id = COALESCE(excluded.project_id, activity_intervals.project_id),
                                 task_id = COALESCE(excluded.task_id, activity_intervals.task_id)",
@@ -262,6 +278,9 @@ pub fn spawn_vault() -> Result<VaultHandle, String> {
                                 state,
                                 process_name,
                                 domain,
+                                window_title,
+                                full_url,
+                                idle_sec,
                                 productivity_score,
                                 project_id,
                                 task_id,
@@ -275,13 +294,13 @@ pub fn spawn_vault() -> Result<VaultHandle, String> {
                     let res = (|| -> Result<usize, String> {
                         let tx = conn.transaction().map_err(|e| e.to_string())?;
                         let mut inserted = 0usize;
-                        for (started_at, duration_sec, state, proc_name, domain, score, proj_id) in rows {
+                        for (started_at, duration_sec, state, proc_name, domain, window_title, full_url, score, proj_id) in rows {
                             let n = tx
                                 .execute(
                                     "INSERT OR IGNORE INTO activity_intervals(
-                                        started_at, duration_sec, state, process_name, domain, productivity_score, project_id, task_id
-                                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)",
-                                    params![started_at, duration_sec.clamp(1, 60), state, proc_name, domain, score, proj_id],
+                                        started_at, duration_sec, state, process_name, domain, window_title, full_url, idle_sec, productivity_score, project_id, task_id
+                                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?9, NULL)",
+                                    params![started_at, duration_sec.clamp(1, 60), state, proc_name, domain, window_title, full_url, score, proj_id],
                                 )
                                 .unwrap_or(0);
                             inserted += n;
@@ -581,7 +600,7 @@ impl VaultHandle {
 
         let mut stmt = conn
             .prepare(
-                "SELECT started_at, duration_sec, state, process_name, domain, productivity_score, project_id, task_id
+                "SELECT started_at, duration_sec, state, process_name, domain, productivity_score, project_id, task_id, window_title, full_url, idle_sec
                  FROM activity_intervals WHERE started_at > ?1 ORDER BY started_at ASC LIMIT 501",
             )
             .map_err(|e| e.to_string())?;
@@ -596,6 +615,9 @@ impl VaultHandle {
                     r.get::<_, i64>(5)?,
                     r.get::<_, Option<String>>(6)?,
                     r.get::<_, Option<String>>(7)?,
+                    r.get::<_, Option<String>>(8)?,
+                    r.get::<_, Option<String>>(9)?,
+                    r.get::<_, i64>(10).unwrap_or(0),
                 ))
             })
             .map_err(|e| e.to_string())?
@@ -687,7 +709,7 @@ impl VaultHandle {
 
         let mut stmt = conn
             .prepare(
-                "SELECT started_at, duration_sec, state, process_name, domain, productivity_score, project_id, task_id
+                "SELECT started_at, duration_sec, state, process_name, domain, productivity_score, project_id, task_id, window_title, full_url, idle_sec
                  FROM activity_intervals WHERE started_at >= ?1 ORDER BY started_at ASC LIMIT 201",
             )
             .map_err(|e| e.to_string())?;
@@ -702,6 +724,9 @@ impl VaultHandle {
                     r.get::<_, i64>(5)?,
                     r.get::<_, Option<String>>(6)?,
                     r.get::<_, Option<String>>(7)?,
+                    r.get::<_, Option<String>>(8)?,
+                    r.get::<_, Option<String>>(9)?,
+                    r.get::<_, i64>(10).unwrap_or(0),
                 ))
             })
             .map_err(|e| e.to_string())?

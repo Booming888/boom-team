@@ -76,7 +76,7 @@ export default function TeamAndAccountPage() {
 
   function copyInstallMessage(m: OrgMember) {
     const winUrl =
-      "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.7/PulseLite_1.0.0_x64-setup.exe";
+      "https://github.com/Booming888/pulselite/releases/download/agent-v1.0.8/PulseLite_1.0.0_x64-setup.exe";
     const empCode = m.employeeCode || m.email || m.id;
     const deepLink = `pulselite://pair?company=${encodeURIComponent(companyId)}&emp=${encodeURIComponent(empCode)}`;
     const txt = [
@@ -307,7 +307,14 @@ export default function TeamAndAccountPage() {
                         <td className="px-5 py-3 font-mono font-bold text-[#09090B]">
                           {m.employeeCode || m.id}
                         </td>
-                        <td className="px-5 py-3 font-bold text-[#09090B]">{m.displayName}</td>
+                        <td className="px-5 py-3 font-bold text-[#09090B]">
+                          <Link
+                            href={`/employee?id=${encodeURIComponent(m.id)}`}
+                            className="hover:text-[#FF6600] hover:underline"
+                          >
+                            {m.displayName}
+                          </Link>
+                        </td>
                         <td className="px-5 py-3 font-mono text-zinc-500">{m.email || "--"}</td>
                         <td className="px-5 py-3 text-zinc-600">{m.teamId}</td>
                         <td className="px-5 py-3">

@@ -5,11 +5,11 @@ import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { HelpTip } from "@/components/HelpTip";
 import { ActivityTimelineChart } from "@/components/ActivityTimelineChart";
-import { db, formatHms, isInSelectedDate, StoredInterval } from "@/lib/db";
+import { db, formatHms, isInDateRange, StoredInterval } from "@/lib/db";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 export default function TimelinePage() {
-  const { scopedMembers, selectedDate, selectedEmployeeId, vaultVersion } = useWorkspace();
+  const { scopedMembers, selectedDate, dateFrom, dateTo, selectedEmployeeId, vaultVersion } = useWorkspace();
   const [intervals, setIntervals] = useState<StoredInterval[]>([]);
 
   useEffect(() => {
@@ -22,7 +22,7 @@ export default function TimelinePage() {
       : scopedMembers.filter((m) => m.id === selectedEmployeeId);
   const visibleIds = new Set(visibleMembers.map((m) => m.id));
   const filteredIntervals = intervals.filter(
-    (iv) => visibleIds.has(iv.employeeId) && isInSelectedDate(iv.startedAt, selectedDate)
+    (iv) => visibleIds.has(iv.employeeId) && isInDateRange(iv.startedAt, dateFrom, dateTo)
   );
 
   const appTotals = new Map<string, { sec: number; score: number }>();

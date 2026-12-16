@@ -11,6 +11,8 @@ import {
 } from "./peerSimulator";
 import { webrtcSync } from "./webrtcSync";
 
+export type DatePreset = "today" | "week" | "month" | "custom";
+
 interface WorkspaceContextValue {
   session: WorkspaceSession | null;
   members: OrgMember[];
@@ -20,8 +22,13 @@ interface WorkspaceContextValue {
   simulatorActive: boolean;
   analyticsUnlocked: boolean;
   selectedDate: string;
+  dateFrom: string;
+  dateTo: string;
+  datePreset: DatePreset;
   selectedEmployeeId: string;
   setSelectedDate: (d: string) => void;
+  setDatePreset: (p: DatePreset) => void;
+  setDateRange: (from: string, to: string) => void;
   setSelectedEmployeeId: (id: string) => void;
   toggleSimulator: () => Promise<void>;
   enterDemoMode: () => Promise<void>;
@@ -33,9 +40,14 @@ interface WorkspaceContextValue {
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
-function todayIso(): string {
+function offsetDateIso(daysDelta: number): string {
   const d = new Date();
+  d.setDate(d.getDate() + daysDelta);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function todayIso(): string {
+  return offsetDateIso(0);
 }
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
@@ -44,9 +56,44 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [livePeers, setLivePeers] = useState<PeerPresence[]>([]);
   const [syncStatus, setSyncStatus] = useState<WorkspaceContextValue["syncStatus"]>("disconnected");
   const [simulatorActive, setSimulatorActive] = useState<boolean>(false);
-  const [selectedDate, setSelectedDate] = useState<string>(todayIso);
+  const [selectedDate, setSelectedDateState] = useState<string>(todayIso);
+  const [dateFrom, setDateFrom] = useState<string>(todayIso);
+  const [dateTo, setDateTo] = useState<string>(todayIso);
+  const [datePreset, setDatePresetState] = useState<DatePreset>("today");
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>("ALL");
   const [vaultVersion, setVaultVersion] = useState<number>(0);
+
+  const setSelectedDate = useCallback((d: string) => {
+    setSelectedDateState(d);
+    setDateFrom(d);
+    setDateTo(d);
+    setDatePresetState(d === todayIso() ? "today" : "custom");
+  }, []);
+
+  const setDateRange = useCallback((from: string, to: string) => {
+    setDateFrom(from);
+    setDateTo(to);
+    setSelectedDateState(to || from);
+    setDatePresetState("custom");
+  }, []);
+
+  const setDatePreset = useCallback((p: DatePreset) => {
+    setDatePresetState(p);
+    const tod = todayIso();
+    if (p === "today") {
+      setDateFrom(tod);
+      setDateTo(tod);
+      setSelectedDateState(tod);
+    } else if (p === "week") {
+      setDateFrom(offsetDateIso(-6));
+      setDateTo(tod);
+      setSelectedDateState(tod);
+    } else if (p === "month") {
+      setDateFrom(offsetDateIso(-29));
+      setDateTo(tod);
+      setSelectedDateState(tod);
+    }
+  }, []);
 
   const refreshVault = useCallback(async () => {
     const [sess, mems] = await Promise.all([db.sessions.get("active"), db.members.toArray()]);
@@ -165,8 +212,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         simulatorActive,
         analyticsUnlocked,
         selectedDate,
+        dateFrom,
+        dateTo,
+        datePreset,
         selectedEmployeeId,
         setSelectedDate,
+        setDatePreset,
+        setDateRange,
         setSelectedEmployeeId,
         toggleSimulator,
         enterDemoMode,

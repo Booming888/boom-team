@@ -41,12 +41,15 @@ pub fn spawn_sync_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTrackerSta
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(0);
 
-            let (state_str, app, dom, proj_id) = {
+            let (state_str, app, dom, title, full_url, idle_sec, proj_id) = {
                 let st = live_state.read().unwrap();
                 (
                     st.current_state.clone(),
                     st.current_app.clone(),
                     st.current_domain.clone(),
+                    st.current_title.clone(),
+                    st.current_url.clone(),
+                    st.idle_sec,
                     st.selected_project_id.clone(),
                 )
             };
@@ -70,6 +73,9 @@ pub fn spawn_sync_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTrackerSta
                     "state": state_str,
                     "currentApp": app,
                     "currentDomain": dom,
+                    "currentTitle": title,
+                    "currentUrl": full_url,
+                    "idleSec": idle_sec,
                     "projectId": proj_id,
                     "todayActiveSec": today_sec,
                 },

@@ -185,20 +185,37 @@ export async function seedVirtualPeersIntoVault(): Promise<PeerPresence[]> {
 
   for (const p of patterns) {
     const intervals: ActivityInterval[] = [];
-    for (const slot of p.slots) {
-      for (let m = slot.startHr * 60; m < slot.endHr * 60; m += 5) {
-        const ts = midnight + m * 60;
-        intervals.push({
-          employeeId: p.emp.id,
-          startedAt: ts,
-          durationSec: 300,
-          state: slot.state,
-          processName: slot.proc,
-          domain: slot.dom,
-          productivityScore: slot.score,
-          projectId: slot.proj,
-          taskId: slot.task,
-        });
+    for (const dayOffset of [0, -1, -3]) {
+      const dayMidnight = midnight + dayOffset * 86400;
+      for (const slot of p.slots) {
+        if (dayOffset !== 0 && slot.startHr > 13) continue;
+        for (let m = slot.startHr * 60; m < slot.endHr * 60; m += 5) {
+          const ts = dayMidnight + m * 60;
+          const title =
+            slot.proc === "Code.exe"
+              ? "syncEngine.ts - Visual Studio Code"
+              : slot.proc === "Figma.exe"
+                ? "BOOM TEAM System UI v2 - Figma"
+                : slot.dom === "youtube.com"
+                  ? "YouTube - Music Mix 2026"
+                  : slot.proc === "custom-quoter.exe"
+                    ? "Q4_Client_Quote_Final.xlsx - ERP Quoter"
+                    : `${slot.proc}${slot.dom ? ` - ${slot.dom}` : ""}`;
+          intervals.push({
+            employeeId: p.emp.id,
+            startedAt: ts,
+            durationSec: 300,
+            state: slot.state,
+            processName: slot.proc,
+            domain: slot.dom,
+            windowTitle: title,
+            fullUrl: slot.dom ? `https://${slot.dom}/workspace` : null,
+            idleSec: slot.state === "idle" ? 420 : 8,
+            productivityScore: slot.score,
+            projectId: slot.proj,
+            taskId: slot.task,
+          });
+        }
       }
     }
 

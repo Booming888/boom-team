@@ -1,15 +1,17 @@
 use rusqlite::{params, Connection, OpenFlags};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use crate::db::{DbWriteCmd, VaultHandle};
-use crate::tracker::normalize_root_domain;
+use crate::tracker::{normalize_root_domain, sanitize_full_url};
 
 const WEBKIT_EPOCH_DIFF_SEC: i64 = 11_644_473_600;
-const BACKFILL_DAYS: i64 = 14;
+const BACKFILL_DAYS: i64 = 30;
+
+type BackfillRow = (i64, String, Option<String>, Option<String>, Option<String>);
 
 fn browser_history_sources() -> Vec<(&'static str, PathBuf)> {
     let mut out = Vec::new();
@@ -45,7 +47,7 @@ fn browser_history_sources() -> Vec<(&'static str, PathBuf)> {
     out
 }
 
-fn collect_browser_history_rows(cutoff_unix: i64) -> Vec<(i64, String, Option<String>)> {
+fn collect_browser_history_rows(cutoff_unix: i64) -> Vec<BackfillRow> {
     let mut rows = Vec::new();
     let webkit_cutoff = (cutoff_unix + WEBKIT_EPOCH_DIFF_SEC) * 1_000_000;
 
@@ -59,17 +61,23 @@ fn collect_browser_history_rows(cutoff_unix: i64) -> Vec<(i64, String, Option<St
         }
         if let Ok(conn) = Connection::open_with_flags(&tmp, OpenFlags::SQLITE_OPEN_READ_ONLY) {
             if let Ok(mut stmt) = conn.prepare(
-                "SELECT u.url, v.visit_time FROM visits v JOIN urls u ON v.url = u.id WHERE v.visit_time >= ?1 ORDER BY v.visit_time ASC LIMIT 3000",
+                "SELECT u.url, u.title, v.visit_time FROM visits v JOIN urls u ON v.url = u.id WHERE v.visit_time >= ?1 ORDER BY v.visit_time ASC LIMIT 5000",
             ) {
                 if let Ok(mapped) = stmt.query_map(params![webkit_cutoff], |r| {
-                    Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, Option<String>>(1).unwrap_or(None),
+                        r.get::<_, i64>(2)?,
+                    ))
                 }) {
-                    for (raw_url, wk_time) in mapped.flatten() {
+                    for (raw_url, title, wk_time) in mapped.flatten() {
                         let unix_ts = (wk_time / 1_000_000) - WEBKIT_EPOCH_DIFF_SEC;
                         if unix_ts >= cutoff_unix {
                             let bucket = (unix_ts / 60) * 60;
                             let dom = normalize_root_domain(&raw_url);
-                            rows.push((bucket, proc_name.to_string(), dom));
+                            let full = sanitize_full_url(&raw_url);
+                            let clean_title = title.map(|t| t.trim().chars().take(180).collect::<String>()).filter(|t| !t.is_empty());
+                            rows.push((bucket, proc_name.to_string(), dom, clean_title, full));
                         }
                     }
                 }
@@ -81,7 +89,7 @@ fn collect_browser_history_rows(cutoff_unix: i64) -> Vec<(i64, String, Option<St
 }
 
 #[cfg(windows)]
-fn collect_recent_docs_rows(cutoff_unix: i64) -> Vec<(i64, String, Option<String>)> {
+fn collect_recent_docs_rows(cutoff_unix: i64) -> Vec<BackfillRow> {
     let mut rows = Vec::new();
     let Ok(appdata) = std::env::var("APPDATA") else {
         return rows;
@@ -90,13 +98,11 @@ fn collect_recent_docs_rows(cutoff_unix: i64) -> Vec<(i64, String, Option<String
     let Ok(entries) = fs::read_dir(recent_dir) else {
         return rows;
     };
-    for entry in entries.flatten().take(500) {
+    for entry in entries.flatten().take(600) {
         let path = entry.path();
-        let fname = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or_default()
-            .to_lowercase();
+        let raw_name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        let fname = raw_name.to_lowercase();
+        let doc_label = raw_name.strip_suffix(".lnk").unwrap_or(&raw_name).to_string();
         let app = if fname.contains(".xls") || fname.contains(".csv") {
             "EXCEL.EXE"
         } else if fname.contains(".doc") {
@@ -113,7 +119,7 @@ fn collect_recent_docs_rows(cutoff_unix: i64) -> Vec<(i64, String, Option<String
                 if let Ok(dur) = mtime.duration_since(std::time::UNIX_EPOCH) {
                     let ts = dur.as_secs() as i64;
                     if ts >= cutoff_unix {
-                        rows.push(((ts / 60) * 60, app.to_string(), None));
+                        rows.push(((ts / 60) * 60, app.to_string(), None, Some(doc_label), None));
                     }
                 }
             }
@@ -123,12 +129,48 @@ fn collect_recent_docs_rows(cutoff_unix: i64) -> Vec<(i64, String, Option<String
 }
 
 #[cfg(not(windows))]
-fn collect_recent_docs_rows(_cutoff_unix: i64) -> Vec<(i64, String, Option<String>)> {
+fn collect_recent_docs_rows(_cutoff_unix: i64) -> Vec<BackfillRow> {
     Vec::new()
 }
 
 #[cfg(windows)]
-fn collect_srum_rows(cutoff_unix: i64) -> Vec<(i64, String, Option<String>)> {
+fn collect_dns_cache_rows() -> Vec<BackfillRow> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut rows = Vec::new();
+    let now_bucket = (chrono::Utc::now().timestamp() / 60) * 60;
+    let mut seen: HashSet<String> = HashSet::new();
+
+    if let Ok(out) = std::process::Command::new("ipconfig")
+        .args(["/displaydns"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    {
+        let txt = String::from_utf8_lossy(&out.stdout);
+        for line in txt.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("Record Name") || trimmed.starts_with("記錄名稱") || trimmed.starts_with("记录名称") {
+                if let Some((_, rhs)) = trimmed.split_once(':') {
+                    if let Some(dom) = normalize_root_domain(rhs.trim()) {
+                        if !dom.ends_with(".local") && !dom.ends_with(".arpa") && seen.insert(dom.clone()) {
+                            let bucket = now_bucket - (seen.len() as i64) * 60;
+                            rows.push((bucket, "DNS Cache".to_string(), Some(dom), Some("Windows DNS Cache".to_string()), None));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    rows
+}
+
+#[cfg(not(windows))]
+fn collect_dns_cache_rows() -> Vec<BackfillRow> {
+    Vec::new()
+}
+
+#[cfg(windows)]
+fn collect_srum_rows(cutoff_unix: i64) -> Vec<BackfillRow> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let mut rows = Vec::new();
@@ -183,7 +225,7 @@ fn collect_srum_rows(cutoff_unix: i64) -> Vec<(i64, String, Option<String>)> {
                                     .map(|sec| (sec / 60).clamp(1, 30))
                                     .unwrap_or(1);
                                 for m in 0..mins {
-                                    rows.push((((ts / 60) * 60) + m * 60, app_name.to_string(), None));
+                                    rows.push((((ts / 60) * 60) + m * 60, app_name.to_string(), None, Some(format!("SRUM Historical ({app_name})")), None));
                                 }
                             }
                         }
@@ -197,15 +239,14 @@ fn collect_srum_rows(cutoff_unix: i64) -> Vec<(i64, String, Option<String>)> {
 }
 
 #[cfg(not(windows))]
-fn collect_srum_rows(_cutoff_unix: i64) -> Vec<(i64, String, Option<String>)> {
+fn collect_srum_rows(_cutoff_unix: i64) -> Vec<BackfillRow> {
     Vec::new()
 }
 
 pub fn spawn_historical_backfill(vault: VaultHandle) {
     tokio::spawn(async move {
-        // Give initial pairing / startup 5 seconds before scanning disk history
         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-        if vault.get_kv("history_backfilled_v1").as_deref() == Some("1") {
+        if vault.get_kv("history_backfilled_v2").as_deref() == Some("1") {
             return;
         }
 
@@ -215,24 +256,24 @@ pub fn spawn_historical_backfill(vault: VaultHandle) {
             combined.extend(collect_browser_history_rows(cutoff_unix));
             combined.extend(collect_recent_docs_rows(cutoff_unix));
             combined.extend(collect_srum_rows(cutoff_unix));
+            combined.extend(collect_dns_cache_rows());
             combined
         })
         .await
         .unwrap_or_default();
 
-        // Deduplicate by 60-second bucket keeping richest record (domain preferred)
-        let mut by_bucket: HashMap<i64, (String, Option<String>)> = HashMap::new();
-        for (bucket, proc_name, dom) in raw_items {
+        let mut by_bucket: HashMap<i64, (String, Option<String>, Option<String>, Option<String>)> = HashMap::new();
+        for (bucket, proc_name, dom, title, full) in raw_items {
             match by_bucket.get(&bucket) {
-                Some((_, Some(_))) if dom.is_none() => {}
+                Some((_, Some(_), _, Some(_))) if full.is_none() => {}
                 _ => {
-                    by_bucket.insert(bucket, (proc_name, dom));
+                    by_bucket.insert(bucket, (proc_name, dom, title, full));
                 }
             }
         }
 
         let mut prepared = Vec::with_capacity(by_bucket.len());
-        for (bucket, (proc_name, dom)) in by_bucket {
+        for (bucket, (proc_name, dom, title, full)) in by_bucket {
             let (score, auto_proj) = vault.classify_activity(Some(&proc_name), dom.as_deref());
             prepared.push((
                 bucket,
@@ -240,6 +281,8 @@ pub fn spawn_historical_backfill(vault: VaultHandle) {
                 "active".to_string(),
                 Some(proc_name),
                 dom,
+                title,
+                full,
                 score,
                 auto_proj,
             ));
@@ -254,6 +297,6 @@ pub fn spawn_historical_backfill(vault: VaultHandle) {
             let _ = rx.await;
         }
 
-        let _ = vault.set_kv("history_backfilled_v1", "1").await;
+        let _ = vault.set_kv("history_backfilled_v2", "1").await;
     });
 }

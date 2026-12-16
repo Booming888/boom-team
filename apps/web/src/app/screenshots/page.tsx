@@ -6,12 +6,12 @@ import { ScreenshotMeta } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { ScreenshotLightbox } from "@/components/ScreenshotLightbox";
-import { db, isInSelectedDate } from "@/lib/db";
+import { db, isInDateRange } from "@/lib/db";
 import { listOpfsCaptureCount } from "@/lib/opfs";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 export default function ScreenshotsPage() {
-  const { scopedMembers, livePeers, selectedDate, selectedEmployeeId, vaultVersion } = useWorkspace();
+  const { scopedMembers, livePeers, dateFrom, dateTo, selectedEmployeeId, vaultVersion } = useWorkspace();
   const [shots, setShots] = useState<ScreenshotMeta[]>([]);
   const [opfsCount, setOpfsCount] = useState(0);
   const [activeShot, setActiveShot] = useState<ScreenshotMeta | null>(null);
@@ -37,7 +37,7 @@ export default function ScreenshotsPage() {
   const peerByEmp = new Map(livePeers.map((p) => [p.employeeId, p.peerId]));
 
   const filtered = shots.filter(
-    (s) => visibleIds.has(s.employeeId) && isInSelectedDate(s.capturedAt, selectedDate)
+    (s) => visibleIds.has(s.employeeId) && isInDateRange(s.capturedAt, dateFrom, dateTo)
   );
   const byHour = new Map<string, ScreenshotMeta[]>();
   for (const s of filtered) {

@@ -131,6 +131,9 @@ export function toIntervalTuple(interval: ActivityInterval): IntervalTuple {
     interval.productivityScore,
     interval.projectId,
     interval.taskId,
+    interval.windowTitle ?? null,
+    interval.fullUrl ?? null,
+    interval.idleSec ?? 0,
   ];
 }
 
@@ -148,5 +151,8 @@ export function fromIntervalTuple(
     productivityScore: tuple[5],
     projectId: tuple[6],
     taskId: tuple[7],
+    windowTitle: tuple[8] ?? null,
+    fullUrl: tuple[9] ?? null,
+    idleSec: tuple[10] ?? 0,
   };
 }

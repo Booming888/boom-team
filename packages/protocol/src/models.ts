@@ -111,12 +111,15 @@ export const ActivityIntervalSchema = z.object({
   productivityScore: ProductivityScoreSchema,
   projectId: z.string().nullable(),
   taskId: z.string().nullable(),
+  windowTitle: z.string().nullable().optional(),
+  fullUrl: z.string().nullable().optional(),
+  idleSec: z.number().int().nonnegative().optional(),
 });
 export type ActivityInterval = z.infer<typeof ActivityIntervalSchema>;
 
-// Compact positional wire tuple:
-// [startedAt, durationSec, state, processName, domain, productivityScore, projectId, taskId]
-export const IntervalTupleSchema = z.tuple([
+// Compact positional wire tuple (supports legacy 8-tuple or full 11-tuple):
+// [startedAt, durationSec, state, processName, domain, productivityScore, projectId, taskId, windowTitle?, fullUrl?, idleSec?]
+export const IntervalTuple8Schema = z.tuple([
   z.number().int(),
   z.number().int(),
   IntervalStateSchema,
@@ -126,6 +129,20 @@ export const IntervalTupleSchema = z.tuple([
   z.string().nullable(),
   z.string().nullable(),
 ]);
+export const IntervalTuple11Schema = z.tuple([
+  z.number().int(),
+  z.number().int(),
+  IntervalStateSchema,
+  z.string().nullable(),
+  z.string().nullable(),
+  ProductivityScoreSchema,
+  z.string().nullable(),
+  z.string().nullable(),
+  z.string().nullable(),
+  z.string().nullable(),
+  z.number().int().nonnegative(),
+]);
+export const IntervalTupleSchema = z.union([IntervalTuple11Schema, IntervalTuple8Schema]);
 export type IntervalTuple = z.infer<typeof IntervalTupleSchema>;
 
 export const ScreenshotMetaSchema = z.object({
@@ -162,6 +179,9 @@ export const PeerPresenceSchema = z.object({
   state: z.enum(["active", "meeting", "idle", "paused", "offline"]),
   currentApp: z.string().nullable(),
   currentDomain: z.string().nullable(),
+  currentTitle: z.string().nullable().optional(),
+  currentUrl: z.string().nullable().optional(),
+  idleSec: z.number().int().nonnegative().optional(),
   projectId: z.string().nullable(),
   todayActiveSec: z.number().int().nonnegative(),
   lastSeenAt: z.number().int(),
