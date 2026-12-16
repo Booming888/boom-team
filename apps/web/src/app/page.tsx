@@ -491,11 +491,11 @@ export default function LandingPage() {
               },
               {
                 icon: Camera,
-                title: tx("Privacy-Blurred Proof", "隐私模糊截图凭据", "隱私模糊截圖憑證"),
+                title: tx("Smart Visual Proof (Optional Blur)", "定时与分心智能抓拍（可选模糊）", "定時與分心智能抓拍（可選模糊）"),
                 desc: tx(
-                  "Periodic desktop snapshots are softly blurred before saving so workflow context stays visible without exposing passwords.",
-                  "定时随机留存柔和模糊的工作截图，能核对工作状态同时不泄露敏感聊天与密码文本。",
-                  "定時隨機留存柔和模糊的工作截圖，可核對工作狀態同時不外洩隱私細節。"
+                  "Captures clear desktop snapshots every 15 minutes and immediately when unproductive sites are opened, with optional local privacy blur.",
+                  "每 15 分钟自动留存清晰工作截图，员工打开分心网站时立即抓拍，并支持在设置中按需开启隐私模糊。",
+                  "每 15 分鐘自動留存清晰工作截圖，員工開啟分心網站時立即抓拍，並支援於設定中按需開啟隱私模糊。"
                 ),
               },
               {

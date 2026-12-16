@@ -83,3 +83,13 @@
 - Upgraded `dashboard/page.tsx` + `TeamComparisonChart.tsx` (8h target benchmark line, period-over-period delta pills, searchable/sortable/status-filterable Live Employee Workstations table, CSV + JSON export).
 - Upgraded `timeline/page.tsx`, `ActivityTimelineChart.tsx` (ResizeObserver), `timesheets/page.tsx` (RBAC-scoped manual queue, sortable Attendance Matrix, CSV + JSON export), `screenshots/page.tsx` (distraction filter + search), `employee/page.tsx` (unified exact math + JSON/CSV export), and `projects/page.tsx`.
 - Gate run: `pnpm typecheck` (`0`) · `pnpm lint` (`0`, 57 files) · `pnpm test` (`0`, 8/8 passed) · `pnpm build` (`0`, 18/18 Next.js static pages).
+
+---
+
+## Phase 4 — UI, Interaction, Terminology & State Polish (`2026-12-17`)
+
+### Deliverables Shipped
+- Fixed stale `v1.1.0` installer URLs and legacy `PulseLite` text across `onboarding/page.tsx` and `download/page.tsx` → consistent `v1.1.4` `BOOM TEAM` across Windows, macOS, and Linux.
+- Upgraded `team/page.tsx` with full EN/简中/繁中 `tx()` localization, roster search, sortable columns (`Employee ID`, `Name`, `Department`, `Device Status`), CSV export (`escapeCsvCell`), toast confirmations, SemVer agent badges, and safe in-memory Demo Sandbox mutations.
+- Updated `page.tsx` (landing) and `glossary/page.tsx` with accurate clear-screenshot + procrastination-trigger copy, locked `#E5E7EB` tokens, and empty search state recovery.
+- Gate run: `pnpm typecheck` (`0`) · `pnpm lint` (`0`, 57 files) · `pnpm build` (`0`, 18/18 Next.js static pages).

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Download, Link2, CheckCircle2, Copy } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { SectionTabs } from "@/components/SectionTabs";
+import { useToast } from "@/components/ToastProvider";
 import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspaceContext";
 
@@ -20,6 +21,7 @@ const RELEASES_BASE =
 
 export default function DownloadPage() {
   const { tx } = useI18n();
+  const { pushToast } = useToast();
   const { session } = useWorkspace();
   const [os, setOs] = useState<OsTarget>("windows");
   const [copied, setCopied] = useState(false);
@@ -46,8 +48,8 @@ export default function DownloadPage() {
     },
     macos: {
       label: "macOS Universal (Apple Silicon & Intel)",
-      file: "BOOM-TEAM_1.1.0_universal.dmg",
-      dlName: "BOOM-TEAM_1.1.0_universal.dmg",
+      file: "BOOM-TEAM_1.1.4_universal.dmg",
+      dlName: "BOOM-TEAM_1.1.4_universal.dmg",
       url: MAC_DMG_URL,
       note: tx(
         "Grant Accessibility + Screen Recording permissions in System Settings after opening.",
@@ -57,9 +59,9 @@ export default function DownloadPage() {
     },
     linux: {
       label: "Linux (Ubuntu / Debian / AppImage)",
-      file: "BOOM-TEAM_1.1.0_amd64.AppImage",
-      dlName: "BOOM-TEAM_1.1.0_amd64.AppImage",
-      url: `${RELEASES_BASE}/BOOM-TEAM_1.1.0_amd64.AppImage`,
+      file: "BOOM-TEAM_1.1.4_amd64.AppImage",
+      dlName: "BOOM-TEAM_1.1.4_amd64.AppImage",
+      url: `${RELEASES_BASE}/BOOM-TEAM_1.1.4_amd64.AppImage`,
       note: tx(
         "Supports X11, Wayland, and PulseAudio/PipeWire active call detection.",
         "支持 X11/Wayland 桌面与音频通话状态识别。",
@@ -78,6 +80,7 @@ export default function DownloadPage() {
     if (!companyId) return;
     void navigator.clipboard.writeText(companyId);
     setCopied(true);
+    pushToast(tx(`Copied Company ID: ${companyId}`, `已复制公司 ID：${companyId}`, `已複製公司 ID：${companyId}`), "success");
     setTimeout(() => setCopied(false), 2000);
   }
 

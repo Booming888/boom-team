@@ -18,6 +18,7 @@ import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { GuidedArrow } from "@/components/GuidedArrow";
 import { SectionTabs } from "@/components/SectionTabs";
+import { useToast } from "@/components/ToastProvider";
 import { db } from "@/lib/db";
 import { useI18n } from "@/lib/i18n";
 import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
@@ -26,12 +27,13 @@ import { useWorkspace } from "@/lib/workspaceContext";
 const WINDOWS_EXE_URL =
   "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.4/BOOM-TEAM_1.1.4_x64-setup.exe";
 const MAC_DMG_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.0/BOOM-TEAM_1.1.0_universal.dmg";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.4/BOOM-TEAM_1.1.4_universal.dmg";
 
 export default function OnboardingPage() {
   const router = useRouter();
   const { tx } = useI18n();
-  const { session, members, livePeers, completeWorkspaceSetup, refreshVault, vaultVersion } =
+  const { pushToast } = useToast();
+  const { session, members, livePeers, simulatorActive, demoSandbox, completeWorkspaceSetup, refreshVault, bumpDemoVersion, vaultVersion } =
     useWorkspace();
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [workStart, setWorkStart] = useState("09:00");
@@ -75,18 +77,25 @@ export default function OnboardingPage() {
     setSaving(true);
     setStatusMsg("");
     try {
-      await db.sessions.update("active", {
-        policy: {
-          ...session.policy,
-          workStart,
-          workEnd,
-          idleThresholdSec: idleSec,
-          screenshotIntervalSec: shotSec,
-          blurEnabled,
-        },
-      });
+      const nextPolicy = {
+        ...session.policy,
+        workStart,
+        workEnd,
+        idleThresholdSec: idleSec,
+        screenshotIntervalSec: shotSec,
+        blurEnabled,
+      };
+      if (simulatorActive && demoSandbox) {
+        demoSandbox.session.policy = nextPolicy;
+        bumpDemoVersion();
+        pushToast(tx("Tracking policy saved (Demo Sandbox).", "追踪策略已保存（演示模式）。", "追蹤策略已儲存（展示模式）。"), "success");
+        setStep(3);
+        return;
+      }
+      await db.sessions.update("active", { policy: nextPolicy });
       await pushCurrentVaultConfigToRemote();
       await refreshVault();
+      pushToast(tx("Tracking policy saved and synced.", "追踪策略已保存并同步。", "追蹤策略已儲存並同步。"), "success");
       setStep(3);
     } finally {
       setSaving(false);
@@ -116,11 +125,21 @@ export default function OnboardingPage() {
       teamId: newTeam.trim() || "default",
       joinedAt: Math.floor(Date.now() / 1000),
     };
+    if (simulatorActive && demoSandbox) {
+      demoSandbox.members.push(member);
+      setNewName("");
+      setNewEmail("");
+      setNewEmpCode(`EMP-${String(members.length + 2).padStart(3, "0")}`);
+      bumpDemoVersion();
+      pushToast(tx(`Added ${member.displayName} (${code}).`, `已添加员工 ${member.displayName} (${code})。`, `已新增員工 ${member.displayName} (${code})。`), "success");
+      return;
+    }
     await db.members.put(member);
     setNewName("");
     setNewEmail("");
     setNewEmpCode(`EMP-${String(members.length + 2).padStart(3, "0")}`);
     await refreshVault();
+    pushToast(tx(`Added ${member.displayName} (${code}).`, `已添加员工 ${member.displayName} (${code})。`, `已新增員工 ${member.displayName} (${code})。`), "success");
   }
 
   async function importBulkEmployees() {
@@ -158,10 +177,18 @@ export default function OnboardingPage() {
       });
     }
     if (toAdd.length) {
-      await db.members.bulkPut(toAdd);
-      setBulkText("");
-      await refreshVault();
-      setStatusMsg(`Added ${toAdd.length} employees to roster.`);
+      if (simulatorActive && demoSandbox) {
+        demoSandbox.members.push(...toAdd);
+        setBulkText("");
+        bumpDemoVersion();
+      } else {
+        await db.members.bulkPut(toAdd);
+        setBulkText("");
+        await refreshVault();
+      }
+      const msg = tx(`Added ${toAdd.length} employees to roster.`, `已批量导入 ${toAdd.length} 名员工。`, `已批次匯入 ${toAdd.length} 名員工。`);
+      setStatusMsg(msg);
+      pushToast(msg, "success");
     }
   }
 
@@ -177,6 +204,11 @@ export default function OnboardingPage() {
   }
 
   async function removeMember(id: string) {
+    if (simulatorActive && demoSandbox) {
+      demoSandbox.members = demoSandbox.members.filter((m) => m.id !== id);
+      bumpDemoVersion();
+      return;
+    }
     await db.members.delete(id);
     await refreshVault();
   }
@@ -184,8 +216,16 @@ export default function OnboardingPage() {
   async function saveRosterAndContinue() {
     setSaving(true);
     try {
+      if (simulatorActive) {
+        setStep(4);
+        return;
+      }
       const res = await pushCurrentVaultConfigToRemote();
-      setStatusMsg(res.ok ? "Roster & policy synced to server." : `Saved locally (${res.error || ""})`);
+      const msg = res.ok
+        ? tx("Roster & policy synced to server.", "员工名单与策略已同步至云端。", "員工名單與策略已同步至雲端。")
+        : `Saved locally (${res.error || ""})`;
+      setStatusMsg(msg);
+      pushToast(msg, res.ok ? "success" : "warning");
       await refreshVault();
       setStep(4);
     } finally {
@@ -226,6 +266,7 @@ export default function OnboardingPage() {
     ].join("\n");
     void navigator.clipboard.writeText(txt);
     setCopiedId(m.id);
+    pushToast(tx(`Copied setup message for ${m.displayName}.`, `已复制 ${m.displayName} 的安装配对指引。`, `已複製 ${m.displayName} 的安裝配對指引。`), "success");
     setTimeout(() => setCopiedId(""), 2000);
   }
 
@@ -382,19 +423,25 @@ export default function OnboardingPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-semibold text-zinc-700 mb-1">Screenshot Capture Interval</label>
-                  <select value={shotSec} onChange={(e) => setShotSec(Number(e.target.value))} className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg">
-                    <option value={300}>Every 5 min (Randomized)</option>
-                    <option value={600}>Every 10 min (Recommended)</option>
-                    <option value={900}>Every 15 min (Randomized)</option>
-                    <option value={0}>Off (Activity Only)</option>
+                  <label className="block font-semibold text-zinc-700 mb-1">
+                    {tx("Screenshot Capture Interval", "屏幕截图间隔", "螢幕截圖間隔")}
+                  </label>
+                  <select value={shotSec} onChange={(e) => setShotSec(Number(e.target.value))} className="w-full px-3 py-2 border border-[#E5E7EB] rounded-lg">
+                    <option value={300}>{tx("Every 5 min (Randomized)", "每 5 分钟（随机）", "每 5 分鐘（隨機）")}</option>
+                    <option value={600}>{tx("Every 10 min (Randomized)", "每 10 分钟（随机）", "每 10 分鐘（隨機）")}</option>
+                    <option value={900}>{tx("Every 15 min + Distraction Trigger (Recommended)", "每 15 分钟 + 分心立即抓拍（推荐）", "每 15 分鐘 + 分心立即抓拍（推薦）")}</option>
+                    <option value={0}>{tx("Off (Activity Only)", "关闭截图（仅记录活动）", "關閉截圖（僅記錄活動）")}</option>
                   </select>
                 </div>
               </div>
 
               <label className="flex items-center gap-2 text-xs font-medium text-zinc-700">
                 <input type="checkbox" checked={blurEnabled} onChange={(e) => setBlurEnabled(e.target.checked)} />
-                Apply 6px Gaussian privacy blur locally before saving WebP screenshots
+                {tx(
+                  "Optional: apply 6px Gaussian privacy blur locally before saving WebP screenshots (off by default for clear proof)",
+                  "可选：截图保存前在本地应用 6px 隐私模糊（默认关闭，保留清晰工作截图）",
+                  "選用：截圖儲存前在本地套用 6px 隱私模糊（預設關閉，保留清晰工作截圖）"
+                )}
               </label>
 
               <div className="flex justify-between">
@@ -546,9 +593,16 @@ export default function OnboardingPage() {
             <div className="bg-white border border-[#E4E4E7] rounded-xl p-6 space-y-5">
               <div className="flex items-center justify-between flex-wrap gap-3">
                 <div>
-                  <h2 className="text-base font-bold text-[#09090B]">Step 4: Pair Employee Computers &amp; Launch</h2>
+                  <h2 className="text-base font-bold text-[#09090B]">
+                    {tx("Step 4: Pair Employee Computers & Launch", "第 4 步：安装配对员工电脑并启动看板", "第 4 步：安裝配對員工電腦並啟動看板")}
+                  </h2>
                   <p className="text-xs text-zinc-500 mt-1">
-                    Each employee installs PulseLite and connects using Company ID <strong>{companyId}</strong> + their Employee ID.
+                    {tx(
+                      "Each employee installs BOOM TEAM Desktop Agent (v1.1.4) and connects using Company ID",
+                      "每位员工安装 BOOM TEAM 电脑客户端 (v1.1.4)，填入公司 ID",
+                      "每位員工安裝 BOOM TEAM 電腦客戶端 (v1.1.4)，填入公司 ID"
+                    )}{" "}
+                    <strong>{companyId}</strong> + {tx("their Employee ID.", "对应员工编号即可实时回传。", "對應員工編號即可即時回傳。")}
                   </p>
                 </div>
                 <div className="flex gap-2">

@@ -84,7 +84,7 @@ export default function GlossaryPage() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filtered.map((item) => (
-            <div key={item.id} className="bg-white border border-[#E4E4E7] rounded-xl p-5 space-y-2.5">
+            <div key={item.id} className="bg-white border border-[#E5E7EB] rounded-xl p-5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-bold text-sm text-[#09090B]">{item.title[lang]}</h2>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FFF3EB] text-[#FF6600] uppercase">
@@ -92,12 +92,27 @@ export default function GlossaryPage() {
                 </span>
               </div>
               <p className="text-xs text-zinc-700 leading-relaxed">{item.summary[lang]}</p>
-              <div className="text-[11px] text-zinc-500 leading-relaxed bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg p-3">
+              <div className="text-[11px] text-zinc-500 leading-relaxed bg-[#F8F9FC] border border-[#E5E7EB] rounded-lg p-3">
                 {item.howItWorks[lang]}
               </div>
             </div>
           ))}
         </div>
+        {filtered.length === 0 && (
+          <div className="bg-white border border-[#E5E7EB] rounded-xl p-8 text-center text-xs text-zinc-500 space-y-2">
+            <div>{tx("No matching glossary definitions found.", "没有找到匹配的名词说明。", "沒有找到符合的名詞說明。")}</div>
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                setCat("all");
+              }}
+              className="px-3 py-1.5 rounded-lg bg-[#FF6600] text-white font-bold"
+            >
+              {tx("Show All Topics", "显示全部主题", "顯示全部主題")}
+            </button>
+          </div>
+        )}
       </div>
     </AppShell>
   );
