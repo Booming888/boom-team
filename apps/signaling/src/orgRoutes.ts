@@ -291,6 +291,44 @@ function orgKvKey(orgId: string): string {
   return `org:${orgId}`;
 }
 
+const ORG_CONFIG_CACHE_TTL_SEC = 120;
+const orgConfigCacheByKv = new WeakMap<
+  KVNamespace,
+  Map<string, { config: OrgConfig; cachedAt: number }>
+>();
+
+function getOrgCacheMap(env: Env): Map<string, { config: OrgConfig; cachedAt: number }> {
+  let map = orgConfigCacheByKv.get(env.ORG_CONFIG_KV);
+  if (!map) {
+    map = new Map();
+    orgConfigCacheByKv.set(env.ORG_CONFIG_KV, map);
+  }
+  return map;
+}
+
+function setCachedOrgConfig(env: Env, config: OrgConfig): void {
+  const map = getOrgCacheMap(env);
+  map.set(config.orgId, { config, cachedAt: Math.floor(Date.now() / 1000) });
+  if (map.size > 200) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+}
+
+async function getCachedOrgConfig(env: Env, orgId: string): Promise<OrgConfig | null> {
+  const now = Math.floor(Date.now() / 1000);
+  const map = getOrgCacheMap(env);
+  const hit = map.get(orgId);
+  if (hit && now - hit.cachedAt < ORG_CONFIG_CACHE_TTL_SEC) {
+    return hit.config;
+  }
+  const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(orgId));
+  if (!rawOrg) return null;
+  const parsed = OrgConfigSchema.parse(JSON.parse(rawOrg));
+  setCachedOrgConfig(env, parsed);
+  return parsed;
+}
+
 function inviteKvKey(inviteCode: string): string {
   return `invite:${inviteCode.trim().toUpperCase()}`;
 }
@@ -843,6 +881,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     const nextConfig = validated.data;
 
     await env.ORG_CONFIG_KV.put(orgKvKey(claims.orgId), JSON.stringify(nextConfig));
+    setCachedOrgConfig(env, nextConfig);
     return respond({ ok: true, config: nextConfig });
   }
 
@@ -864,14 +903,11 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     });
     const doJson = (await doResp.json().catch(() => ({ ok: false }))) as Record<string, unknown>;
 
-    // Return updated orgConfig if manager edited policy/rules/projects since last agent fetch
+    // Return updated orgConfig using isolate RAM cache (saves >95% of Cloudflare KV reads on agent heartbeats)
     let orgConfig: OrgConfig | null = null;
-    const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(claims.orgId));
-    if (rawOrg) {
-      const parsed = OrgConfigSchema.parse(JSON.parse(rawOrg));
-      if (parsed.updatedAt > Number(payload.knownConfigUpdatedAt ?? 0)) {
-        orgConfig = parsed;
-      }
+    const cachedOrg = await getCachedOrgConfig(env, claims.orgId);
+    if (cachedOrg && cachedOrg.updatedAt > Number(payload.knownConfigUpdatedAt ?? 0)) {
+      orgConfig = cachedOrg;
     }
 
     return respond({ ...doJson, ok: Boolean(doJson.ok), orgConfig });
@@ -1019,6 +1055,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     config.license = nextLicense;
     config.updatedAt = now;
     await env.ORG_CONFIG_KV.put(orgKvKey(config.orgId), JSON.stringify(config));
+    setCachedOrgConfig(env, config);
     return respond({ ok: true, license: nextLicense, config });
   }
 
@@ -1272,6 +1309,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       };
       targetOrg.updatedAt = now;
       await env.ORG_CONFIG_KV.put(orgKvKey(targetOrg.orgId), JSON.stringify(targetOrg));
+      setCachedOrgConfig(env, targetOrg);
     }
 
     await appendAuditEvent(env, {
@@ -1682,6 +1720,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     if (body.teamId) target.teamId = body.teamId;
     config.updatedAt = Math.floor(Date.now() / 1000);
     await env.ORG_CONFIG_KV.put(orgKvKey(claims.orgId), JSON.stringify(config));
+    setCachedOrgConfig(env, config);
     return respond({ ok: true, member: target });
   }
 

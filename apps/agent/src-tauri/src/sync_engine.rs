@@ -10,8 +10,19 @@ pub fn spawn_sync_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTrackerSta
     tokio::spawn(async move {
         let client = build_http_client();
         let mut fast_drain = false;
+        let mut last_state_idle = false;
+        let mut backoff_ms: u64 = 0;
         loop {
-            tokio::time::sleep(Duration::from_millis(if fast_drain { 350 } else { 15_000 })).await;
+            let sleep_ms = if backoff_ms > 0 {
+                backoff_ms
+            } else if fast_drain {
+                500
+            } else if last_state_idle {
+                300_000 // 5 minutes when computer is idle/locked/overnight
+            } else {
+                60_000 // 60 seconds when active (aligns 1:1 with 60s activity buckets)
+            };
+            tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
             fast_drain = false;
 
             let token = vault.get_kv("device_token").unwrap_or_default();
@@ -41,7 +52,7 @@ pub fn spawn_sync_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTrackerSta
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(0);
 
-            let (state_str, app, dom, title, full_url, idle_sec, proj_id) = {
+            let (state_str, app, dom, title, full_url, idle_sec, proj_id, is_idle) = {
                 let st = live_state.read().unwrap();
                 (
                     st.current_state.clone(),
@@ -51,8 +62,10 @@ pub fn spawn_sync_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTrackerSta
                     st.current_url.clone(),
                     st.idle_sec,
                     st.selected_project_id.clone(),
+                    st.locked_or_sleeping || st.current_state == "idle",
                 )
             };
+            last_state_idle = is_idle;
             let today_sec = vault.today_active_seconds();
 
             let Ok(batch) = vault.read_edge_sync_batch(since_iv, since_shot) else {
@@ -98,8 +111,17 @@ pub fn spawn_sync_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTrackerSta
             };
 
             if !resp.status().is_success() {
+                let code = resp.status().as_u16();
+                if code == 429 || code >= 500 {
+                    backoff_ms = if backoff_ms == 0 {
+                        120_000
+                    } else {
+                        (backoff_ms * 2).min(300_000)
+                    };
+                }
                 continue;
             }
+            backoff_ms = 0;
 
             let Ok(body) = resp.json::<serde_json::Value>().await else {
                 continue;

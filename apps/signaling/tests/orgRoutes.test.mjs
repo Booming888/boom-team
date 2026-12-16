@@ -452,3 +452,60 @@ test("Admin auth fails closed when ADMIN_SECRET is unset/short and enforces 5-st
   assert.equal(valid.res.status, 200);
   assert.equal(valid.json.ok, true);
 });
+
+test("POST /api/agent/sync serves OrgConfig from isolate RAM cache and invalidates immediately on PUT /api/org/config", async () => {
+  const env = createMemoryEnv();
+  let orgKvGetCount = 0;
+  const origGet = env.ORG_CONFIG_KV.get.bind(env.ORG_CONFIG_KV);
+  env.ORG_CONFIG_KV.get = async (key) => {
+    if (key.startsWith("org:")) orgKvGetCount += 1;
+    return origGet(key);
+  };
+
+  const otp = await callApi(env, "POST", "/api/auth/send-otp", { email: "cache@acme.com", lang: "en" });
+  const created = await callApi(env, "POST", "/api/org/create", {
+    orgName: "Cache Test Co",
+    companyId: "CACHE01",
+    email: "cache@acme.com",
+    password: "password123",
+    otpCode: otp.json.previewCode,
+  });
+  const token = created.json.token;
+  const initialUpdatedAt = created.json.config.updatedAt;
+  orgKvGetCount = 0;
+
+  // 5 consecutive agent syncs must only hit KV ONCE (cache populated on first sync, RAM hits on 2..5)
+  for (let i = 0; i < 5; i += 1) {
+    const syncRes = await callApi(
+      env,
+      "POST",
+      "/api/agent/sync",
+      { knownConfigUpdatedAt: initialUpdatedAt, presence: { state: "active" } },
+      { Authorization: `Bearer ${token}` }
+    );
+    assert.equal(syncRes.res.status, 200);
+    assert.equal(syncRes.json.orgConfig, null);
+  }
+  assert.equal(orgKvGetCount, 1, `Expected 1 KV read across 5 agent syncs, saw ${orgKvGetCount}`);
+
+  // Manager updates org name -> cache updates immediately -> next agent sync receives updated orgConfig with 0 extra KV reads!
+  const putRes = await callApi(
+    env,
+    "PUT",
+    "/api/org/config",
+    { name: "Cache Test Co Renamed" },
+    { Authorization: `Bearer ${token}` }
+  );
+  assert.equal(putRes.res.status, 200);
+  const kvReadsAfterPut = orgKvGetCount;
+  const syncAfterPut = await callApi(
+    env,
+    "POST",
+    "/api/agent/sync",
+    { knownConfigUpdatedAt: initialUpdatedAt - 1, presence: { state: "active" } },
+    { Authorization: `Bearer ${token}` }
+  );
+  assert.equal(syncAfterPut.res.status, 200);
+  assert.equal(syncAfterPut.json.orgConfig?.name, "Cache Test Co Renamed");
+  assert.equal(orgKvGetCount, kvReadsAfterPut, "Expected 0 extra KV reads after PUT updated isolate cache");
+});

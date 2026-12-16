@@ -27,17 +27,24 @@ const ICE_CONFIG: RTCConfiguration = {
 class AgentSyncWorker {
   private ws: WebSocket | null = null;
   private peers = new Map<string, RTCPeerConnection>();
+  private reconnectDelayMs = 30_000;
 
   async start(): Promise<void> {
     await this.connectLoop();
-    setInterval(() => void this.sendPresencePing(), 30_000);
+    setInterval(() => void this.sendPresencePing(), 120_000);
+  }
+
+  private scheduleReconnect(): void {
+    const wait = this.reconnectDelayMs;
+    this.reconnectDelayMs = Math.min(300_000, this.reconnectDelayMs * 2);
+    setTimeout(() => void this.connectLoop(), wait);
   }
 
   private async connectLoop(): Promise<void> {
     try {
       const creds = await invoke<AgentCredentials>("get_sync_credentials");
       if (!creds.orgId || !creds.token || !creds.signalingUrl) {
-        setTimeout(() => void this.connectLoop(), 5_000);
+        setTimeout(() => void this.connectLoop(), 15_000);
         return;
       }
 
@@ -49,6 +56,7 @@ class AgentSyncWorker {
       this.ws = ws;
 
       ws.onopen = () => {
+        this.reconnectDelayMs = 30_000;
         ws.send(
           JSON.stringify({
             type: "AUTH_HELLO",
@@ -66,10 +74,10 @@ class AgentSyncWorker {
 
       ws.onclose = () => {
         this.ws = null;
-        setTimeout(() => void this.connectLoop(), 5_000);
+        this.scheduleReconnect();
       };
     } catch {
-      setTimeout(() => void this.connectLoop(), 5_000);
+      this.scheduleReconnect();
     }
   }
 

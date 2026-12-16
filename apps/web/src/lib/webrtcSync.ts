@@ -20,6 +20,49 @@ const ICE_CONFIG: RTCConfiguration = {
   iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
 };
 
+const EDGE_POLL_INTERVAL_MS = 60_000;
+const VISIBILITY_DEBOUNCE_MS = 10_000;
+const MAX_BACKOFF_MS = 300_000;
+
+interface EdgeSyncCursor {
+  ivSeq: number;
+  shotSeq: number;
+  manualSeq: number;
+  dataVersion: number;
+}
+
+function edgeCursorStorageKey(orgId: string): string {
+  return `boomteam_edge_cursor_v1:${orgId}`;
+}
+
+function loadEdgeCursor(orgId: string): EdgeSyncCursor {
+  if (typeof localStorage === "undefined") {
+    return { ivSeq: 0, shotSeq: 0, manualSeq: 0, dataVersion: 0 };
+  }
+  try {
+    const raw = localStorage.getItem(edgeCursorStorageKey(orgId));
+    if (!raw) return { ivSeq: 0, shotSeq: 0, manualSeq: 0, dataVersion: 0 };
+    const parsed = JSON.parse(raw) as Partial<EdgeSyncCursor>;
+    return {
+      ivSeq: Number.isFinite(parsed.ivSeq) && (parsed.ivSeq ?? 0) > 0 ? Math.floor(parsed.ivSeq!) : 0,
+      shotSeq: Number.isFinite(parsed.shotSeq) && (parsed.shotSeq ?? 0) > 0 ? Math.floor(parsed.shotSeq!) : 0,
+      manualSeq: Number.isFinite(parsed.manualSeq) && (parsed.manualSeq ?? 0) > 0 ? Math.floor(parsed.manualSeq!) : 0,
+      dataVersion: Number.isFinite(parsed.dataVersion) && (parsed.dataVersion ?? 0) > 0 ? Math.floor(parsed.dataVersion!) : 0,
+    };
+  } catch {
+    return { ivSeq: 0, shotSeq: 0, manualSeq: 0, dataVersion: 0 };
+  }
+}
+
+function saveEdgeCursor(orgId: string, cursor: EdgeSyncCursor): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(edgeCursorStorageKey(orgId), JSON.stringify(cursor));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export class WebRTCSyncManager {
   private ws: WebSocket | null = null;
   private peers = new Map<string, RTCPeerConnection>();
@@ -30,7 +73,15 @@ export class WebRTCSyncManager {
   >();
   private listeners: Listeners = {};
   private edgePollTimer: ReturnType<typeof setInterval> | null = null;
+  private visibilityListener: (() => void) | null = null;
   private activeHttpConnected = false;
+  private edgeSyncInFlight = false;
+  private currentOrgId = "";
+  private currentBaseUrl = "";
+  private currentToken = "";
+  private lastPollFinishedAt = 0;
+  private backoffMs = 0;
+  private nextAllowedPollAt = 0;
 
   setListeners(listeners: Listeners): void {
     this.listeners = listeners;
@@ -41,87 +92,96 @@ export class WebRTCSyncManager {
     if (!signalingBaseUrl || !orgId || !token) return;
 
     const cleanBase = signalingBaseUrl.replace(/\/$/, "");
+    this.currentOrgId = orgId;
+    this.currentBaseUrl = cleanBase;
+    this.currentToken = token;
+    this.backoffMs = 0;
+    this.nextAllowedPollAt = 0;
     this.listeners.onSyncStatus?.("connecting");
 
-    // Start reliable HTTPS edge relay polling immediately (works through corporate NAT & without VPN)
-    void this.pullEdgeSync(cleanBase, token);
+    // Start reliable HTTPS monotonic-cursor polling immediately (paused when tab is hidden; lets DO hibernate cleanly)
+    void this.pullEdgeSync(cleanBase, orgId, token, true);
     this.edgePollTimer = setInterval(() => {
-      void this.pullEdgeSync(cleanBase, token);
-    }, 10_000);
+      if (typeof document !== "undefined" && document.hidden) return;
+      if (Date.now() < this.nextAllowedPollAt) return;
+      void this.pullEdgeSync(cleanBase, orgId, token, false);
+    }, EDGE_POLL_INTERVAL_MS);
 
-    try {
-      const wsUrl = `${cleanBase.replace(/^http/, "ws")}/ws?orgId=${encodeURIComponent(orgId)}`;
-      const ws = new WebSocket(wsUrl);
-      this.ws = ws;
-
-      ws.onopen = () => {
-        this.listeners.onSyncStatus?.("connected");
-        ws.send(
-          JSON.stringify({
-            type: "AUTH_HELLO",
-            token,
-            clientKind: "web",
-          })
-        );
+    if (typeof document !== "undefined") {
+      this.visibilityListener = () => {
+        if (document.hidden) return;
+        const now = Date.now();
+        if (now < this.nextAllowedPollAt) return;
+        if (now - this.lastPollFinishedAt < VISIBILITY_DEBOUNCE_MS) return;
+        void this.pullEdgeSync(cleanBase, orgId, token, false);
       };
-
-      ws.onclose = () => {
-        if (!this.activeHttpConnected) {
-          this.listeners.onSyncStatus?.("disconnected");
-        }
-      };
-
-      ws.onerror = () => {
-        if (!this.activeHttpConnected) {
-          this.listeners.onSyncStatus?.("disconnected");
-        }
-      };
-
-      ws.onmessage = (evt) => {
-        void this.handleWsMessage(String(evt.data));
-      };
-    } catch {
-      // Edge HTTP polling continues smoothly even if WebSocket constructor is blocked
+      document.addEventListener("visibilitychange", this.visibilityListener);
     }
   }
 
-  private async pullEdgeSync(baseUrl: string, token: string): Promise<void> {
+  async syncNow(): Promise<void> {
+    if (!this.currentBaseUrl || !this.currentOrgId || !this.currentToken) return;
+    this.nextAllowedPollAt = 0;
+    await this.pullEdgeSync(this.currentBaseUrl, this.currentOrgId, this.currentToken, true);
+  }
+
+  private async pullEdgeSync(
+    baseUrl: string,
+    orgId: string,
+    token: string,
+    allowWhenHidden: boolean
+  ): Promise<void> {
+    if (this.edgeSyncInFlight) return;
+    if (!allowWhenHidden && typeof document !== "undefined" && document.hidden) return;
+    this.edgeSyncInFlight = true;
+
     try {
       let loops = 0;
       let committedAny = false;
       let hasMore = true;
 
-      const [wms, memberCount] = await Promise.all([
-        db.watermarks.toArray(),
-        db.members.count(),
-      ]);
-      const ivTimestamps = wms.map((w) => w.lastSyncedIntervalAt).filter((n) => n > 0);
-      const shotTimestamps = wms.map((w) => w.lastSyncedScreenshotAt).filter((n) => n > 0);
-      let cursorSince =
-        wms.length >= Math.max(1, memberCount) && ivTimestamps.length === wms.length && ivTimestamps.length > 0
-          ? Math.max(0, Math.min(...ivTimestamps) - 180)
-          : 0;
-      let cursorShotTs =
-        wms.length >= Math.max(1, memberCount) && shotTimestamps.length === wms.length && shotTimestamps.length > 0
-          ? Math.max(0, Math.min(...shotTimestamps) - 60)
-          : 0;
+      let cursor = loadEdgeCursor(orgId);
+      // Self-heal if IndexedDB was cleared while localStorage still held a non-zero cursor
+      if (cursor.ivSeq > 0) {
+        const localCount = await db.intervals.count();
+        if (localCount === 0) {
+          cursor = { ivSeq: 0, shotSeq: 0, manualSeq: 0, dataVersion: 0 };
+        }
+      }
 
       while (hasMore && loops < 25) {
         loops += 1;
         hasMore = false;
 
-        const res = await fetch(
-          `${baseUrl}/api/org/live-sync?since=${cursorSince}&sinceShot=${cursorShotTs}`,
-          { headers: { Authorization: `Bearer ${token}` } }
-        );
+        const qs = new URLSearchParams({
+          ivSeq: String(cursor.ivSeq),
+          shotSeq: String(cursor.shotSeq),
+          manualSeq: String(cursor.manualSeq),
+          v: String(cursor.dataVersion),
+        });
+        const res = await fetch(`${baseUrl}/api/org/live-sync?${qs.toString()}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.status === 429 || res.status >= 500) {
+          this.backoffMs = Math.min(
+            MAX_BACKOFF_MS,
+            this.backoffMs > 0 ? this.backoffMs * 2 : EDGE_POLL_INTERVAL_MS * 2
+          );
+          this.nextAllowedPollAt = Date.now() + this.backoffMs;
+          break;
+        }
         if (!res.ok) break;
+        this.backoffMs = 0;
+        this.nextAllowedPollAt = 0;
         const json = (await res.json()) as {
           ok?: boolean;
+          unchanged?: boolean;
           hasMore?: boolean;
           peers?: PeerPresence[];
           intervals?: ActivityInterval[];
           screenshots?: ScreenshotMeta[];
           manualRequests?: ManualTimeRequest[];
+          cursors?: Partial<EdgeSyncCursor>;
         };
         if (!json.ok) break;
 
@@ -129,6 +189,10 @@ export class WebRTCSyncManager {
         this.listeners.onSyncStatus?.("connected");
         if (json.peers) {
           this.listeners.onPeers?.(json.peers);
+        }
+
+        if (json.unchanged) {
+          break;
         }
 
         const byEmp = new Map<
@@ -144,14 +208,8 @@ export class WebRTCSyncManager {
           return bucket;
         };
 
-        for (const iv of json.intervals ?? []) {
-          ensure(iv.employeeId).ivs.push(iv);
-          if (iv.startedAt > cursorSince) cursorSince = iv.startedAt;
-        }
-        for (const s of json.screenshots ?? []) {
-          ensure(s.employeeId).shots.push(s);
-          if (s.capturedAt > cursorShotTs) cursorShotTs = s.capturedAt;
-        }
+        for (const iv of json.intervals ?? []) ensure(iv.employeeId).ivs.push(iv);
+        for (const s of json.screenshots ?? []) ensure(s.employeeId).shots.push(s);
         for (const m of json.manualRequests ?? []) ensure(m.employeeId).reqs.push(m);
 
         for (const [empId, b] of byEmp.entries()) {
@@ -160,6 +218,19 @@ export class WebRTCSyncManager {
             committedAny = true;
           }
         }
+
+        if (json.cursors) {
+          cursor = {
+            ivSeq: Math.max(cursor.ivSeq, Number(json.cursors.ivSeq ?? 0)),
+            shotSeq: Math.max(cursor.shotSeq, Number(json.cursors.shotSeq ?? 0)),
+            manualSeq: Math.max(cursor.manualSeq, Number(json.cursors.manualSeq ?? 0)),
+            dataVersion: Number(json.cursors.dataVersion ?? 0),
+          };
+          if (this.currentOrgId === orgId) {
+            saveEdgeCursor(orgId, cursor);
+          }
+        }
+
         hasMore = Boolean(json.hasMore);
       }
 
@@ -168,6 +239,9 @@ export class WebRTCSyncManager {
       }
     } catch {
       // Transient network hiccup; retry on next poll interval
+    } finally {
+      this.lastPollFinishedAt = Date.now();
+      this.edgeSyncInFlight = false;
     }
   }
 
@@ -176,6 +250,15 @@ export class WebRTCSyncManager {
       clearInterval(this.edgePollTimer);
       this.edgePollTimer = null;
     }
+    if (this.visibilityListener && typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.visibilityListener);
+      this.visibilityListener = null;
+    }
+    this.currentOrgId = "";
+    this.currentBaseUrl = "";
+    this.currentToken = "";
+    this.backoffMs = 0;
+    this.nextAllowedPollAt = 0;
     this.activeHttpConnected = false;
     if (this.ws) {
       this.ws.close();

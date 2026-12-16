@@ -26,6 +26,7 @@ import {
 } from "@/lib/db";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 import { useTelemetryData } from "@/lib/useTelemetryData";
+import { webrtcSync } from "@/lib/webrtcSync";
 import { DatePreset, useWorkspace } from "@/lib/workspaceContext";
 
 export function TopFilterBar() {
@@ -215,12 +216,21 @@ export function TopFilterBar() {
           </Link>
         ) : null}
 
-        <span
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${statusBadge.cls}`}
+        <button
+          type="button"
+          onClick={() => {
+            if (!simulatorActive) void webrtcSync.syncNow();
+          }}
+          title={
+            simulatorActive
+              ? tx("Isolated Demo Sandbox", "隔离演示模式", "隔離展示模式")
+              : tx("Click to sync latest updates immediately", "点击立即拉取最新员工数据", "點擊立即拉取最新員工資料")
+          }
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-opacity hover:opacity-85 ${statusBadge.cls}`}
         >
           <Radio className="w-3 h-3" />
           {statusBadge.label}
-        </span>
+        </button>
       </div>
 
       <div className="flex items-center gap-2 flex-wrap">
