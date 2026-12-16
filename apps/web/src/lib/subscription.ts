@@ -1,7 +1,7 @@
 import { WorkspaceSession } from "./db";
 
 export const GUMROAD_CHECKOUT_URL =
-  process.env.NEXT_PUBLIC_GUMROAD_PRODUCT_URL || "https://gumroad.com";
+  process.env.NEXT_PUBLIC_GUMROAD_PRODUCT_URL || "https://gumroad.com/l/boom-team";
 
 export interface TrialStatus {
   isPaid: boolean;
@@ -11,7 +11,9 @@ export interface TrialStatus {
   daysLeft: number;
   hoursLeft: number;
   planLabel: "trial" | "pro" | "enterprise" | "expired";
+  subscriptionStatus: "trial" | "active" | "past_due" | "cancelled";
   maxSeats: number;
+  paidSeats: number;
 }
 
 function safePositiveEpoch(val: number | null | undefined, fallback: number): number {
@@ -28,17 +30,23 @@ export function getTrialStatus(
       ? Math.floor(nowOverrideSec)
       : Math.floor(Date.now() / 1000);
   const lic = session?.license;
-  const isSuspended = lic?.status === "suspended";
+  const isSuspended =
+    lic?.status === "suspended" || lic?.subscriptionStatus === "cancelled";
+
   const expiresAtValid =
     typeof lic?.expiresAt === "number" && Number.isFinite(lic.expiresAt) && lic.expiresAt > 0
       ? Math.floor(lic.expiresAt)
       : null;
+  const explicitTrialEnds =
+    typeof lic?.trialEndsAt === "number" && Number.isFinite(lic.trialEndsAt) && lic.trialEndsAt > 0
+      ? Math.floor(lic.trialEndsAt)
+      : null;
 
   const isPaid = Boolean(
     lic &&
-      lic.keyId &&
       lic.status === "active" &&
-      (lic.plan === "pro" || lic.plan === "enterprise") &&
+      (lic.subscriptionStatus === "active" ||
+        (Boolean(lic.keyId) && (lic.plan === "pro" || lic.plan === "enterprise"))) &&
       (!expiresAtValid || expiresAtValid > now)
   );
 
@@ -47,7 +55,7 @@ export function getTrialStatus(
     lic?.activatedAt,
     safePositiveEpoch(session?.currentUser?.joinedAt, now)
   );
-  const trialEndsAt = expiresAtValid ?? anchor + 7 * 86400;
+  const trialEndsAt = explicitTrialEnds ?? expiresAtValid ?? anchor + 7 * 86400;
   const remainingSec = Math.max(0, trialEndsAt - now);
   const daysLeft = Math.floor(remainingSec / 86400);
   const hoursLeft = Math.floor((remainingSec % 86400) / 3600);
@@ -62,11 +70,26 @@ export function getTrialStatus(
       ? "expired"
       : "trial";
 
+  const subscriptionStatus: TrialStatus["subscriptionStatus"] = isPaid
+    ? "active"
+    : lic?.subscriptionStatus === "past_due"
+      ? "past_due"
+      : lic?.subscriptionStatus === "cancelled" || isSuspended
+        ? "cancelled"
+        : "trial";
+
   const rawMaxSeats = lic?.maxSeats;
   const maxSeats =
     typeof rawMaxSeats === "number" && Number.isFinite(rawMaxSeats) && rawMaxSeats >= 1
       ? Math.floor(rawMaxSeats)
       : 25;
+
+  const paidSeats =
+    typeof lic?.paidSeats === "number" && Number.isFinite(lic.paidSeats) && lic.paidSeats >= 0
+      ? Math.floor(lic.paidSeats)
+      : isPaid
+        ? maxSeats
+        : 0;
 
   return {
     isPaid,
@@ -76,6 +99,8 @@ export function getTrialStatus(
     daysLeft,
     hoursLeft,
     planLabel,
+    subscriptionStatus,
     maxSeats,
+    paidSeats,
   };
 }

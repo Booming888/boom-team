@@ -7,15 +7,15 @@ import { CheckCircle2, Mail, RefreshCw } from "lucide-react";
 import { OrgConfig, OrgMember } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
 import { GuidedArrow } from "@/components/GuidedArrow";
+import { OtpSixBoxInput } from "@/components/OtpSixBoxInput";
 import { applyOrgConfigToVault } from "@/lib/db";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
+import { resolveApiBaseUrl } from "@/lib/orgApi";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 type Mode = "login" | "create" | "join";
 
-const DEFAULT_SIGNALING_URL =
-  process.env.NEXT_PUBLIC_SIGNALING_URL ||
-  "https://pulselite-web.pages.dev";
+const DEFAULT_SIGNALING_URL = resolveApiBaseUrl();
 
 function makeRandomCompanyId(): string {
   return String(Math.floor(100000 + Math.random() * 900000));
@@ -94,7 +94,7 @@ function LoginContent() {
         return;
       }
       setOtpSent(true);
-      setOtpCooldown(json.cooldownSec ?? 45);
+      setOtpCooldown(json.cooldownSec ?? 60);
       if (json.previewCode) {
         setOtpPreviewHint(json.previewCode);
       }
@@ -108,12 +108,12 @@ function LoginContent() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    if (mode === "create" && !/^\d{4}$/.test(otpCode.trim())) {
+    if (mode === "create" && !/^\d{6}$/.test(otpCode.trim())) {
       setError(
         tx(
-          "Please click 'Send 4-Digit Code' and enter the 4-digit code sent to your email.",
-          "请先点击“发送 4 位验证码”，并输入邮箱收到的 4 位数字验证码。",
-          "請先點擊「發送 4 位驗證碼」，並輸入信箱收到的 4 位數字驗證碼。"
+          "Please click 'Send 6-Digit Code' and enter the 6-digit code sent to your email.",
+          "请先点击“发送 6 位验证码”，并输入邮箱收到的 6 位数字验证码。",
+          "請先點擊「發送 6 位驗證碼」，並輸入信箱收到的 6 位數字驗證碼。"
         )
       );
       return;
@@ -199,9 +199,9 @@ function LoginContent() {
           <p className="text-xs sm:text-sm text-zinc-500 mt-1">
             {mode === "create"
               ? tx(
-                  "Step 1: Verify your email with a 4-digit code to launch your 7-day free workspace.",
-                  "第 1 步：通过 4 位邮箱验证码验证身份，立即开启 7 天免费试用。",
-                  "第 1 步：透過 4 位信箱驗證碼驗證身分，立即開啟 7 天免費試用。"
+                  "Step 1: Verify your email with a 6-digit code to launch your 7-day free workspace.",
+                  "第 1 步：通过 6 位邮箱验证码验证身份，立即开启 7 天免费试用。",
+                  "第 1 步：透過 6 位信箱驗證碼驗證身分，立即開啟 7 天免費試用。"
                 )
               : mode === "join"
                 ? tx(
@@ -373,7 +373,7 @@ function LoginContent() {
                       ? `${otpCooldown}s`
                       : otpSent
                         ? tx("Resend Code", "重发验证码", "重發驗證碼")
-                        : tx("Send 4-Digit Code", "发送 4 位验证码", "發送 4 位驗證碼")}
+                        : tx("Send 6-Digit Code", "发送 6 位验证码", "發送 6 位驗證碼")}
                 </button>
               )}
             </div>
@@ -382,9 +382,9 @@ function LoginContent() {
                 <GuidedArrow
                   direction="up"
                   label={tx(
-                    "Click 'Send 4-Digit Code' to verify your email",
-                    "请点击“发送 4 位验证码”验证邮箱",
-                    "請點擊「發送 4 位驗證碼」驗證信箱"
+                    "Click 'Send 6-Digit Code' to verify your email",
+                    "请点击“发送 6 位验证码”验证邮箱",
+                    "請點擊「發送 6 位驗證碼」驗證信箱"
                   )}
                 />
               </div>
@@ -393,22 +393,24 @@ function LoginContent() {
 
           {mode === "create" && (
             <div>
-              <label className="block text-xs font-bold text-zinc-700 mb-1">
-                {tx("4-Digit Email Verification Code", "4 位邮箱验证码", "4 位信箱驗證碼")}
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={4}
-                required
-                data-testid="otp-code-input"
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-bold text-zinc-700">
+                  {tx("6-Digit Email Verification Code", "6 位邮箱验证码", "6 位信箱驗證碼")}
+                </label>
+                {otpCooldown > 0 && (
+                  <span className="text-[11px] font-mono text-zinc-500 tabular-nums">
+                    {tx(`Resend in ${otpCooldown}s`, `${otpCooldown} 秒后可重发`, `${otpCooldown} 秒後可重發`)}
+                  </span>
+                )}
+              </div>
+              <OtpSixBoxInput
                 value={otpCode}
-                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                placeholder="1234"
-                className="w-full min-h-[44px] px-3.5 py-2.5 border border-[#E4E4E7] rounded-xl text-center text-xl font-mono font-black tracking-[0.6em] bg-[#FAFAFA]"
+                onChange={setOtpCode}
+                disabled={loading}
+                ariaLabel={tx("6-Digit Email Verification Code", "6 位邮箱验证码", "6 位信箱驗證碼")}
               />
               {otpSent && (
-                <div className="mt-1.5 flex items-center gap-1.5 text-xs text-emerald-700 font-semibold">
+                <div className="mt-2 flex items-center gap-1.5 text-xs text-emerald-700 font-semibold">
                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     {otpPreviewHint
@@ -418,9 +420,9 @@ function LoginContent() {
                           `驗證碼已產生（預覽模式）：${otpPreviewHint}`
                         )
                       : tx(
-                          "4-digit code sent! Check your inbox or spam folder.",
-                          "4 位验证码已发送！请查收您的邮箱（含垃圾邮件）。",
-                          "4 位驗證碼已發送！請查收您的信箱（含垃圾郵件）。"
+                          "6-digit code sent! Check your inbox or spam folder (expires in 10 min).",
+                          "6 位验证码已发送！请查收您的邮箱（含垃圾邮件，10 分钟内有效）。",
+                          "6 位驗證碼已發送！請查收您的信箱（含垃圾郵件，10 分鐘內有效）。"
                         )}
                   </span>
                 </div>
@@ -444,12 +446,15 @@ function LoginContent() {
           </div>
 
           {error && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700"
+            >
               {error}
             </div>
           )}
 
-          {mode === "create" && otpSent && otpCode.length === 4 && (
+          {mode === "create" && otpSent && otpCode.length === 6 && (
             <div>
               <GuidedArrow
                 direction="down"

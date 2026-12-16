@@ -3,8 +3,12 @@ export interface Env {
   SIGNALING_ROOM: DurableObjectNamespace;
   JWT_SECRET?: string;
   ADMIN_SECRET?: string;
+  ADMIN_EMAILS?: string;
   GUMROAD_PRODUCT_ID?: string;
+  GUMROAD_SELLER_ID?: string;
+  TRIAL_DAYS?: string;
   RESEND_API_KEY?: string;
+  EMAIL_FROM?: string;
   RESEND_FROM_EMAIL?: string;
   ENVIRONMENT?: string;
 }

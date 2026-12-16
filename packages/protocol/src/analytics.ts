@@ -801,3 +801,187 @@ export function scopedMembersForViewer(
   }
   return members.filter((m) => m.id === viewer.id);
 }
+
+export interface GumroadCheckoutParams {
+  productUrl: string;
+  quantity: number;
+  email?: string | null;
+  workspaceId?: string | null;
+}
+
+/**
+ * Generates a dynamic Gumroad checkout URL with seat quantity, owner email,
+ * and workspace_id injected for automated webhook attribution.
+ */
+export function buildGumroadCheckoutUrl(params: GumroadCheckoutParams): string {
+  const rawBase = (params.productUrl || "https://gumroad.com").trim();
+  const withProto = /^https?:\/\//i.test(rawBase) ? rawBase : `https://${rawBase}`;
+  const qty = Number.isFinite(params.quantity)
+    ? Math.min(10000, Math.max(1, Math.floor(params.quantity)))
+    : 1;
+  try {
+    const u = new URL(withProto);
+    u.searchParams.set("wanted", "true");
+    u.searchParams.set("quantity", String(qty));
+    if (params.email && params.email.trim()) {
+      u.searchParams.set("email", params.email.trim());
+    }
+    if (params.workspaceId && params.workspaceId.trim()) {
+      u.searchParams.set("workspace_id", params.workspaceId.trim());
+    }
+    return u.toString();
+  } catch {
+    const sep = withProto.includes("?") ? "&" : "?";
+    const qs = new URLSearchParams({ wanted: "true", quantity: String(qty) });
+    if (params.email?.trim()) qs.set("email", params.email.trim());
+    if (params.workspaceId?.trim()) qs.set("workspace_id", params.workspaceId.trim());
+    return `${withProto}${sep}${qs.toString()}`;
+  }
+}
+
+export function formatShortHm(totalSec: number): string {
+  if (!Number.isFinite(totalSec) || totalSec <= 0) return "0h 00m";
+  const minsTotal = Math.floor(totalSec / 60);
+  const h = Math.floor(minsTotal / 60);
+  const m = minsTotal % 60;
+  return `${h}h ${String(m).padStart(2, "0")}m`;
+}
+
+export interface SparklineDayPoint {
+  dayLabel: string;
+  dateIso: string;
+  sec: number;
+  hours: number;
+  isAnchorDay: boolean;
+}
+
+export interface EmployeeCardMetrics {
+  dailySec: number;
+  weeklySec: number;
+  dailyFormatted: string;
+  weeklyFormatted: string;
+  utilizationPct: number;
+  productiveSec: number;
+  neutralSec: number;
+  unproductiveSec: number;
+  idleSec: number;
+  productivePct: number;
+  neutralPct: number;
+  unproductivePct: number;
+  idlePct: number;
+  sparkline: SparklineDayPoint[];
+  lastSeenTs: number;
+}
+
+const WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/**
+ * Computes exact Daily, Mon-Sun Weekly, 7-day Sparkline, and proportional
+ * stacked breakdown metrics for rectangular employee cards from a single
+ * normalized timeline (zero NaN, zero cross-page discrepancy).
+ */
+export function summarizeEmployeeCardMetrics(
+  allEmployeeIntervals: ReadonlyArray<RawIntervalLike>,
+  anchorDateIso: string,
+  rangeFromIso?: string,
+  rangeToIso?: string
+): EmployeeCardMetrics {
+  const normalized = normalizeEmployeeTimeline(allEmployeeIntervals);
+
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((anchorDateIso || "").trim());
+  const anchorDt = m
+    ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0, 0)
+    : new Date();
+  const anchorIso = `${anchorDt.getFullYear()}-${String(anchorDt.getMonth() + 1).padStart(
+    2,
+    "0"
+  )}-${String(anchorDt.getDate()).padStart(2, "0")}`;
+
+  // Monday of anchor week (Mon = 0 .. Sun = 6)
+  const jsDow = anchorDt.getDay(); // 0=Sun..6=Sat
+  const offsetFromMonday = (jsDow + 6) % 7;
+  const monday = new Date(
+    anchorDt.getFullYear(),
+    anchorDt.getMonth(),
+    anchorDt.getDate() - offsetFromMonday,
+    12,
+    0,
+    0,
+    0
+  );
+
+  const weekDates: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    const dt = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i, 12, 0, 0, 0);
+    weekDates.push(
+      `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(
+        dt.getDate()
+      ).padStart(2, "0")}`
+    );
+  }
+  const weekSet = new Set(weekDates);
+  const perDaySec = new Map<string, number>();
+
+  let lastSeenTs = 0;
+  const rangeIntervals: SanitizedInterval[] = [];
+  const anchorDayIntervals: SanitizedInterval[] = [];
+
+  for (const iv of normalized) {
+    const endTs = iv.startedAt + iv.durationSec;
+    if (endTs > lastSeenTs) lastSeenTs = endTs;
+
+    const dIso = formatLocalDateIso(iv.startedAt);
+    if (weekSet.has(dIso)) {
+      perDaySec.set(dIso, (perDaySec.get(dIso) ?? 0) + iv.durationSec);
+    }
+    if (dIso === anchorIso) {
+      anchorDayIntervals.push(iv);
+    }
+    if (rangeFromIso && rangeToIso) {
+      if (isInDateRange(iv.startedAt, rangeFromIso, rangeToIso)) {
+        rangeIntervals.push(iv);
+      }
+    } else if (dIso === anchorIso) {
+      rangeIntervals.push(iv);
+    }
+  }
+
+  const dailySummary = summarizeIntervals(anchorDayIntervals);
+  const barSummary = summarizeIntervals(rangeIntervals);
+
+  const productiveSec = barSummary.productiveSec + barSummary.meetingSec + barSummary.manualSec;
+  const neutralSec = barSummary.neutralSec;
+  const unproductiveSec = barSummary.unproductiveSec;
+  const idleSec = barSummary.idleSec;
+  const totalBarSec = barSummary.totalTrackedSec;
+
+  const sparkline: SparklineDayPoint[] = weekDates.map((dIso, idx) => {
+    const sec = perDaySec.get(dIso) ?? 0;
+    return {
+      dayLabel: WEEKDAY_LABELS[idx],
+      dateIso: dIso,
+      sec,
+      hours: +(sec / 3600).toFixed(2),
+      isAnchorDay: dIso === anchorIso,
+    };
+  });
+  const weeklySec = sparkline.reduce((acc, p) => acc + p.sec, 0);
+
+  return {
+    dailySec: dailySummary.totalTrackedSec,
+    weeklySec,
+    dailyFormatted: formatShortHm(dailySummary.totalTrackedSec),
+    weeklyFormatted: formatShortHm(weeklySec),
+    utilizationPct: barSummary.productivityPct,
+    productiveSec,
+    neutralSec,
+    unproductiveSec,
+    idleSec,
+    productivePct: safePct(productiveSec, totalBarSec),
+    neutralPct: safePct(neutralSec, totalBarSec),
+    unproductivePct: safePct(unproductiveSec, totalBarSec),
+    idlePct: safePct(idleSec, totalBarSec),
+    sparkline,
+    lastSeenTs,
+  };
+}

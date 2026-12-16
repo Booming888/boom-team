@@ -80,10 +80,15 @@ test("CORS origin reflects allowed request origin and Zod rejects malformed inpu
 test("End-to-end OTP -> Create -> Login -> RBAC -> Tenant Isolation -> Last Owner Guard -> Seat Limit", async () => {
   const env = createMemoryEnv();
 
-  // 1. Send OTP in preview mode
+  // 1. Send 6-digit OTP in preview mode
   const otp = await callApi(env, "POST", "/api/auth/send-otp", { email: "ceo@alpha.com", lang: "en" });
   assert.equal(otp.res.status, 200);
-  assert.match(otp.json.previewCode, /^\d{4}$/);
+  assert.match(otp.json.previewCode, /^\d{6}$/);
+  assert.equal(otp.json.cooldownSec, 60);
+
+  // Immediate resend hits 60-second cooldown
+  const resendBlocked = await callApi(env, "POST", "/api/auth/send-otp", { email: "ceo@alpha.com", lang: "en" });
+  assert.equal(resendBlocked.res.status, 429);
 
   // 2. Create Org Alpha
   const created = await callApi(env, "POST", "/api/org/create", {
@@ -93,9 +98,14 @@ test("End-to-end OTP -> Create -> Login -> RBAC -> Tenant Isolation -> Last Owne
     displayName: "CEO Alpha",
     password: "password123",
     otpCode: otp.json.previewCode,
+    expectedSeats: 10,
   });
   assert.equal(created.res.status, 201);
   assert.equal(created.json.ok, true);
+  assert.equal(typeof created.json.member.emailVerifiedAt, "number");
+  assert.equal(created.json.config.expectedSeats, 10);
+  assert.equal(created.json.config.onboardingStep, 1);
+  assert.equal(created.json.config.license.subscriptionStatus, "trial");
   const ownerToken = created.json.token;
   const ownerId = created.json.member.id;
   const orgId = created.json.config.orgId;
@@ -213,4 +223,193 @@ test("End-to-end OTP -> Create -> Login -> RBAC -> Tenant Isolation -> Last Owne
   assert.equal(cfgAfter.json.config.orgId, orgId);
   assert.equal(cfgAfter.json.config.license.maxSeats, 1);
   assert.equal(cfgAfter.json.config.license.status, "active");
+});
+
+test("V3 Super Admin ADMIN_EMAILS JWT, org-action overrides, legacy login grandfathering & Gumroad webhook lifecycle", async () => {
+  const env = createMemoryEnv({
+    ADMIN_EMAILS: "founder@boomtech.io",
+    GUMROAD_SELLER_ID: "seller_boom_001",
+    TRIAL_DAYS: "14",
+  });
+
+  // 1. Founder signs up with 6-digit OTP -> gets 14-day trial & isSuperAdmin=true
+  const founderOtp = await callApi(env, "POST", "/api/auth/send-otp", {
+    email: "founder@boomtech.io",
+    lang: "en",
+  });
+  assert.equal(founderOtp.res.status, 200);
+  assert.match(founderOtp.json.previewCode, /^\d{6}$/);
+
+  // Wrong OTP increments attempts; after 5 failed tries returns 429
+  for (let i = 0; i < 5; i += 1) {
+    const wrong = await callApi(env, "POST", "/api/org/create", {
+      orgName: "Boom HQ",
+      companyId: "BOOMHQ",
+      email: "founder@boomtech.io",
+      password: "password123",
+      otpCode: founderOtp.json.previewCode === "000000" ? "999999" : "000000",
+    });
+    assert.equal(wrong.res.status, 400);
+  }
+  const locked = await callApi(env, "POST", "/api/org/create", {
+    orgName: "Boom HQ",
+    companyId: "BOOMHQ",
+    email: "founder@boomtech.io",
+    password: "password123",
+    otpCode: founderOtp.json.previewCode,
+  });
+  assert.equal(locked.res.status, 429);
+
+  // Clear OTP key for fresh request and create workspace
+  await env.ORG_CONFIG_KV.delete("otp:founder@boomtech.io");
+  const founderOtp2 = await callApi(env, "POST", "/api/auth/send-otp", {
+    email: "founder@boomtech.io",
+    lang: "en",
+  });
+  const founderOrg = await callApi(env, "POST", "/api/org/create", {
+    orgName: "Boom HQ",
+    companyId: "BOOMHQ",
+    email: "founder@boomtech.io",
+    password: "password123",
+    otpCode: founderOtp2.json.previewCode,
+    expectedSeats: 8,
+  });
+  assert.equal(founderOrg.res.status, 201);
+  assert.equal(founderOrg.json.member.isSuperAdmin, true);
+  const founderToken = founderOrg.json.token;
+  const founderOrgId = founderOrg.json.config.orgId;
+  const trialSpanDays = Math.round(
+    (founderOrg.json.config.license.trialEndsAt - founderOrg.json.config.createdAt) / 86400
+  );
+  assert.equal(trialSpanDays, 14);
+
+  // 2. Super Admin JWT accesses /api/admin/overview without X-Admin-Secret
+  const overview = await callApi(env, "GET", "/api/admin/overview", undefined, {
+    Authorization: `Bearer ${founderToken}`,
+  });
+  assert.equal(overview.res.status, 200);
+  assert.equal(overview.json.actor, "founder@boomtech.io");
+  assert.equal(overview.json.organizations.length, 1);
+  assert.ok(overview.json.auditLogs.length >= 2);
+
+  // 3. Super Admin org-action: extend_trial (+7d), force_verify, resend_otp, revoke_access, grant_access
+  const prevTrial = founderOrg.json.config.license.trialEndsAt;
+  const ext = await callApi(
+    env,
+    "POST",
+    "/api/admin/org-action",
+    { orgId: founderOrgId, action: "extend_trial", days: 7 },
+    { Authorization: `Bearer ${founderToken}` }
+  );
+  assert.equal(ext.res.status, 200);
+  assert.equal(ext.json.license.trialEndsAt, prevTrial + 7 * 86400);
+
+  const fv = await callApi(
+    env,
+    "POST",
+    "/api/admin/org-action",
+    { orgId: founderOrgId, action: "force_verify" },
+    { Authorization: `Bearer ${founderToken}` }
+  );
+  assert.equal(fv.res.status, 200);
+  assert.equal(typeof fv.json.emailVerifiedAt, "number");
+
+  const reOtp = await callApi(
+    env,
+    "POST",
+    "/api/admin/org-action",
+    { orgId: founderOrgId, action: "resend_otp" },
+    { Authorization: `Bearer ${founderToken}` }
+  );
+  assert.equal(reOtp.res.status, 200);
+  assert.match(reOtp.json.previewCode, /^\d{6}$/);
+
+  // 4. Gumroad webhook rejects wrong seller_id with 403
+  const badSeller = await callApi(
+    env,
+    "POST",
+    "/api/webhooks/gumroad",
+    `seller_id=evil_seller&workspace_id=${founderOrgId}&quantity=12&resource_name=sale`,
+    { "Content-Type": "application/x-www-form-urlencoded" }
+  );
+  assert.equal(badSeller.res.status, 403);
+
+  // 5. Gumroad sale via JSON with workspace_id upgrades paidSeats & subscriptionStatus
+  const sale = await callApi(
+    env,
+    "POST",
+    "/api/webhooks/gumroad",
+    {
+      seller_id: "seller_boom_001",
+      resource_name: "sale",
+      workspace_id: founderOrgId,
+      subscription_id: "sub_gm_001",
+      license_key: "GM-KEY-1234",
+      quantity: 12,
+      email: "founder@boomtech.io",
+    }
+  );
+  assert.equal(sale.res.status, 200);
+  assert.equal(sale.json.subscriptionStatus, "active");
+  assert.equal(sale.json.paidSeats, 12);
+
+  // 6. Gumroad subscription_updated via form-urlencoded matched by email updates seat count to 15
+  const subUpd = await callApi(
+    env,
+    "POST",
+    "/api/webhooks/gumroad",
+    "seller_id=seller_boom_001&resource_name=subscription_updated&email=founder%40boomtech.io&subscription_id=sub_gm_001&quantity=15",
+    { "Content-Type": "application/x-www-form-urlencoded" }
+  );
+  assert.equal(subUpd.res.status, 200);
+  assert.equal(subUpd.json.paidSeats, 15);
+
+  // 7. Gumroad payment_failed marks past_due
+  const payFail = await callApi(
+    env,
+    "POST",
+    "/api/webhooks/gumroad",
+    {
+      seller_id: "seller_boom_001",
+      resource_name: "payment_failed",
+      workspace_id: founderOrgId,
+      subscription_id: "sub_gm_001",
+    }
+  );
+  assert.equal(payFail.res.status, 200);
+  assert.equal(payFail.json.subscriptionStatus, "past_due");
+
+  // 8. Gumroad refunded cancels subscription & zeroes paidSeats
+  const refund = await callApi(
+    env,
+    "POST",
+    "/api/webhooks/gumroad",
+    {
+      seller_id: "seller_boom_001",
+      resource_name: "refunded",
+      workspace_id: founderOrgId,
+      refunded: true,
+    }
+  );
+  assert.equal(refund.res.status, 200);
+  assert.equal(refund.json.subscriptionStatus, "cancelled");
+  assert.equal(refund.json.paidSeats, 0);
+
+  // 9. Verify audit logs captured all Gumroad & admin events
+  const overviewAfter = await callApi(env, "GET", "/api/admin/overview", undefined, {
+    Authorization: `Bearer ${founderToken}`,
+  });
+  const gumroadEvents = overviewAfter.json.auditLogs.filter((e) => e.category === "gumroad");
+  assert.ok(gumroadEvents.length >= 5);
+
+  // 10. Legacy grandfathered user (without emailVerifiedAt) logs in seamlessly
+  const rawFounderOrg = JSON.parse(await env.ORG_CONFIG_KV.get(`org:${founderOrgId}`));
+  delete rawFounderOrg.members[0].emailVerifiedAt;
+  await env.ORG_CONFIG_KV.put(`org:${founderOrgId}`, JSON.stringify(rawFounderOrg));
+  const legacyLogin = await callApi(env, "POST", "/api/auth/login", {
+    email: "founder@boomtech.io",
+    password: "password123",
+  });
+  assert.equal(legacyLogin.res.status, 200);
+  assert.equal(legacyLogin.json.ok, true);
 });

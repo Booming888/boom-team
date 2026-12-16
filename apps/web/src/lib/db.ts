@@ -33,6 +33,9 @@ export interface WorkspaceSession {
   orgName: string;
   inviteCode: string;
   setupCompleted?: boolean;
+  expectedSeats?: number;
+  onboardingStep?: number;
+  onboardingCompletedAt?: number | null;
   rulesVersion?: number;
   license?: LicenseInfo;
   token: string;
@@ -160,6 +163,9 @@ export async function applyOrgConfigToVault(
         orgName: config.name,
         inviteCode: config.inviteCode,
         setupCompleted: config.setupCompleted ?? false,
+        expectedSeats: config.expectedSeats ?? Math.max(5, config.members.length),
+        onboardingStep: config.onboardingStep ?? (config.setupCompleted ? 4 : 1),
+        onboardingCompletedAt: config.onboardingCompletedAt ?? null,
         rulesVersion: config.rulesVersion ?? 1,
         license: config.license,
         token,
@@ -184,6 +190,7 @@ export async function applyOrgConfigToVault(
 
 export {
   buildDailyBreakdown,
+  buildGumroadCheckoutUrl,
   buildTimesheetRows,
   calculateSubscriptionPricing,
   compareSemver,
@@ -196,6 +203,7 @@ export {
   formatHm,
   formatHms,
   formatLocalDateIso,
+  formatShortHm,
   getPreviousDateRange,
   isInDateRange,
   isInSelectedDate,
@@ -205,16 +213,20 @@ export {
   safePct,
   sanitizeInterval,
   scopedMembersForViewer,
+  summarizeEmployeeCardMetrics,
   summarizeIntervals,
   validateManualTimeWindow,
 } from "@pulselite/protocol";
 export type {
   DailyBreakdownRow,
+  EmployeeCardMetrics,
+  GumroadCheckoutParams,
   IntervalSummary,
   PeriodDelta,
   ProcrastinationAlert,
   RawIntervalLike,
   SanitizedInterval,
+  SparklineDayPoint,
   SubscriptionPricing,
   TimesheetRow,
   UnclassifiedItem,

@@ -8,8 +8,19 @@ export interface JwtClaims {
   displayName: string;
   role: Role;
   teamId: string;
+  isSuperAdmin?: boolean;
   exp: number;
   iat: number;
+}
+
+export function isEmailInAdminList(email: string | undefined, env: Env): boolean {
+  if (!email || !env.ADMIN_EMAILS) return false;
+  const target = email.trim().toLowerCase();
+  if (!target) return false;
+  return env.ADMIN_EMAILS.split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean)
+    .includes(target);
 }
 
 const textEncoder = new TextEncoder();

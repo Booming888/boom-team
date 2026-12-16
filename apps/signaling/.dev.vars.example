@@ -1,0 +1,9 @@
+# Local Wrangler secrets for @pulselite/signaling (copy to .dev.vars)
+JWT_SECRET=dev-local-jwt-secret-change-in-production-64chars
+ADMIN_SECRET=boomteam-master-admin-2026
+ADMIN_EMAILS=founder@yourcompany.com
+RESEND_API_KEY=
+EMAIL_FROM=BOOM TEAM <onboarding@resend.dev>
+TRIAL_DAYS=7
+GUMROAD_SELLER_ID=
+GUMROAD_PRODUCT_ID=

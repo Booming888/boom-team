@@ -52,6 +52,9 @@ export const OrgMemberSchema = z.object({
   teamId: z.string().default("default"),
   deviceId: z.string().optional(),
   joinedAt: z.number().int(),
+  // Strictly additive V3 fields (legacy members without emailVerifiedAt are grandfathered as verified)
+  emailVerifiedAt: z.number().int().nullable().optional(),
+  isSuperAdmin: z.boolean().optional().default(false),
 });
 export type OrgMember = z.infer<typeof OrgMemberSchema>;
 
@@ -73,6 +76,14 @@ export const TaskItemSchema = z.object({
 });
 export type TaskItem = z.infer<typeof TaskItemSchema>;
 
+export const SubscriptionStatusSchema = z.enum([
+  "trial",
+  "active",
+  "past_due",
+  "cancelled",
+]);
+export type SubscriptionStatus = z.infer<typeof SubscriptionStatusSchema>;
+
 export const LicenseInfoSchema = z.object({
   keyId: z.string().optional().default(""),
   plan: z.enum(["free", "pro", "enterprise"]).default("free"),
@@ -80,6 +91,11 @@ export const LicenseInfoSchema = z.object({
   maxSeats: z.number().int().min(1).default(100),
   expiresAt: z.number().int().nullable().optional().default(null),
   activatedAt: z.number().int().optional(),
+  // Strictly additive V3 subscription fields
+  subscriptionStatus: SubscriptionStatusSchema.optional(),
+  trialEndsAt: z.number().int().nullable().optional(),
+  paidSeats: z.number().int().nonnegative().optional(),
+  gumroadSubscriptionId: z.string().nullable().optional(),
 });
 export type LicenseInfo = z.infer<typeof LicenseInfoSchema>;
 
@@ -88,6 +104,10 @@ export const OrgConfigSchema = z.object({
   name: z.string().min(1),
   inviteCode: z.string().trim().min(3).max(24),
   setupCompleted: z.boolean().optional().default(false),
+  // Strictly additive V3 onboarding persistence fields
+  expectedSeats: z.number().int().min(1).max(10000).optional().default(5),
+  onboardingStep: z.number().int().min(1).max(4).optional().default(1),
+  onboardingCompletedAt: z.number().int().nullable().optional(),
   rulesVersion: z.number().int().min(1).optional().default(1),
   license: LicenseInfoSchema.optional(),
   policy: TrackingPolicySchema,

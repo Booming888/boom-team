@@ -21,9 +21,10 @@ export const OrgCreateReqSchema = z.object({
   email: EmailSchema,
   displayName: z.string().trim().max(120).optional(),
   password: z.string().min(6).max(256),
-  otpCode: z.string().trim().regex(/^\d{4}$/, "Please enter the 4-digit verification code sent to your email."),
+  otpCode: z.string().trim().regex(/^\d{6}$/, "Please enter the 6-digit verification code sent to your email."),
   companyId: z.string().trim().max(32).optional(),
   inviteCode: z.string().trim().max(32).optional(),
+  expectedSeats: z.coerce.number().int().min(1).max(10000).optional(),
 });
 
 export const OrgJoinReqSchema = z.object({
@@ -52,6 +53,9 @@ export const PairDeviceReqSchema = z.object({
 export const OrgConfigPutSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   setupCompleted: z.boolean().optional(),
+  expectedSeats: z.coerce.number().int().min(1).max(10000).optional(),
+  onboardingStep: z.coerce.number().int().min(1).max(4).optional(),
+  onboardingCompletedAt: z.number().int().nullable().optional(),
   rulesVersion: z.number().int().min(1).max(1_000_000).optional(),
   policy: TrackingPolicySchema.optional(),
   teams: z.array(TeamSchema).min(1).max(200).optional(),
@@ -84,6 +88,21 @@ export const AdminOrgSubPatchSchema = z.object({
   orgId: z.string().trim().min(1).max(128),
   plan: z.enum(["free", "pro", "enterprise"]).optional(),
   status: z.enum(["active", "suspended"]).optional(),
+  subscriptionStatus: z.enum(["trial", "active", "past_due", "cancelled"]).optional(),
   maxSeats: z.coerce.number().int().min(1).max(10000).optional(),
+  paidSeats: z.coerce.number().int().min(0).max(10000).optional(),
+  trialEndsAt: z.number().int().nullable().optional(),
   keyId: z.string().trim().max(128).optional(),
+});
+
+export const AdminOrgActionSchema = z.object({
+  orgId: z.string().trim().min(1).max(128),
+  action: z.enum([
+    "extend_trial",
+    "force_verify",
+    "resend_otp",
+    "grant_access",
+    "revoke_access",
+  ]),
+  days: z.coerce.number().int().min(1).max(365).optional().default(7),
 });

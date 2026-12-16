@@ -1,39 +1,56 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  Activity,
+  Ban,
   Building2,
+  CalendarPlus,
+  CheckCircle2,
   Copy,
   KeyRound,
   Lock,
+  Mail,
   Plus,
   RefreshCw,
+  Search,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
   Users,
 } from "lucide-react";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
+import { resolveApiBaseUrl } from "@/lib/orgApi";
+import { useWorkspace } from "@/lib/workspaceContext";
 
-const SIGNALING_URL =
-  process.env.NEXT_PUBLIC_SIGNALING_URL ||
-  "https://pulselite-web.pages.dev";
+const API_BASE_URL = resolveApiBaseUrl();
 
 interface AdminOrgSummary {
   orgId: string;
   name: string;
   inviteCode: string;
   setupCompleted: boolean;
+  expectedSeats: number;
+  onboardingStep: number;
+  onboardingCompletedAt: number | null;
   rulesVersion: number;
   rulesCount: number;
   memberCount: number;
   pairedDeviceCount: number;
   ownerEmail: string;
+  ownerName: string;
+  emailVerified: boolean;
+  emailVerifiedAt: number | null;
   license: {
     keyId: string;
     plan: "free" | "pro" | "enterprise";
     status: "active" | "suspended";
+    subscriptionStatus: "trial" | "active" | "past_due" | "cancelled";
     maxSeats: number;
+    paidSeats: number;
+    trialEndsAt: number | null;
+    gumroadSubscriptionId: string | null;
     expiresAt: number | null;
   };
   createdAt: number;
@@ -53,16 +70,61 @@ interface IssuedLicense {
   expiresAt: number | null;
 }
 
-export default function MasterAdminPage() {
+interface AuditEvent {
+  id: string;
+  ts: number;
+  category: "auth" | "gumroad" | "admin";
+  event: string;
+  orgId?: string;
+  email?: string;
+  summary: string;
+  meta?: Record<string, string | number | boolean | null>;
+}
+
+type AdminTab = "companies" | "licenses" | "audit";
+type OrgFilter = "all" | "trial" | "active" | "past_due" | "cancelled" | "unverified";
+type AuditFilter = "all" | "gumroad" | "auth" | "admin";
+
+function formatShortDate(epochSec: number | null | undefined): string {
+  if (!epochSec) return "--";
+  const d = new Date(epochSec * 1000);
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+function formatDateTime(epochSec: number): string {
+  const d = new Date(epochSec * 1000);
+  return d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
+export default function SuperAdminPortalPage() {
   const { tx } = useI18n();
+  const { session } = useWorkspace();
+
   const [adminSecret, setAdminSecret] = useState("");
+  const [authMode, setAuthMode] = useState<"none" | "secret" | "jwt">("none");
+  const [actorLabel, setActorLabel] = useState("");
   const [unlocked, setUnlocked] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [busyActionId, setBusyActionId] = useState("");
   const [error, setError] = useState("");
   const [statusMsg, setStatusMsg] = useState("");
 
+  const [activeTab, setActiveTab] = useState<AdminTab>("companies");
+  const [orgSearch, setOrgSearch] = useState("");
+  const [orgFilter, setOrgFilter] = useState<OrgFilter>("all");
+  const [auditFilter, setAuditFilter] = useState<AuditFilter>("all");
+  const [auditSearch, setAuditSearch] = useState("");
+  const [seatDrafts, setSeatDrafts] = useState<Record<string, string>>({});
+
   const [orgs, setOrgs] = useState<AdminOrgSummary[]>([]);
   const [licenses, setLicenses] = useState<IssuedLicense[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditEvent[]>([]);
 
   // New License Key generator state
   const [customKey, setCustomKey] = useState("");
@@ -72,46 +134,152 @@ export default function MasterAdminPage() {
   const [newNote, setNewNote] = useState("");
   const [copiedKey, setCopiedKey] = useState("");
 
-  async function loadOverview(secret: string) {
-    setLoading(true);
-    setError("");
-    try {
-      const res = await fetch(`${SIGNALING_URL.replace(/\/$/, "")}/api/admin/overview`, {
-        headers: { "X-Admin-Secret": secret },
-      });
-      const json = (await res.json()) as {
-        ok?: boolean;
-        error?: string;
-        organizations?: AdminOrgSummary[];
-        licenses?: IssuedLicense[];
-      };
-      if (!res.ok || !json.ok) {
-        setError(json.error || "Invalid Master Admin Key");
-        return;
+  const buildAuthHeaders = useCallback(
+    (secretOverride?: string, modeOverride?: "secret" | "jwt"): Record<string, string> => {
+      const mode = modeOverride ?? authMode;
+      const secret = (secretOverride ?? adminSecret).trim();
+      if (mode === "jwt" && session?.token && session.token !== "sim-jwt-token") {
+        return { Authorization: `Bearer ${session.token}` };
       }
-      setOrgs(json.organizations ?? []);
-      setLicenses(json.licenses ?? []);
-      setUnlocked(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error");
-    } finally {
-      setLoading(false);
-    }
-  }
+      if (secret) {
+        return { "X-Admin-Secret": secret };
+      }
+      if (session?.token && session.token !== "sim-jwt-token") {
+        return { Authorization: `Bearer ${session.token}` };
+      }
+      return {};
+    },
+    [adminSecret, authMode, session]
+  );
+
+  const loadOverview = useCallback(
+    async (opts?: { secret?: string; mode?: "secret" | "jwt"; silent?: boolean }) => {
+      if (!opts?.silent) {
+        setLoading(true);
+        setError("");
+      }
+      try {
+        const headers = buildAuthHeaders(opts?.secret, opts?.mode);
+        const res = await fetch(`${API_BASE_URL}/api/admin/overview`, { headers });
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+          actor?: string;
+          organizations?: AdminOrgSummary[];
+          licenses?: IssuedLicense[];
+          auditLogs?: AuditEvent[];
+        };
+        if (!res.ok || !json.ok) {
+          if (!opts?.silent) {
+            setError(json.error || "Super Admin authorization failed.");
+          }
+          return false;
+        }
+        setOrgs(json.organizations ?? []);
+        setLicenses(json.licenses ?? []);
+        setAuditLogs(json.auditLogs ?? []);
+        setActorLabel(json.actor || "admin");
+        setAuthMode(opts?.mode ?? (opts?.secret ? "secret" : authMode === "none" ? "jwt" : authMode));
+        setUnlocked(true);
+        return true;
+      } catch (err) {
+        if (!opts?.silent) {
+          setError(err instanceof Error ? err.message : "Network error");
+        }
+        return false;
+      } finally {
+        if (!opts?.silent) setLoading(false);
+      }
+    },
+    [authMode, buildAuthHeaders]
+  );
+
+  // Auto-unlock when signed in with an ADMIN_EMAILS / isSuperAdmin account
+  useEffect(() => {
+    if (unlocked) return;
+    if (!session?.token || session.token === "sim-jwt-token") return;
+    void loadOverview({ mode: "jwt", silent: true });
+  }, [session?.token, unlocked, loadOverview]);
 
   async function handleUnlock(e: React.FormEvent) {
     e.preventDefault();
-    await loadOverview(adminSecret.trim());
+    await loadOverview({ secret: adminSecret.trim(), mode: "secret" });
+  }
+
+  async function runOrgAction(
+    orgId: string,
+    action: "extend_trial" | "force_verify" | "resend_otp" | "grant_access" | "revoke_access",
+    days = 7
+  ) {
+    setBusyActionId(`${orgId}:${action}`);
+    setStatusMsg("");
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/admin/org-action`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...buildAuthHeaders(),
+        },
+        body: JSON.stringify({ orgId, action, days }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        previewCode?: string;
+      };
+      if (!res.ok || !json.ok) {
+        setStatusMsg(json.error || `Action ${action} failed`);
+        return;
+      }
+      const codeHint = json.previewCode ? ` (Preview OTP: ${json.previewCode})` : "";
+      setStatusMsg(`Executed ${action} for ${orgId}${codeHint}`);
+      await loadOverview({ silent: true });
+    } finally {
+      setBusyActionId("");
+    }
+  }
+
+  async function updateOrgSubscription(
+    orgId: string,
+    patch: {
+      plan?: "free" | "pro" | "enterprise";
+      status?: "active" | "suspended";
+      subscriptionStatus?: "trial" | "active" | "past_due" | "cancelled";
+      maxSeats?: number;
+      paidSeats?: number;
+    }
+  ) {
+    setBusyActionId(`${orgId}:sub`);
+    setStatusMsg("");
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/admin/org-subscription`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          ...buildAuthHeaders(),
+        },
+        body: JSON.stringify({ orgId, ...patch }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setStatusMsg(json.error || "Update failed");
+        return;
+      }
+      setStatusMsg(`Updated subscription settings for ${orgId}`);
+      await loadOverview({ silent: true });
+    } finally {
+      setBusyActionId("");
+    }
   }
 
   async function createLicenseKey(e: React.FormEvent) {
     e.preventDefault();
     setStatusMsg("");
-    const res = await fetch(`${SIGNALING_URL.replace(/\/$/, "")}/api/admin/licenses`, {
+    const res = await fetch(`${API_BASE_URL}/api/admin/licenses`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Admin-Secret": adminSecret.trim(),
+        ...buildAuthHeaders(),
       },
       body: JSON.stringify({
         keyId: customKey.trim().toUpperCase() || undefined,
@@ -121,86 +289,132 @@ export default function MasterAdminPage() {
         note: newNote.trim(),
       }),
     });
-    const json = (await res.json()) as { ok?: boolean; license?: IssuedLicense; error?: string };
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      license?: IssuedLicense;
+      error?: string;
+    };
     if (!res.ok || !json.ok || !json.license) {
       setStatusMsg(json.error || "Failed to issue key");
       return;
     }
     setCustomKey("");
     setNewNote("");
-    setStatusMsg(`Issued Key (金鑰ID): ${json.license.keyId}`);
-    await loadOverview(adminSecret.trim());
+    setStatusMsg(`Issued License Key (金鑰ID): ${json.license.keyId}`);
+    await loadOverview({ silent: true });
   }
 
   async function revokeLicense(keyId: string) {
-    await fetch(
-      `${SIGNALING_URL.replace(/\/$/, "")}/api/admin/licenses?keyId=${encodeURIComponent(keyId)}`,
-      {
-        method: "DELETE",
-        headers: { "X-Admin-Secret": adminSecret.trim() },
-      }
-    );
+    await fetch(`${API_BASE_URL}/api/admin/licenses?keyId=${encodeURIComponent(keyId)}`, {
+      method: "DELETE",
+      headers: buildAuthHeaders(),
+    });
     setStatusMsg(`Revoked ${keyId}`);
-    await loadOverview(adminSecret.trim());
+    await loadOverview({ silent: true });
   }
 
-  async function updateOrgPlan(
-    orgId: string,
-    patch: { plan?: "free" | "pro" | "enterprise"; status?: "active" | "suspended" }
-  ) {
-    await fetch(`${SIGNALING_URL.replace(/\/$/, "")}/api/admin/org-subscription`, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Admin-Secret": adminSecret.trim(),
-      },
-      body: JSON.stringify({ orgId, ...patch }),
+  const filteredOrgs = useMemo(() => {
+    const q = orgSearch.trim().toLowerCase();
+    return orgs.filter((o) => {
+      if (orgFilter === "unverified" && o.emailVerified) return false;
+      if (
+        orgFilter !== "all" &&
+        orgFilter !== "unverified" &&
+        o.license.subscriptionStatus !== orgFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        o.name.toLowerCase().includes(q) ||
+        o.inviteCode.toLowerCase().includes(q) ||
+        o.ownerEmail.toLowerCase().includes(q) ||
+        o.orgId.toLowerCase().includes(q) ||
+        (o.license.gumroadSubscriptionId || "").toLowerCase().includes(q)
+      );
     });
-    setStatusMsg(`Updated subscription for ${orgId}`);
-    await loadOverview(adminSecret.trim());
-  }
+  }, [orgs, orgSearch, orgFilter]);
+
+  const filteredAudit = useMemo(() => {
+    const q = auditSearch.trim().toLowerCase();
+    return auditLogs.filter((ev) => {
+      if (auditFilter !== "all" && ev.category !== auditFilter) return false;
+      if (!q) return true;
+      return (
+        ev.event.toLowerCase().includes(q) ||
+        ev.summary.toLowerCase().includes(q) ||
+        (ev.email || "").toLowerCase().includes(q) ||
+        (ev.orgId || "").toLowerCase().includes(q)
+      );
+    });
+  }, [auditLogs, auditFilter, auditSearch]);
 
   const totalMembers = orgs.reduce((a, o) => a + o.memberCount, 0);
   const totalPaired = orgs.reduce((a, o) => a + o.pairedDeviceCount, 0);
+  const totalPaidSeats = orgs.reduce(
+    (a, o) => a + (o.license.subscriptionStatus === "active" ? o.license.paidSeats : 0),
+    0
+  );
+
+  function subStatusBadge(status: AdminOrgSummary["license"]["subscriptionStatus"]) {
+    switch (status) {
+      case "active":
+        return "bg-[#DCFCE7] text-[#15803D] border-emerald-200";
+      case "trial":
+        return "bg-[#FEF3C7] text-[#92400E] border-amber-200";
+      case "past_due":
+        return "bg-[#FEE2E2] text-[#B91C1C] border-rose-200";
+      case "cancelled":
+        return "bg-zinc-100 text-zinc-600 border-zinc-200";
+    }
+  }
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA] text-[#09090B]">
+    <div className="min-h-screen bg-[#F8F9FC] text-[#09090B]">
       <header className="h-16 bg-[#09090B] text-white border-b-2 border-[#FF6600] px-4 sm:px-6 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="flex items-center gap-2">
+        <div className="flex items-center gap-3 min-w-0">
+          <Link href="/" className="flex items-center gap-2 shrink-0">
             <div className="w-8 h-8 rounded-lg bg-[#FF6600] text-white grid place-items-center font-black text-xs">
               BT
             </div>
             <span className="font-extrabold text-sm">BOOM TEAM</span>
           </Link>
-          <span className="px-2 py-0.5 rounded bg-zinc-800 text-[#FF6600] text-[11px] font-mono font-bold">
-            MASTER ADMIN CONSOLE
+          <span className="px-2 py-0.5 rounded bg-zinc-800 text-[#FF6600] text-[11px] font-mono font-bold truncate">
+            SUPER ADMIN CONTROL PANEL
           </span>
+          {unlocked && actorLabel && (
+            <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 text-[11px] font-mono">
+              <ShieldCheck className="w-3 h-3" /> {actorLabel}
+            </span>
+          )}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 shrink-0">
           <LanguageSwitcher dark />
+          <Link href="/dashboard" className="text-xs text-zinc-300 hover:text-white">
+            {tx("Dashboard", "控制台", "控制台")}
+          </Link>
           <Link href="/" className="text-xs text-zinc-300 hover:text-white">
-            &larr; {tx("Home", "返回首页", "返回首頁")}
+            &larr; {tx("Home", "首页", "首頁")}
           </Link>
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto p-4 sm:p-6">
+      <main className="max-w-7xl mx-auto p-4 sm:p-6">
         {!unlocked ? (
-          <div className="max-w-md mx-auto mt-12 bg-white border border-[#E4E4E7] rounded-2xl p-6 space-y-4 shadow-sm">
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-[#09090B] text-[#FF6600] grid place-items-center">
+          <div className="max-w-md mx-auto mt-10 bg-white border border-[#E5E7EB] rounded-2xl p-6 space-y-4 shadow-sm">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-[#09090B] text-[#FF6600] grid place-items-center shrink-0">
                 <Lock className="w-5 h-5" />
               </div>
               <div>
                 <h1 className="font-black text-base text-[#09090B]">
-                  {tx("Developer Master Admin Login", "开发者总后台登录", "開發者總後台登入")}
+                  {tx("Super Admin Control Panel", "超级管理员数据库控制台", "超級管理員資料庫控制台")}
                 </h1>
                 <p className="text-xs text-zinc-500">
                   {tx(
-                    "Manage all client companies, usage seats, and Gumroad subscription keys (金鑰ID).",
-                    "管理所有注册公司用量、订阅状态与 Gumroad 金鑰ID 授权。",
-                    "管理所有註冊公司用量、訂閱狀態與 Gumroad 金鑰ID 授權。"
+                    "Protected by ADMIN_EMAILS JWT or Master Admin Secret.",
+                    "支持 ADMIN_EMAILS 超级管理员账号自动解锁或输入管理员密钥。",
+                    "支援 ADMIN_EMAILS 超級管理員帳號自動解鎖或輸入管理員密鑰。"
                   )}
                 </p>
               </div>
@@ -209,7 +423,7 @@ export default function MasterAdminPage() {
             <form onSubmit={(e) => void handleUnlock(e)} className="space-y-3">
               <div>
                 <label className="block text-xs font-bold mb-1">
-                  {tx("Master Admin Secret", "管理员密钥", "管理員密鑰")}
+                  {tx("Master Admin Secret", "超级管理员密钥", "超級管理員密鑰")}
                 </label>
                 <input
                   type="password"
@@ -217,12 +431,15 @@ export default function MasterAdminPage() {
                   onChange={(e) => setAdminSecret(e.target.value)}
                   data-testid="admin-secret-input"
                   placeholder="Enter ADMIN_SECRET"
-                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg text-sm font-mono"
+                  className="w-full min-h-[42px] px-3 py-2 border border-[#E5E7EB] rounded-lg text-sm font-mono focus:border-[#FF6600] outline-none"
                   required
                 />
               </div>
               {error && (
-                <div className="text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded-lg p-2.5">
+                <div
+                  role="alert"
+                  className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2.5"
+                >
                   {error}
                 </div>
               )}
@@ -230,254 +447,549 @@ export default function MasterAdminPage() {
                 type="submit"
                 disabled={loading}
                 data-testid="admin-unlock-btn"
-                className="w-full py-2.5 rounded-lg bg-[#FF6600] text-white text-sm font-bold hover:bg-[#E55A00]"
+                className="w-full min-h-[44px] py-2.5 rounded-lg bg-[#FF6600] text-white text-sm font-bold hover:bg-[#E55A00] disabled:opacity-60"
               >
-                {loading ? "Verifying..." : tx("Open Master Admin", "解锁管理后台", "解鎖管理後台")}
+                {loading
+                  ? tx("Verifying...", "验证中...", "驗證中...")
+                  : tx("Unlock Super Admin Portal", "解锁超级管理后台", "解鎖超級管理後台")}
               </button>
             </form>
           </div>
         ) : (
           <div className="space-y-6">
+            {/* Header + Tabs */}
             <div className="flex items-center justify-between flex-wrap gap-3">
               <div>
                 <h1 className="text-xl font-black text-[#09090B]">
-                  {tx("Platform Companies & Subscription Keys (金鑰ID)", "全平台客户公司用量与金鑰ID 订阅管理", "全平台客戶公司用量與金鑰ID 訂閱管理")}
+                  {tx(
+                    "Super Admin Database & Subscription Console",
+                    "全平台公司、邮箱验证与 Gumroad 订阅总控台",
+                    "全平台公司、信箱驗證與 Gumroad 訂閱總控台"
+                  )}
                 </h1>
                 <p className="text-xs text-zinc-500">
                   {tx(
-                    "Track active companies, paired seats, and issue Gumroad subscription keys.",
-                    "实时查看所有开通企业、已配对电脑数量，并生成或吊销订阅金鑰ID。",
-                    "即時查看所有開通企業、已配對電腦數，並生成或撤銷訂閱金鑰ID。"
+                    "Inspect companies, force-verify accounts, override trial/seat limits, and monitor Gumroad webhooks.",
+                    "管理客户账号、邮箱验证码状态、一键延长试用期/调整席位，并实时审计 Gumroad Webhook 事件。",
+                    "管理客戶帳號、信箱驗證碼狀態、一鍵延長試用期/調整席位，並即時審計 Gumroad Webhook 事件。"
                   )}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => void loadOverview(adminSecret.trim())}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E4E4E7] bg-white text-xs font-semibold hover:border-[#FF6600]"
-              >
-                <RefreshCw className="w-3.5 h-3.5" /> Refresh
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void loadOverview()}
+                  data-testid="admin-refresh-btn"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold hover:border-[#FF6600]"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+                  {tx("Refresh", "刷新", "重新整理")}
+                </button>
+              </div>
             </div>
 
             {statusMsg && (
-              <div className="bg-[#FFF3EB] border border-[#FFD5B8] text-[#09090B] rounded-xl px-4 py-2.5 text-xs font-semibold">
-                {statusMsg}
+              <div className="bg-[#FFF3EB] border border-[#FFD5B8] text-[#09090B] rounded-xl px-4 py-2.5 text-xs font-semibold flex items-center justify-between">
+                <span>{statusMsg}</span>
+                <button
+                  type="button"
+                  onClick={() => setStatusMsg("")}
+                  className="text-zinc-500 hover:text-black text-[11px] font-bold"
+                >
+                  Dismiss
+                </button>
               </div>
             )}
 
             {/* Summary KPIs */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-              <div className="bg-white border border-[#E4E4E7] rounded-xl p-4">
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+              <div className="bg-white border border-[#E5E7EB] rounded-xl p-4">
                 <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500">
                   <span>COMPANIES</span>
                   <Building2 className="w-4 h-4 text-[#FF6600]" />
                 </div>
-                <div className="text-2xl font-black mt-2 tabular-nums">{orgs.length}</div>
+                <div className="text-2xl font-black mt-1.5 tabular-nums">{orgs.length}</div>
               </div>
-              <div className="bg-white border border-[#E4E4E7] rounded-xl p-4">
+              <div className="bg-white border border-[#E5E7EB] rounded-xl p-4">
                 <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500">
-                  <span>REGISTERED SEATS</span>
+                  <span>ACTIVE SEATS</span>
                   <Users className="w-4 h-4 text-zinc-700" />
                 </div>
-                <div className="text-2xl font-black mt-2 tabular-nums">{totalMembers}</div>
+                <div className="text-2xl font-black mt-1.5 tabular-nums">{totalMembers}</div>
               </div>
-              <div className="bg-white border border-[#E4E4E7] rounded-xl p-4">
+              <div className="bg-white border border-[#E5E7EB] rounded-xl p-4">
                 <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500">
-                  <span>PAIRED COMPUTERS</span>
-                  <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                  <span>PAID SEATS</span>
+                  <CheckCircle2 className="w-4 h-4 text-[#22C55E]" />
                 </div>
-                <div className="text-2xl font-black mt-2 tabular-nums">{totalPaired}</div>
+                <div className="text-2xl font-black mt-1.5 tabular-nums text-[#15803D]">
+                  {totalPaidSeats}
+                </div>
               </div>
-              <div className="bg-white border border-[#E4E4E7] rounded-xl p-4">
+              <div className="bg-white border border-[#E5E7EB] rounded-xl p-4">
                 <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500">
-                  <span>ISSUED KEYS (金鑰ID)</span>
-                  <KeyRound className="w-4 h-4 text-[#FF6600]" />
+                  <span>PAIRED PCs</span>
+                  <ShieldCheck className="w-4 h-4 text-[#FF6600]" />
                 </div>
-                <div className="text-2xl font-black mt-2 tabular-nums">{licenses.length}</div>
+                <div className="text-2xl font-black mt-1.5 tabular-nums">{totalPaired}</div>
+              </div>
+              <div className="bg-white border border-[#E5E7EB] rounded-xl p-4 col-span-2 md:col-span-1">
+                <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500">
+                  <span>AUDIT LOGS</span>
+                  <Activity className="w-4 h-4 text-[#818CF8]" />
+                </div>
+                <div className="text-2xl font-black mt-1.5 tabular-nums">{auditLogs.length}</div>
               </div>
             </div>
 
-            {/* Issue New License Key (金鑰ID) */}
-            <div className="bg-white border border-[#E4E4E7] rounded-xl p-5 space-y-4">
-              <h2 className="font-bold text-sm text-[#09090B] flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-[#FF6600]" />
-                {tx("Generate Gumroad / Client License Key (金鑰ID)", "生成订阅金鑰ID", "產生訂閱金鑰ID")}
-              </h2>
-              <form onSubmit={(e) => void createLicenseKey(e)} className="grid grid-cols-1 sm:grid-cols-6 gap-2.5 text-xs">
-                <input
-                  type="text"
-                  value={customKey}
-                  onChange={(e) => setCustomKey(e.target.value.toUpperCase())}
-                  placeholder="Custom Key (optional)"
-                  className="px-3 py-2 border border-[#E4E4E7] rounded-lg font-mono uppercase sm:col-span-2"
-                />
-                <select
-                  value={newPlan}
-                  onChange={(e) => setNewPlan(e.target.value as "free" | "pro" | "enterprise")}
-                  className="px-3 py-2 border border-[#E4E4E7] rounded-lg"
-                >
-                  <option value="pro">Pro</option>
-                  <option value="enterprise">Enterprise</option>
-                  <option value="free">Free</option>
-                </select>
-                <input
-                  type="number"
-                  value={newSeats}
-                  onChange={(e) => setNewSeats(e.target.value)}
-                  placeholder="Max Seats"
-                  className="px-3 py-2 border border-[#E4E4E7] rounded-lg"
-                />
-                <input
-                  type="number"
-                  value={newDays}
-                  onChange={(e) => setNewDays(e.target.value)}
-                  placeholder="Days (365)"
-                  className="px-3 py-2 border border-[#E4E4E7] rounded-lg"
-                />
-                <button
-                  type="submit"
-                  data-testid="generate-license-btn"
-                  className="inline-flex items-center justify-center gap-1 px-4 py-2 rounded-lg bg-[#FF6600] text-white font-bold hover:bg-[#E55A00]"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Issue Key
-                </button>
-              </form>
+            {/* Section Tabs */}
+            <div className="flex items-center gap-2 border-b border-[#E5E7EB] overflow-x-auto">
+              <button
+                type="button"
+                data-testid="admin-tab-companies"
+                onClick={() => setActiveTab("companies")}
+                className={`px-4 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap transition-colors ${
+                  activeTab === "companies"
+                    ? "border-[#FF6600] text-[#09090B]"
+                    : "border-transparent text-zinc-500 hover:text-[#09090B]"
+                }`}
+              >
+                {tx("Companies & Subscriptions", "客户公司与订阅", "客戶公司與訂閱")} ({orgs.length})
+              </button>
+              <button
+                type="button"
+                data-testid="admin-tab-licenses"
+                onClick={() => setActiveTab("licenses")}
+                className={`px-4 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap transition-colors ${
+                  activeTab === "licenses"
+                    ? "border-[#FF6600] text-[#09090B]"
+                    : "border-transparent text-zinc-500 hover:text-[#09090B]"
+                }`}
+              >
+                {tx("License Keys (金鑰ID)", "订阅金鑰ID", "訂閱金鑰ID")} ({licenses.length})
+              </button>
+              <button
+                type="button"
+                data-testid="admin-tab-audit"
+                onClick={() => setActiveTab("audit")}
+                className={`px-4 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap transition-colors ${
+                  activeTab === "audit"
+                    ? "border-[#FF6600] text-[#09090B]"
+                    : "border-transparent text-zinc-500 hover:text-[#09090B]"
+                }`}
+              >
+                {tx("Webhook & Auth Audit Log", "Webhook 与验证审计日志", "Webhook 與驗證審計日誌")} ({auditLogs.length})
+              </button>
+            </div>
 
-              {licenses.length > 0 && (
-                <div className="overflow-x-auto border border-[#E4E4E7] rounded-lg">
+            {/* TAB 1: COMPANIES & SUBSCRIPTIONS */}
+            {activeTab === "companies" && (
+              <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden shadow-xs">
+                <div className="p-4 border-b border-[#E5E7EB] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="relative flex-1 max-w-md">
+                    <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={orgSearch}
+                      onChange={(e) => setOrgSearch(e.target.value)}
+                      data-testid="admin-org-search"
+                      placeholder={tx(
+                        "Search company, ID, email, or Gumroad sub ID...",
+                        "搜索公司名、ID、邮箱或 Gumroad 订阅号...",
+                        "搜尋公司名、ID、信箱或 Gumroad 訂閱號..."
+                      )}
+                      className="w-full pl-9 pr-3 py-2 border border-[#E5E7EB] rounded-lg text-xs focus:border-[#FF6600] outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap text-[11px] font-bold">
+                    {(["all", "trial", "active", "past_due", "cancelled", "unverified"] as OrgFilter[]).map(
+                      (f) => (
+                        <button
+                          key={f}
+                          type="button"
+                          onClick={() => setOrgFilter(f)}
+                          className={`px-2.5 py-1.5 rounded-lg border capitalize ${
+                            orgFilter === f
+                              ? "bg-[#09090B] text-white border-[#09090B]"
+                              : "bg-white text-zinc-600 border-[#E5E7EB] hover:border-[#FF6600]"
+                          }`}
+                        >
+                          {f.replace("_", " ")}
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-[#FAFAFA] uppercase text-zinc-500 border-b border-[#E4E4E7]">
+                    <thead className="bg-[#F8F9FC] uppercase text-[11px] text-zinc-500 border-b border-[#E5E7EB]">
                       <tr>
-                        <th className="px-4 py-2.5">License Key (金鑰ID)</th>
-                        <th className="px-4 py-2.5">Plan / Seats</th>
-                        <th className="px-4 py-2.5">Status</th>
-                        <th className="px-4 py-2.5">Bound Company</th>
-                        <th className="px-4 py-2.5 text-right">Actions</th>
+                        <th className="px-4 py-3">Company / Workspace</th>
+                        <th className="px-4 py-3">Owner &amp; Verification</th>
+                        <th className="px-4 py-3">Subscription &amp; Trial</th>
+                        <th className="px-4 py-3">Seats / Override</th>
+                        <th className="px-4 py-3 text-right">1-Click Admin Overrides</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#E4E4E7]">
-                      {licenses.map((l) => (
-                        <tr key={l.keyId}>
-                          <td className="px-4 py-2.5 font-mono font-bold text-[#09090B]">{l.keyId}</td>
-                          <td className="px-4 py-2.5 uppercase">
-                            {l.plan} · {l.maxSeats} seats
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                                l.status === "active"
-                                  ? "bg-emerald-50 text-emerald-700"
-                                  : l.status === "revoked"
-                                    ? "bg-rose-50 text-rose-700"
-                                    : "bg-zinc-100 text-zinc-700"
-                              }`}
-                            >
-                              {l.status}
-                            </span>
-                          </td>
-                          <td className="px-4 py-2.5 text-zinc-600">{l.assignedOrgName || "--"}</td>
-                          <td className="px-4 py-2.5 text-right space-x-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void navigator.clipboard.writeText(l.keyId);
-                                setCopiedKey(l.keyId);
-                                setTimeout(() => setCopiedKey(""), 1500);
-                              }}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#E4E4E7] hover:border-[#FF6600]"
-                            >
-                              <Copy className="w-3 h-3" />
-                              {copiedKey === l.keyId ? "Copied" : "Copy"}
-                            </button>
-                            {l.status !== "revoked" && (
-                              <button
-                                type="button"
-                                onClick={() => void revokeLicense(l.keyId)}
-                                className="p-1 text-zinc-400 hover:text-rose-600"
-                                title="Revoke"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
+                    <tbody className="divide-y divide-[#E5E7EB]">
+                      {filteredOrgs.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-10 text-center text-zinc-500">
+                            No workspaces match your current filter.
                           </td>
                         </tr>
-                      ))}
+                      ) : (
+                        filteredOrgs.map((o) => {
+                          const draftSeats = seatDrafts[o.orgId] ?? String(o.license.maxSeats);
+                          return (
+                            <tr key={o.orgId} className="hover:bg-[#F8F9FC]/60 align-top">
+                              <td className="px-4 py-3.5">
+                                <div className="font-bold text-[#09090B]">{o.name}</div>
+                                <div className="flex items-center gap-2 mt-0.5 text-[11px] font-mono">
+                                  <span className="font-bold text-[#FF6600]">{o.inviteCode}</span>
+                                  <span className="text-zinc-400">{o.orgId}</span>
+                                </div>
+                                <div className="text-[11px] text-zinc-400 mt-1 tabular-nums">
+                                  Created {formatShortDate(o.createdAt)} · Step {o.onboardingStep}/4
+                                </div>
+                              </td>
+
+                              <td className="px-4 py-3.5">
+                                <div className="font-medium text-zinc-800">{o.ownerEmail || "--"}</div>
+                                <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                      o.emailVerified
+                                        ? "bg-[#DCFCE7] text-[#15803D] border-emerald-200"
+                                        : "bg-[#FEF3C7] text-[#92400E] border-amber-200"
+                                    }`}
+                                  >
+                                    {o.emailVerified ? (
+                                      <CheckCircle2 className="w-3 h-3" />
+                                    ) : (
+                                      <ShieldAlert className="w-3 h-3" />
+                                    )}
+                                    {o.emailVerified ? "Verified" : "Unverified"}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={busyActionId === `${o.orgId}:force_verify`}
+                                    onClick={() => void runOrgAction(o.orgId, "force_verify")}
+                                    className="px-2 py-0.5 rounded border border-[#E5E7EB] bg-white hover:border-[#FF6600] text-[10px] font-semibold"
+                                  >
+                                    Force Verify
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busyActionId === `${o.orgId}:resend_otp`}
+                                    onClick={() => void runOrgAction(o.orgId, "resend_otp")}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#E5E7EB] bg-white hover:border-[#FF6600] text-[10px] font-semibold"
+                                  >
+                                    <Mail className="w-2.5 h-2.5" /> Resend OTP
+                                  </button>
+                                </div>
+                              </td>
+
+                              <td className="px-4 py-3.5 space-y-1.5">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${subStatusBadge(
+                                      o.license.subscriptionStatus
+                                    )}`}
+                                  >
+                                    {o.license.subscriptionStatus.replace("_", " ")}
+                                  </span>
+                                  <select
+                                    aria-label={`Plan for ${o.name}`}
+                                    value={o.license.plan}
+                                    onChange={(e) =>
+                                      void updateOrgSubscription(o.orgId, {
+                                        plan: e.target.value as "free" | "pro" | "enterprise",
+                                      })
+                                    }
+                                    className="px-1.5 py-0.5 border border-[#E5E7EB] rounded bg-white text-[11px] font-bold uppercase"
+                                  >
+                                    <option value="free">free</option>
+                                    <option value="pro">pro</option>
+                                    <option value="enterprise">enterprise</option>
+                                  </select>
+                                </div>
+                                <div className="text-[11px] text-zinc-500 tabular-nums">
+                                  Trial Ends: <strong className="text-zinc-800">{formatShortDate(o.license.trialEndsAt)}</strong>
+                                </div>
+                                <div className="text-[11px] text-zinc-500 font-mono truncate max-w-[200px]">
+                                  Gumroad: {o.license.gumroadSubscriptionId || o.license.keyId || "--"}
+                                </div>
+                              </td>
+
+                              <td className="px-4 py-3.5 space-y-1.5">
+                                <div className="text-[11px] font-mono tabular-nums text-zinc-700">
+                                  <strong>{o.memberCount}</strong> users · <strong>{o.pairedDeviceCount}</strong> paired ·{" "}
+                                  <span className="text-[#15803D] font-bold">{o.license.paidSeats} paid</span>
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={10000}
+                                    aria-label={`Seat limit for ${o.name}`}
+                                    value={draftSeats}
+                                    onChange={(e) =>
+                                      setSeatDrafts((prev) => ({ ...prev, [o.orgId]: e.target.value }))
+                                    }
+                                    className="w-16 px-2 py-1 border border-[#E5E7EB] rounded text-[11px] font-mono tabular-nums"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={busyActionId === `${o.orgId}:sub`}
+                                    onClick={() =>
+                                      void updateOrgSubscription(o.orgId, {
+                                        maxSeats: Math.max(1, Number(draftSeats || o.license.maxSeats)),
+                                      })
+                                    }
+                                    className="px-2 py-1 rounded bg-[#09090B] text-white text-[10px] font-bold hover:bg-zinc-800"
+                                  >
+                                    Set Limit
+                                  </button>
+                                </div>
+                              </td>
+
+                              <td className="px-4 py-3.5 text-right">
+                                <div className="inline-flex flex-wrap justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={busyActionId === `${o.orgId}:extend_trial`}
+                                    onClick={() => void runOrgAction(o.orgId, "extend_trial", 7)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-[#FEF3C7] text-[#92400E] text-[11px] font-bold hover:bg-amber-200"
+                                  >
+                                    <CalendarPlus className="w-3 h-3" /> +7d Trial
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busyActionId === `${o.orgId}:grant_access`}
+                                    onClick={() => void runOrgAction(o.orgId, "grant_access")}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-[#DCFCE7] text-[#15803D] text-[11px] font-bold hover:bg-emerald-200"
+                                  >
+                                    <ShieldCheck className="w-3 h-3" /> Grant
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busyActionId === `${o.orgId}:revoke_access`}
+                                    onClick={() => void runOrgAction(o.orgId, "revoke_access")}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-[#FEE2E2] text-[#B91C1C] text-[11px] font-bold hover:bg-rose-200"
+                                  >
+                                    <Ban className="w-3 h-3" /> Revoke
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
                     </tbody>
                   </table>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
 
-            {/* Companies Usage Table */}
-            <div className="bg-white border border-[#E4E4E7] rounded-xl overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-[#E4E4E7] font-bold text-sm text-[#09090B]">
-                Registered Companies &amp; Seat Usage ({orgs.length})
+            {/* TAB 2: LICENSE KEYS */}
+            {activeTab === "licenses" && (
+              <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 space-y-4">
+                <h2 className="font-bold text-sm text-[#09090B] flex items-center gap-2">
+                  <KeyRound className="w-4 h-4 text-[#FF6600]" />
+                  {tx("Generate Gumroad / Client License Key (金鑰ID)", "生成订阅金鑰ID", "產生訂閱金鑰ID")}
+                </h2>
+                <form onSubmit={(e) => void createLicenseKey(e)} className="grid grid-cols-1 sm:grid-cols-6 gap-2.5 text-xs">
+                  <input
+                    type="text"
+                    value={customKey}
+                    onChange={(e) => setCustomKey(e.target.value.toUpperCase())}
+                    placeholder="Custom Key (optional)"
+                    className="px-3 py-2 border border-[#E5E7EB] rounded-lg font-mono uppercase sm:col-span-2"
+                  />
+                  <select
+                    value={newPlan}
+                    onChange={(e) => setNewPlan(e.target.value as "free" | "pro" | "enterprise")}
+                    className="px-3 py-2 border border-[#E5E7EB] rounded-lg"
+                  >
+                    <option value="pro">Pro</option>
+                    <option value="enterprise">Enterprise</option>
+                    <option value="free">Free</option>
+                  </select>
+                  <input
+                    type="number"
+                    value={newSeats}
+                    onChange={(e) => setNewSeats(e.target.value)}
+                    placeholder="Max Seats"
+                    className="px-3 py-2 border border-[#E5E7EB] rounded-lg tabular-nums"
+                  />
+                  <input
+                    type="number"
+                    value={newDays}
+                    onChange={(e) => setNewDays(e.target.value)}
+                    placeholder="Days (365)"
+                    className="px-3 py-2 border border-[#E5E7EB] rounded-lg tabular-nums"
+                  />
+                  <button
+                    type="submit"
+                    data-testid="generate-license-btn"
+                    className="inline-flex items-center justify-center gap-1 px-4 py-2 rounded-lg bg-[#FF6600] text-white font-bold hover:bg-[#E55A00]"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Issue Key
+                  </button>
+                </form>
+
+                {licenses.length > 0 && (
+                  <div className="overflow-x-auto border border-[#E5E7EB] rounded-lg">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-[#F8F9FC] uppercase text-zinc-500 border-b border-[#E5E7EB]">
+                        <tr>
+                          <th className="px-4 py-2.5">License Key (金鑰ID)</th>
+                          <th className="px-4 py-2.5">Plan / Seats</th>
+                          <th className="px-4 py-2.5">Status</th>
+                          <th className="px-4 py-2.5">Bound Company</th>
+                          <th className="px-4 py-2.5 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E5E7EB]">
+                        {licenses.map((l) => (
+                          <tr key={l.keyId}>
+                            <td className="px-4 py-2.5 font-mono font-bold text-[#09090B]">{l.keyId}</td>
+                            <td className="px-4 py-2.5 uppercase tabular-nums">
+                              {l.plan} · {l.maxSeats} seats
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                  l.status === "active"
+                                    ? "bg-[#DCFCE7] text-[#15803D]"
+                                    : l.status === "revoked"
+                                      ? "bg-[#FEE2E2] text-[#B91C1C]"
+                                      : "bg-zinc-100 text-zinc-700"
+                                }`}
+                              >
+                                {l.status}
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5 text-zinc-600">{l.assignedOrgName || "--"}</td>
+                            <td className="px-4 py-2.5 text-right space-x-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void navigator.clipboard.writeText(l.keyId);
+                                  setCopiedKey(l.keyId);
+                                  setTimeout(() => setCopiedKey(""), 1500);
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#E5E7EB] hover:border-[#FF6600]"
+                              >
+                                <Copy className="w-3 h-3" />
+                                {copiedKey === l.keyId ? "Copied" : "Copy"}
+                              </button>
+                              {l.status !== "revoked" && (
+                                <button
+                                  type="button"
+                                  onClick={() => void revokeLicense(l.keyId)}
+                                  className="p-1 text-zinc-400 hover:text-rose-600"
+                                  title="Revoke"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#FAFAFA] uppercase text-zinc-500 border-b border-[#E4E4E7]">
-                    <tr>
-                      <th className="px-5 py-3">Company</th>
-                      <th className="px-5 py-3">Company ID</th>
-                      <th className="px-5 py-3">Owner</th>
-                      <th className="px-5 py-3">Seats / Paired</th>
-                      <th className="px-5 py-3">Rules</th>
-                      <th className="px-5 py-3">Subscription Plan</th>
-                      <th className="px-5 py-3">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E4E4E7]">
-                    {orgs.map((o) => (
-                      <tr key={o.orgId} className="hover:bg-[#FAFAFA]">
-                        <td className="px-5 py-3 font-bold text-[#09090B]">{o.name}</td>
-                        <td className="px-5 py-3 font-mono font-bold text-[#FF6600]">{o.inviteCode}</td>
-                        <td className="px-5 py-3 text-zinc-600">{o.ownerEmail || "--"}</td>
-                        <td className="px-5 py-3 font-mono">
-                          {o.memberCount} seats · <strong>{o.pairedDeviceCount}</strong> paired
-                        </td>
-                        <td className="px-5 py-3 font-mono">
-                          v{o.rulesVersion} ({o.rulesCount})
-                        </td>
-                        <td className="px-5 py-3">
-                          <select
-                            value={o.license.plan}
-                            onChange={(e) =>
-                              void updateOrgPlan(o.orgId, {
-                                plan: e.target.value as "free" | "pro" | "enterprise",
-                              })
-                            }
-                            className="px-2 py-1 border border-[#E4E4E7] rounded bg-white uppercase font-semibold"
-                          >
-                            <option value="free">free</option>
-                            <option value="pro">pro</option>
-                            <option value="enterprise">enterprise</option>
-                          </select>
-                        </td>
-                        <td className="px-5 py-3">
-                          <select
-                            value={o.license.status}
-                            onChange={(e) =>
-                              void updateOrgPlan(o.orgId, {
-                                status: e.target.value as "active" | "suspended",
-                              })
-                            }
-                            className={`px-2 py-1 border border-[#E4E4E7] rounded font-semibold ${
-                              o.license.status === "active"
-                                ? "bg-emerald-50 text-emerald-700"
-                                : "bg-rose-50 text-rose-700"
-                            }`}
-                          >
-                            <option value="active">active</option>
-                            <option value="suspended">suspended</option>
-                          </select>
-                        </td>
-                      </tr>
+            )}
+
+            {/* TAB 3: WEBHOOK & AUTH AUDIT LOG */}
+            {activeTab === "audit" && (
+              <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden shadow-xs">
+                <div className="p-4 border-b border-[#E5E7EB] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="relative flex-1 max-w-md">
+                    <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={auditSearch}
+                      onChange={(e) => setAuditSearch(e.target.value)}
+                      data-testid="admin-audit-search"
+                      placeholder="Filter audit events by email, orgId, or webhook type..."
+                      className="w-full pl-9 pr-3 py-2 border border-[#E5E7EB] rounded-lg text-xs focus:border-[#FF6600] outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold">
+                    {(["all", "gumroad", "auth", "admin"] as AuditFilter[]).map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setAuditFilter(c)}
+                        className={`px-2.5 py-1.5 rounded-lg border uppercase ${
+                          auditFilter === c
+                            ? "bg-[#09090B] text-white border-[#09090B]"
+                            : "bg-white text-zinc-600 border-[#E5E7EB] hover:border-[#FF6600]"
+                        }`}
+                      >
+                        {c}
+                      </button>
                     ))}
-                  </tbody>
-                </table>
+                  </div>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#F8F9FC] uppercase text-[11px] text-zinc-500 border-b border-[#E5E7EB]">
+                      <tr>
+                        <th className="px-4 py-3">Timestamp</th>
+                        <th className="px-4 py-3">Category</th>
+                        <th className="px-4 py-3">Event</th>
+                        <th className="px-4 py-3">Target</th>
+                        <th className="px-4 py-3">Summary</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5E7EB]">
+                      {filteredAudit.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-10 text-center text-zinc-500">
+                            No audit events logged yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredAudit.map((ev) => (
+                          <tr key={ev.id} className="hover:bg-[#F8F9FC]/60">
+                            <td className="px-4 py-2.5 font-mono text-[11px] text-zinc-500 tabular-nums whitespace-nowrap">
+                              {formatDateTime(ev.ts)}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                  ev.category === "gumroad"
+                                    ? "bg-[#FFF3EB] text-[#FF6600]"
+                                    : ev.category === "auth"
+                                      ? "bg-[#E0E7FF] text-[#4338CA]"
+                                      : "bg-zinc-100 text-zinc-700"
+                                }`}
+                              >
+                                {ev.category}
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5 font-mono font-bold text-[#09090B]">
+                              {ev.event}
+                            </td>
+                            <td className="px-4 py-2.5 font-mono text-[11px] text-zinc-600">
+                              {ev.email || ev.orgId || "--"}
+                            </td>
+                            <td className="px-4 py-2.5 text-zinc-700">{ev.summary}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         )}
       </main>

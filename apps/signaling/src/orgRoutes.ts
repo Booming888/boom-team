@@ -1,6 +1,7 @@
 import {
   ActivateLicenseReqSchema,
   AdminLicenseCreateSchema,
+  AdminOrgActionSchema,
   AdminOrgSubPatchSchema,
   AuthLoginReqSchema,
   DEFAULT_APP_CATALOG,
@@ -14,10 +15,67 @@ import {
   OrgMember,
   PairDeviceReqSchema,
   SendOtpReqSchema,
+  SubscriptionStatus,
   TrackingPolicySchema,
 } from "@pulselite/protocol";
-import { authenticateRequest, hashPassword, signJwt, verifyPassword } from "./auth.js";
+import {
+  authenticateRequest,
+  hashPassword,
+  isEmailInAdminList,
+  signJwt,
+  verifyPassword,
+} from "./auth.js";
+import { sendVerificationOtpEmail } from "./email.js";
 import { Env, jsonResponse } from "./env.js";
+
+const OTP_COOLDOWN_SEC = 60;
+const OTP_EXPIRY_SEC = 600;
+const OTP_MAX_ATTEMPTS = 5;
+const AUDIT_LOG_KEY = "audit:events";
+const AUDIT_LOG_MAX = 150;
+
+export interface AuditEventRecord {
+  id: string;
+  ts: number;
+  category: "auth" | "gumroad" | "admin";
+  event: string;
+  orgId?: string;
+  email?: string;
+  summary: string;
+  meta?: Record<string, string | number | boolean | null>;
+}
+
+function getTrialDays(env: Env): number {
+  const n = Number(env.TRIAL_DAYS);
+  if (!Number.isFinite(n) || n < 1) return 7;
+  return Math.min(365, Math.floor(n));
+}
+
+async function readAuditEvents(env: Env): Promise<AuditEventRecord[]> {
+  const raw = await env.ORG_CONFIG_KV.get(AUDIT_LOG_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as AuditEventRecord[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function appendAuditEvent(
+  env: Env,
+  entry: Omit<AuditEventRecord, "id" | "ts">
+): Promise<void> {
+  const now = Math.floor(Date.now() / 1000);
+  const existing = await readAuditEvents(env);
+  const next: AuditEventRecord = {
+    id: shortId("evt"),
+    ts: now,
+    ...entry,
+  };
+  const updated = [next, ...existing].slice(0, AUDIT_LOG_MAX);
+  await env.ORG_CONFIG_KV.put(AUDIT_LOG_KEY, JSON.stringify(updated));
+}
 
 function clampSeatQuantity(raw: unknown, fallback = 1): number {
   const n = Number(raw);
@@ -72,6 +130,33 @@ function isMasterAdmin(req: Request, env: Env): boolean {
   return constantTimeEqual(provided, expected);
 }
 
+async function authorizeSuperAdmin(
+  req: Request,
+  env: Env
+): Promise<{ authorized: boolean; actor: string }> {
+  if (isMasterAdmin(req, env)) {
+    return { authorized: true, actor: "master_secret" };
+  }
+  const claims = await authenticateRequest(req, env);
+  if (!claims) return { authorized: false, actor: "" };
+  if (claims.isSuperAdmin || isEmailInAdminList(claims.email, env)) {
+    return { authorized: true, actor: claims.email };
+  }
+  const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(claims.orgId));
+  if (rawOrg) {
+    try {
+      const org = OrgConfigSchema.parse(JSON.parse(rawOrg));
+      const member = org.members.find((m) => m.id === claims.sub);
+      if (member?.isSuperAdmin) {
+        return { authorized: true, actor: member.email || claims.email };
+      }
+    } catch {
+      // ignore malformed org
+    }
+  }
+  return { authorized: false, actor: "" };
+}
+
 async function sha256Hex(input: string): Promise<string> {
   const bytes = new TextEncoder().encode(input);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
@@ -121,77 +206,62 @@ async function checkRateLimit(
 interface StoredOtpRecord {
   email: string;
   salt: string;
-  codeHash: string;
-  attempts: number;
+  verification_code_hash: string;
+  verification_attempts: number;
   sentAt: number;
-  expiresAt: number;
+  verification_expires_at: number;
+  // Legacy field compatibility for in-flight OTPs during rollout
+  codeHash?: string;
+  attempts?: number;
+  expiresAt?: number;
 }
 
 function otpKvKey(email: string): string {
   return `otp:${email.trim().toLowerCase()}`;
 }
 
-function randomFourDigitOtp(): string {
-  const num = crypto.getRandomValues(new Uint32Array(1))[0] % 9000;
-  return String(1000 + num);
+function randomSixDigitOtp(): string {
+  const num = crypto.getRandomValues(new Uint32Array(1))[0] % 900000;
+  return String(100000 + num);
 }
 
-async function sendOtpEmail(
-  env: Env,
-  toEmail: string,
-  code: string,
-  lang: string
-): Promise<{ delivered: boolean; provider: "resend" | "preview" }> {
-  if (!env.RESEND_API_KEY) {
-    return { delivered: false, provider: "preview" };
+function deriveSubscriptionStatus(lic: LicenseInfo | undefined): SubscriptionStatus {
+  if (!lic) return "trial";
+  if (lic.subscriptionStatus) return lic.subscriptionStatus;
+  if (lic.status === "suspended") return "cancelled";
+  return lic.plan === "free" ? "trial" : "active";
+}
+
+function parseGumroadPayload(rawBody: string, contentType: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const isJson =
+    contentType.toLowerCase().includes("application/json") ||
+    rawBody.trim().startsWith("{");
+  if (isJson) {
+    try {
+      const parsed = JSON.parse(rawBody) as Record<string, unknown>;
+      for (const [k, v] of Object.entries(parsed)) {
+        if (v !== null && typeof v === "object" && !Array.isArray(v)) {
+          for (const [nk, nv] of Object.entries(v as Record<string, unknown>)) {
+            if (nv !== null && nv !== undefined) {
+              out[`${k}[${nk}]`] = String(nv);
+              if (!(nk in out)) out[nk] = String(nv);
+            }
+          }
+        } else if (v !== null && v !== undefined) {
+          out[k] = String(v);
+        }
+      }
+      return out;
+    } catch {
+      // Fallback to form-urlencoded below
+    }
   }
-  const fromEmail = env.RESEND_FROM_EMAIL || "BOOM TEAM <onboarding@resend.dev>";
-  const subject =
-    lang === "zh-CN"
-      ? `【BOOM TEAM】您的 4 位邮箱验证码：${code}`
-      : lang === "zh-TW"
-        ? `【BOOM TEAM】您的 4 位信箱驗證碼：${code}`
-        : `Your BOOM TEAM 4-digit verification code: ${code}`;
-
-  const heading =
-    lang === "zh-CN"
-      ? "验证您的公司管理员邮箱"
-      : lang === "zh-TW"
-        ? "驗證您的公司管理員信箱"
-        : "Verify your Company Admin Email";
-  const bodyNote =
-    lang === "zh-CN"
-      ? "请输入以下 4 位验证码以完成 BOOM TEAM 公司账号创建（10 分钟内有效）："
-      : lang === "zh-TW"
-        ? "請輸入以下 4 位驗證碼以完成 BOOM TEAM 公司帳號建立（10 分鐘內有效）："
-        : "Enter this 4-digit code to finish creating your BOOM TEAM company workspace (valid for 10 minutes):";
-
-  const html = `
-    <div style="font-family:Inter,Arial,sans-serif;max-width:460px;margin:0 auto;padding:24px;border:1px solid #e4e4e7;border-radius:16px;background:#ffffff;">
-      <div style="font-weight:900;font-size:16px;color:#09090b;">BOOM TEAM <span style="color:#ff6600;">by BOOM TECH</span></div>
-      <h2 style="font-size:18px;color:#09090b;margin:16px 0 8px;">${heading}</h2>
-      <p style="font-size:13px;color:#52525b;line-height:1.6;">${bodyNote}</p>
-      <div style="margin:20px 0;padding:16px;text-align:center;background:#09090b;color:#ff6600;font-size:32px;font-weight:900;letter-spacing:10px;border-radius:12px;font-family:monospace;">
-        ${code}
-      </div>
-      <p style="font-size:11px;color:#a1a1aa;">If you did not request this code, you can safely ignore this email.</p>
-    </div>
-  `;
-
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${env.RESEND_API_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from: fromEmail,
-      to: [toEmail],
-      subject,
-      html,
-    }),
+  const params = new URLSearchParams(rawBody);
+  params.forEach((value, key) => {
+    out[key] = value;
   });
-  return { delivered: res.ok, provider: "resend" };
+  return out;
 }
 
 function randomLicenseKey(): string {
@@ -258,33 +328,46 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     const existingOtpRaw = await env.ORG_CONFIG_KV.get(otpKvKey(email));
     if (existingOtpRaw) {
       const prev = JSON.parse(existingOtpRaw) as StoredOtpRecord;
-      if (now - prev.sentAt < 45) {
+      if (now - prev.sentAt < OTP_COOLDOWN_SEC) {
         return respond(
-          { ok: false, error: `Please wait ${45 - (now - prev.sentAt)}s before requesting another code.` },
+          {
+            ok: false,
+            error: `Please wait ${OTP_COOLDOWN_SEC - (now - prev.sentAt)}s before requesting another code.`,
+          },
           429
         );
       }
     }
 
-    const code = randomFourDigitOtp();
+    const code = randomSixDigitOtp();
     const salt = shortId("otp");
     const codeHash = await sha256Hex(`${salt}:${code}`);
     const rec: StoredOtpRecord = {
       email,
       salt,
-      codeHash,
-      attempts: 0,
+      verification_code_hash: codeHash,
+      verification_attempts: 0,
       sentAt: now,
-      expiresAt: now + 600,
+      verification_expires_at: now + OTP_EXPIRY_SEC,
     };
-    await env.ORG_CONFIG_KV.put(otpKvKey(email), JSON.stringify(rec), { expirationTtl: 600 });
+    await env.ORG_CONFIG_KV.put(otpKvKey(email), JSON.stringify(rec), {
+      expirationTtl: OTP_EXPIRY_SEC,
+    });
 
-    const delivery = await sendOtpEmail(env, email, code, lang);
+    const delivery = await sendVerificationOtpEmail(env, email, code, lang);
+    await appendAuditEvent(env, {
+      category: "auth",
+      event: "otp_sent",
+      email,
+      summary: `6-digit OTP issued via ${delivery.provider} (${delivery.delivered ? "delivered" : "preview/fallback"})`,
+      meta: { provider: delivery.provider, delivered: delivery.delivered },
+    });
+
     return respond({
       ok: true,
       delivery: delivery.provider,
       emailDelivered: delivery.delivered,
-      cooldownSec: 45,
+      cooldownSec: OTP_COOLDOWN_SEC,
       ...(delivery.provider === "preview" ? { previewCode: code } : {}),
     });
   }
@@ -319,20 +402,37 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     }
     const otpRec = JSON.parse(rawOtp) as StoredOtpRecord;
     const nowOtp = Math.floor(Date.now() / 1000);
-    if (otpRec.expiresAt < nowOtp) {
+    const otpExpiresAt = otpRec.verification_expires_at ?? otpRec.expiresAt ?? 0;
+    const otpAttempts = otpRec.verification_attempts ?? otpRec.attempts ?? 0;
+    const storedHash = otpRec.verification_code_hash ?? otpRec.codeHash ?? "";
+
+    if (otpExpiresAt < nowOtp) {
       await env.ORG_CONFIG_KV.delete(otpKvKey(email));
       return respond({ ok: false, error: "Verification code expired. Please request a new code." }, 400);
     }
-    if (otpRec.attempts >= 5) {
+    if (otpAttempts >= OTP_MAX_ATTEMPTS) {
       return respond({ ok: false, error: "Too many incorrect codes. Please request a new code." }, 429);
     }
     const expectedHash = await sha256Hex(`${otpRec.salt}:${otpCode}`);
-    if (!constantTimeEqual(expectedHash, otpRec.codeHash)) {
-      otpRec.attempts += 1;
-      await env.ORG_CONFIG_KV.put(otpKvKey(email), JSON.stringify(otpRec), {
-        expirationTtl: Math.max(60, otpRec.expiresAt - nowOtp),
+    if (!constantTimeEqual(expectedHash, storedHash)) {
+      const nextRec: StoredOtpRecord = {
+        email: otpRec.email,
+        salt: otpRec.salt,
+        verification_code_hash: storedHash,
+        verification_attempts: otpAttempts + 1,
+        sentAt: otpRec.sentAt,
+        verification_expires_at: otpExpiresAt,
+      };
+      await env.ORG_CONFIG_KV.put(otpKvKey(email), JSON.stringify(nextRec), {
+        expirationTtl: Math.max(60, otpExpiresAt - nowOtp),
       });
-      return respond({ ok: false, error: "Incorrect 4-digit verification code." }, 400);
+      await appendAuditEvent(env, {
+        category: "auth",
+        event: "otp_failed",
+        email,
+        summary: `Invalid 6-digit OTP attempt (${nextRec.verification_attempts}/${OTP_MAX_ATTEMPTS})`,
+      });
+      return respond({ ok: false, error: "Incorrect 6-digit verification code." }, 400);
     }
     await env.ORG_CONFIG_KV.delete(otpKvKey(email));
 
@@ -350,6 +450,10 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     const orgId = shortId("org");
     const memberId = shortId("usr");
     const now = Math.floor(Date.now() / 1000);
+    const trialDays = getTrialDays(env);
+    const trialEndsAt = now + trialDays * 86400;
+    const expectedSeats = clampSeatQuantity(parsedBody.data.expectedSeats, 5);
+    const isSuperAdmin = isEmailInAdminList(email, env);
 
     const owner: OrgMember = {
       id: memberId,
@@ -359,6 +463,8 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       role: "owner",
       teamId: "default",
       joinedAt: now,
+      emailVerifiedAt: now,
+      ...(isSuperAdmin ? { isSuperAdmin: true } : {}),
     };
 
     const config: OrgConfig = {
@@ -366,13 +472,19 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       name: orgName,
       inviteCode,
       setupCompleted: false,
+      expectedSeats,
+      onboardingStep: 1,
+      onboardingCompletedAt: null,
       rulesVersion: 1,
       license: {
         keyId: "",
         plan: "free",
         status: "active",
-        maxSeats: 25,
-        expiresAt: now + 7 * 86400, // 7-day free trial; billing starts Day 8 via Gumroad
+        subscriptionStatus: "trial",
+        maxSeats: Math.max(25, expectedSeats),
+        paidSeats: 0,
+        trialEndsAt,
+        expiresAt: trialEndsAt,
         activatedAt: now,
       },
       policy: TrackingPolicySchema.parse({}),
@@ -415,6 +527,15 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       env.ORG_CONFIG_KV.put(userKvKey(email), JSON.stringify(authRec)),
     ]);
 
+    await appendAuditEvent(env, {
+      category: "auth",
+      event: "org_created",
+      orgId,
+      email,
+      summary: `Workspace "${orgName}" (${inviteCode}) verified via 6-digit OTP; ${trialDays}-day trial started`,
+      meta: { expectedSeats, trialDays },
+    });
+
     const token = await signJwt(
       {
         sub: memberId,
@@ -423,6 +544,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         displayName,
         role: "owner",
         teamId: "default",
+        ...(isSuperAdmin ? { isSuperAdmin: true } : {}),
       },
       env
     );
@@ -533,6 +655,10 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       return respond({ ok: false, error: "Member removed from workspace." }, 403);
     }
 
+    // Legacy accounts without emailVerifiedAt (undefined) are grandfathered seamlessly.
+    const isSuperAdmin = Boolean(member.isSuperAdmin || isEmailInAdminList(member.email, env));
+    const responseMember: OrgMember = isSuperAdmin ? { ...member, isSuperAdmin: true } : member;
+
     const token = await signJwt(
       {
         sub: member.id,
@@ -541,11 +667,12 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         displayName: member.displayName,
         role: member.role,
         teamId: member.teamId,
+        ...(isSuperAdmin ? { isSuperAdmin: true } : {}),
       },
       env
     );
 
-    return respond({ ok: true, token, member, config });
+    return respond({ ok: true, token, member: responseMember, config });
   }
 
   if (path === "/api/org/pair-device" && req.method === "POST") {
@@ -680,6 +807,12 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       ...current,
       name: body.name ?? current.name,
       setupCompleted: body.setupCompleted ?? current.setupCompleted,
+      expectedSeats: body.expectedSeats ?? current.expectedSeats,
+      onboardingStep: body.onboardingStep ?? current.onboardingStep,
+      onboardingCompletedAt:
+        body.onboardingCompletedAt !== undefined
+          ? body.onboardingCompletedAt
+          : current.onboardingCompletedAt,
       rulesVersion: body.rulesVersion ?? current.rulesVersion ?? 1,
       policy: body.policy ?? current.policy,
       teams: body.teams ?? current.teams,
@@ -784,7 +917,9 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         keyId: lic.keyId,
         plan: lic.plan,
         status: "active",
+        subscriptionStatus: lic.plan === "free" ? "trial" : "active",
         maxSeats: clampSeatQuantity(lic.maxSeats, 25),
+        paidSeats: lic.plan === "free" ? 0 : clampSeatQuantity(lic.maxSeats, 25),
         expiresAt: lic.expiresAt,
         activatedAt: now,
       };
@@ -841,7 +976,9 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
           keyId,
           plan,
           status: "active",
+          subscriptionStatus: "active",
           maxSeats,
+          paidSeats: maxSeats,
           expiresAt: null,
           activatedAt: now,
         };
@@ -920,50 +1057,237 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
 
   if (path === "/api/webhooks/gumroad" && req.method === "POST") {
     const rawBody = await req.text();
-    const params = new URLSearchParams(rawBody);
-    const productId = params.get("product_id") || "";
-    const keyId = (params.get("license_key") || "").trim().toUpperCase();
-    if (!keyId || (env.GUMROAD_PRODUCT_ID && productId !== env.GUMROAD_PRODUCT_ID)) {
-      return respond({ ok: false, error: "Ignored" }, 200);
+    const payload = parseGumroadPayload(rawBody, req.headers.get("Content-Type") || "");
+    const now = Math.floor(Date.now() / 1000);
+
+    const sellerId = (payload["seller_id"] || "").trim();
+    if (env.GUMROAD_SELLER_ID && !constantTimeEqual(sellerId, env.GUMROAD_SELLER_ID)) {
+      await appendAuditEvent(env, {
+        category: "gumroad",
+        event: "webhook_rejected_seller",
+        summary: `Rejected Gumroad webhook: seller_id mismatch`,
+        meta: { providedSellerId: sellerId || "missing" },
+      });
+      return respond({ ok: false, error: "Invalid Gumroad seller_id." }, 403);
     }
-    const rawLic = await env.ORG_CONFIG_KV.get(licenseKvKey(keyId));
-    if (!rawLic) return respond({ ok: true, status: "unassigned" });
-    const lic = JSON.parse(rawLic) as IssuedLicenseRecord;
-    const refunded = params.get("refunded") === "true" || params.get("chargebacked") === "true";
-    const ended = Boolean(params.get("ended_at") || params.get("subscription_ended_at"));
-    const qty = clampSeatQuantity(params.get("quantity"), lic.maxSeats || 1);
-    lic.maxSeats = qty;
-    lic.status = refunded || ended ? "revoked" : "active";
-    await env.ORG_CONFIG_KV.put(licenseKvKey(keyId), JSON.stringify(lic));
-    if (lic.assignedOrgId) {
-      const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(lic.assignedOrgId));
-      if (rawOrg) {
-        const config = OrgConfigSchema.parse(JSON.parse(rawOrg));
-        if (config.license) {
-          config.license.maxSeats = qty;
-          config.license.status = refunded || ended ? "suspended" : "active";
-          config.updatedAt = Math.floor(Date.now() / 1000);
-          await env.ORG_CONFIG_KV.put(orgKvKey(config.orgId), JSON.stringify(config));
+
+    const productId = (payload["product_id"] || "").trim();
+    if (env.GUMROAD_PRODUCT_ID && productId && productId !== env.GUMROAD_PRODUCT_ID) {
+      await appendAuditEvent(env, {
+        category: "gumroad",
+        event: "webhook_ignored_product",
+        summary: `Ignored Gumroad webhook for unrelated product_id ${productId}`,
+      });
+      return respond({ ok: false, error: "Ignored product_id" }, 200);
+    }
+
+    const keyId = (payload["license_key"] || "").trim().toUpperCase();
+    const buyerEmail = (payload["email"] || payload["purchaser_email"] || "").trim().toLowerCase();
+    const workspaceHint = (
+      payload["workspace_id"] ||
+      payload["url_params[workspace_id]"] ||
+      payload["custom_fields[workspace_id]"] ||
+      payload["org_id"] ||
+      ""
+    ).trim();
+    const subscriptionId = (payload["subscription_id"] || "").trim();
+    const resourceName = (payload["resource_name"] || payload["event"] || "").trim().toLowerCase();
+    const variantStr = (payload["variants"] || payload["tier"] || "").toLowerCase();
+
+    const isRefunded =
+      payload["refunded"] === "true" ||
+      payload["chargebacked"] === "true" ||
+      resourceName === "refund" ||
+      resourceName === "refunded" ||
+      resourceName === "dispute" ||
+      resourceName === "chargeback";
+    const isPaymentFailed =
+      resourceName === "payment_failed" ||
+      resourceName === "subscription_failed" ||
+      Boolean(payload["subscription_failed_at"]);
+    const isEnded =
+      resourceName === "subscription_ended" ||
+      Boolean(payload["ended_at"] || payload["subscription_ended_at"]);
+    const isCancelled =
+      resourceName === "subscription_cancelled" ||
+      payload["cancelled"] === "true" ||
+      Boolean(payload["subscription_cancelled_at"]);
+
+    // 3-tier workspace matching: workspace_id -> license_key -> buyer email
+    let targetOrgId: string | null = null;
+    if (workspaceHint) {
+      const directOrg = await env.ORG_CONFIG_KV.get(orgKvKey(workspaceHint));
+      if (directOrg) {
+        targetOrgId = workspaceHint;
+      } else {
+        const mappedOrgId = await env.ORG_CONFIG_KV.get(inviteKvKey(workspaceHint));
+        if (mappedOrgId) targetOrgId = mappedOrgId;
+      }
+    }
+
+    let existingLic: IssuedLicenseRecord | null = null;
+    if (keyId) {
+      const rawLic = await env.ORG_CONFIG_KV.get(licenseKvKey(keyId));
+      if (rawLic) {
+        existingLic = JSON.parse(rawLic) as IssuedLicenseRecord;
+        if (!targetOrgId && existingLic.assignedOrgId) {
+          targetOrgId = existingLic.assignedOrgId;
         }
       }
     }
-    return respond({ ok: true });
+
+    if (!targetOrgId && buyerEmail) {
+      const rawUser = await env.ORG_CONFIG_KV.get(userKvKey(buyerEmail));
+      if (rawUser) {
+        try {
+          const authRec = JSON.parse(rawUser) as StoredAuthRecord;
+          if (authRec.orgId) targetOrgId = authRec.orgId;
+        } catch {
+          // ignore malformed user record
+        }
+      }
+    }
+
+    const eventLabel =
+      resourceName ||
+      (isRefunded
+        ? "refunded"
+        : isPaymentFailed
+          ? "payment_failed"
+          : isEnded
+            ? "subscription_ended"
+            : isCancelled
+              ? "subscription_cancelled"
+              : "sale");
+
+    if (!targetOrgId && !existingLic) {
+      await appendAuditEvent(env, {
+        category: "gumroad",
+        event: eventLabel,
+        email: buyerEmail || undefined,
+        summary: `Unmatched Gumroad webhook (${eventLabel}) — no matching workspace_id, license_key, or email`,
+        meta: {
+          workspaceHint: workspaceHint || null,
+          keyId: keyId || null,
+          subscriptionId: subscriptionId || null,
+        },
+      });
+      return respond({ ok: true, status: "unassigned" });
+    }
+
+    let fallbackSeats = existingLic?.maxSeats || 1;
+    let targetOrg: OrgConfig | null = null;
+    if (targetOrgId) {
+      const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(targetOrgId));
+      if (rawOrg) {
+        targetOrg = OrgConfigSchema.parse(JSON.parse(rawOrg));
+        fallbackSeats = targetOrg.license?.paidSeats || targetOrg.license?.maxSeats || fallbackSeats;
+      }
+    }
+
+    const qty = clampSeatQuantity(payload["quantity"], fallbackSeats);
+    const plan: "pro" | "enterprise" =
+      variantStr.includes("enterprise") || variantStr.includes("intelligence")
+        ? "enterprise"
+        : "pro";
+
+    let nextSubStatus: SubscriptionStatus = "active";
+    let nextLicenseStatus: "active" | "suspended" = "active";
+    let nextPaidSeats = qty;
+
+    if (isRefunded || isEnded) {
+      nextSubStatus = "cancelled";
+      nextLicenseStatus = "suspended";
+      nextPaidSeats = 0;
+    } else if (isPaymentFailed) {
+      nextSubStatus = "past_due";
+      nextLicenseStatus = "suspended";
+    } else if (isCancelled) {
+      nextSubStatus = "cancelled";
+      nextLicenseStatus = "suspended";
+      nextPaidSeats = 0;
+    }
+
+    if (keyId) {
+      const updatedLic: IssuedLicenseRecord = existingLic
+        ? {
+            ...existingLic,
+            maxSeats: qty,
+            status: nextLicenseStatus === "suspended" ? "revoked" : "active",
+            assignedOrgId: targetOrg?.orgId ?? existingLic.assignedOrgId,
+            assignedOrgName: targetOrg?.name ?? existingLic.assignedOrgName,
+            gumroadOrderId: payload["sale_id"] || subscriptionId || existingLic.gumroadOrderId,
+          }
+        : {
+            keyId,
+            plan,
+            maxSeats: qty,
+            status: nextLicenseStatus === "suspended" ? "revoked" : "active",
+            assignedOrgId: targetOrg?.orgId ?? null,
+            assignedOrgName: targetOrg?.name ?? null,
+            gumroadOrderId: payload["sale_id"] || subscriptionId || undefined,
+            createdAt: now,
+            expiresAt: null,
+          };
+      await env.ORG_CONFIG_KV.put(licenseKvKey(keyId), JSON.stringify(updatedLic));
+    }
+
+    if (targetOrg) {
+      const cur = targetOrg.license;
+      targetOrg.license = {
+        keyId: keyId || cur?.keyId || "",
+        plan: nextLicenseStatus === "active" ? plan : (cur?.plan ?? plan),
+        status: nextLicenseStatus,
+        subscriptionStatus: nextSubStatus,
+        maxSeats: nextPaidSeats > 0 ? nextPaidSeats : (cur?.maxSeats ?? qty),
+        paidSeats: nextPaidSeats,
+        trialEndsAt: cur?.trialEndsAt ?? null,
+        gumroadSubscriptionId: subscriptionId || cur?.gumroadSubscriptionId || undefined,
+        expiresAt: nextLicenseStatus === "active" ? null : (cur?.expiresAt ?? now),
+        activatedAt: cur?.activatedAt ?? now,
+      };
+      targetOrg.updatedAt = now;
+      await env.ORG_CONFIG_KV.put(orgKvKey(targetOrg.orgId), JSON.stringify(targetOrg));
+    }
+
+    await appendAuditEvent(env, {
+      category: "gumroad",
+      event: eventLabel,
+      orgId: targetOrg?.orgId,
+      email: buyerEmail || undefined,
+      summary: `Gumroad ${eventLabel} processed -> status=${nextSubStatus}, paidSeats=${nextPaidSeats}`,
+      meta: {
+        keyId: keyId || null,
+        subscriptionId: subscriptionId || null,
+        paidSeats: nextPaidSeats,
+      },
+    });
+
+    return respond({
+      ok: true,
+      event: eventLabel,
+      orgId: targetOrg?.orgId ?? null,
+      subscriptionStatus: nextSubStatus,
+      paidSeats: nextPaidSeats,
+    });
   }
 
-  // Master Developer Admin Routes
+  // Super Admin Control Panel Routes (Dual-gated: X-Admin-Secret OR ADMIN_EMAILS/isSuperAdmin JWT)
   if (path.startsWith("/api/admin/")) {
-    const allowed = await checkRateLimit(env, "admin", ip, 40, 600);
+    const allowed = await checkRateLimit(env, "admin", ip, 60, 600);
     if (!allowed) {
       return respond({ ok: false, error: "Too many admin requests." }, 429);
     }
-    if (!isMasterAdmin(req, env)) {
-      return respond({ ok: false, error: "Invalid Master Admin secret." }, 403);
+    const adminAuth = await authorizeSuperAdmin(req, env);
+    if (!adminAuth.authorized) {
+      return respond({ ok: false, error: "Super Admin access required." }, 403);
     }
 
     if (path === "/api/admin/overview" && req.method === "GET") {
-      const [orgList, licList] = await Promise.all([
+      const [orgList, licList, auditLogs] = await Promise.all([
         env.ORG_CONFIG_KV.list({ prefix: "org:" }),
         env.ORG_CONFIG_KV.list({ prefix: "license:" }),
+        readAuditEvents(env),
       ]);
 
       const orgValues = await Promise.all(
@@ -978,22 +1302,40 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         .map((raw) => {
           const c = OrgConfigSchema.parse(JSON.parse(raw));
           const pairedDevices = c.members.filter((m) => Boolean(m.deviceId)).length;
+          const owner = c.members.find((m) => m.role === "owner") ?? c.members[0];
+          const lic = c.license ?? {
+            keyId: "",
+            plan: "free" as const,
+            status: "active" as const,
+            maxSeats: 25,
+            expiresAt: null,
+          };
+          const subscriptionStatus = deriveSubscriptionStatus(lic);
+          const trialEndsAt = lic.trialEndsAt ?? (lic.plan === "free" ? lic.expiresAt : null);
+          const paidSeats = lic.paidSeats ?? (lic.plan !== "free" && lic.status === "active" ? lic.maxSeats : 0);
+
           return {
             orgId: c.orgId,
             name: c.name,
             inviteCode: c.inviteCode,
             setupCompleted: Boolean(c.setupCompleted),
+            expectedSeats: c.expectedSeats ?? c.members.length,
+            onboardingStep: c.onboardingStep ?? (c.setupCompleted ? 4 : 1),
+            onboardingCompletedAt: c.onboardingCompletedAt ?? null,
             rulesVersion: c.rulesVersion ?? 1,
             rulesCount: c.appRules.length,
             memberCount: c.members.length,
             pairedDeviceCount: pairedDevices,
-            ownerEmail: c.members.find((m) => m.role === "owner")?.email || "",
-            license: c.license ?? {
-              keyId: "",
-              plan: "free",
-              status: "active",
-              maxSeats: 100,
-              expiresAt: null,
+            ownerEmail: owner?.email || "",
+            ownerName: owner?.displayName || "",
+            emailVerified: owner ? owner.emailVerifiedAt !== null : true,
+            emailVerifiedAt: owner?.emailVerifiedAt ?? null,
+            license: {
+              ...lic,
+              subscriptionStatus,
+              trialEndsAt,
+              paidSeats,
+              gumroadSubscriptionId: lic.gumroadSubscriptionId ?? null,
             },
             createdAt: c.createdAt ?? c.updatedAt,
             updatedAt: c.updatedAt,
@@ -1006,7 +1348,152 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         .map((raw) => JSON.parse(raw) as IssuedLicenseRecord)
         .sort((a, b) => b.createdAt - a.createdAt);
 
-      return respond({ ok: true, organizations, licenses });
+      return respond({
+        ok: true,
+        actor: adminAuth.actor,
+        organizations,
+        licenses,
+        auditLogs,
+      });
+    }
+
+    if (path === "/api/admin/org-action" && req.method === "POST") {
+      const parsedBody = AdminOrgActionSchema.safeParse(await req.json().catch(() => null));
+      if (!parsedBody.success) {
+        return respond({ ok: false, error: formatZodError(parsedBody.error) }, 400);
+      }
+      const { orgId, action, days } = parsedBody.data;
+      const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(orgId));
+      if (!rawOrg) return respond({ ok: false, error: "Organization not found" }, 404);
+      const config = OrgConfigSchema.parse(JSON.parse(rawOrg));
+      const now = Math.floor(Date.now() / 1000);
+      const owner = config.members.find((m) => m.role === "owner") ?? config.members[0];
+      const curLic: LicenseInfo = config.license ?? {
+        keyId: "",
+        plan: "free",
+        status: "active",
+        subscriptionStatus: "trial",
+        maxSeats: 25,
+        paidSeats: 0,
+        expiresAt: now + getTrialDays(env) * 86400,
+        trialEndsAt: now + getTrialDays(env) * 86400,
+        activatedAt: now,
+      };
+
+      if (action === "extend_trial") {
+        const base = Math.max(now, curLic.trialEndsAt ?? curLic.expiresAt ?? now);
+        const nextTrialEnd = base + days * 86400;
+        config.license = {
+          ...curLic,
+          status: "active",
+          subscriptionStatus: curLic.plan === "free" ? "trial" : "active",
+          trialEndsAt: nextTrialEnd,
+          expiresAt: curLic.plan === "free" ? nextTrialEnd : curLic.expiresAt,
+        };
+        config.updatedAt = now;
+        await env.ORG_CONFIG_KV.put(orgKvKey(orgId), JSON.stringify(config));
+        await appendAuditEvent(env, {
+          category: "admin",
+          event: "extend_trial",
+          orgId,
+          email: owner?.email,
+          summary: `${adminAuth.actor} extended trial by +${days} days for ${config.name}`,
+          meta: { days, trialEndsAt: nextTrialEnd },
+        });
+        return respond({ ok: true, orgId, action, license: config.license });
+      }
+
+      if (action === "force_verify") {
+        if (!owner) return respond({ ok: false, error: "Workspace owner not found." }, 404);
+        owner.emailVerifiedAt = now;
+        config.updatedAt = now;
+        await env.ORG_CONFIG_KV.put(orgKvKey(orgId), JSON.stringify(config));
+        await appendAuditEvent(env, {
+          category: "admin",
+          event: "force_verify",
+          orgId,
+          email: owner.email,
+          summary: `${adminAuth.actor} force-verified ${owner.email}`,
+        });
+        return respond({ ok: true, orgId, action, emailVerifiedAt: now });
+      }
+
+      if (action === "resend_otp") {
+        if (!owner?.email) {
+          return respond({ ok: false, error: "Workspace owner email not found." }, 404);
+        }
+        const code = randomSixDigitOtp();
+        const salt = shortId("otp");
+        const codeHash = await sha256Hex(`${salt}:${code}`);
+        const rec: StoredOtpRecord = {
+          email: owner.email,
+          salt,
+          verification_code_hash: codeHash,
+          verification_attempts: 0,
+          sentAt: now,
+          verification_expires_at: now + OTP_EXPIRY_SEC,
+        };
+        await env.ORG_CONFIG_KV.put(otpKvKey(owner.email), JSON.stringify(rec), {
+          expirationTtl: OTP_EXPIRY_SEC,
+        });
+        const delivery = await sendVerificationOtpEmail(env, owner.email, code, "en");
+        await appendAuditEvent(env, {
+          category: "admin",
+          event: "resend_otp",
+          orgId,
+          email: owner.email,
+          summary: `${adminAuth.actor} resent 6-digit OTP to ${owner.email} via ${delivery.provider}`,
+        });
+        return respond({
+          ok: true,
+          orgId,
+          action,
+          delivery: delivery.provider,
+          ...(delivery.provider === "preview" ? { previewCode: code } : {}),
+        });
+      }
+
+      if (action === "grant_access") {
+        const seats = Math.max(curLic.maxSeats || 25, config.expectedSeats || 5);
+        config.license = {
+          ...curLic,
+          plan: curLic.plan === "free" ? "pro" : curLic.plan,
+          status: "active",
+          subscriptionStatus: "active",
+          maxSeats: seats,
+          paidSeats: seats,
+          expiresAt: null,
+          activatedAt: curLic.activatedAt ?? now,
+        };
+        config.updatedAt = now;
+        await env.ORG_CONFIG_KV.put(orgKvKey(orgId), JSON.stringify(config));
+        await appendAuditEvent(env, {
+          category: "admin",
+          event: "grant_access",
+          orgId,
+          email: owner?.email,
+          summary: `${adminAuth.actor} granted active access (${seats} seats) to ${config.name}`,
+        });
+        return respond({ ok: true, orgId, action, license: config.license });
+      }
+
+      if (action === "revoke_access") {
+        config.license = {
+          ...curLic,
+          status: "suspended",
+          subscriptionStatus: "cancelled",
+        };
+        config.updatedAt = now;
+        await env.ORG_CONFIG_KV.put(orgKvKey(orgId), JSON.stringify(config));
+        await appendAuditEvent(env, {
+          category: "admin",
+          event: "revoke_access",
+          orgId,
+          email: owner?.email,
+          summary: `${adminAuth.actor} revoked access for ${config.name}`,
+        });
+        return respond({ ok: true, orgId, action, license: config.license });
+      }
     }
 
     if (path === "/api/admin/licenses" && req.method === "POST") {
@@ -1033,6 +1520,11 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         expiresAt,
       };
       await env.ORG_CONFIG_KV.put(licenseKvKey(keyId), JSON.stringify(record));
+      await appendAuditEvent(env, {
+        category: "admin",
+        event: "license_issued",
+        summary: `${adminAuth.actor} issued license ${keyId} (${record.plan}, ${record.maxSeats} seats)`,
+      });
       return respond({ ok: true, license: record }, 201);
     }
 
@@ -1045,6 +1537,11 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         lic.status = "revoked";
         await env.ORG_CONFIG_KV.put(licenseKvKey(keyId), JSON.stringify(lic));
       }
+      await appendAuditEvent(env, {
+        category: "admin",
+        event: "license_revoked",
+        summary: `${adminAuth.actor} revoked license ${keyId}`,
+      });
       return respond({ ok: true, revoked: keyId });
     }
 
@@ -1057,23 +1554,54 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(body.orgId));
       if (!rawOrg) return respond({ ok: false, error: "Organization not found" }, 404);
       const config = OrgConfigSchema.parse(JSON.parse(rawOrg));
+      const now = Math.floor(Date.now() / 1000);
       const cur = config.license ?? {
         keyId: "",
-        plan: "free",
-        status: "active",
-        maxSeats: 100,
+        plan: "free" as const,
+        status: "active" as const,
+        maxSeats: 25,
         expiresAt: null,
       };
+      const nextMaxSeats =
+        body.maxSeats !== undefined ? clampSeatQuantity(body.maxSeats, cur.maxSeats) : cur.maxSeats;
+      const nextPlan = body.plan ?? cur.plan;
+      const nextStatus = body.status ?? cur.status;
+      const nextSubStatus =
+        body.subscriptionStatus ??
+        (nextStatus === "suspended"
+          ? "cancelled"
+          : nextPlan === "free"
+            ? "trial"
+            : "active");
       config.license = {
         ...cur,
-        plan: body.plan ?? cur.plan,
-        status: body.status ?? cur.status,
-        maxSeats: body.maxSeats !== undefined ? clampSeatQuantity(body.maxSeats, cur.maxSeats) : cur.maxSeats,
+        plan: nextPlan,
+        status: nextStatus,
+        subscriptionStatus: nextSubStatus,
+        maxSeats: nextMaxSeats,
+        paidSeats:
+          body.paidSeats !== undefined
+            ? body.paidSeats
+            : nextPlan !== "free" && nextStatus === "active"
+              ? nextMaxSeats
+              : (cur.paidSeats ?? 0),
+        trialEndsAt:
+          body.trialEndsAt !== undefined ? body.trialEndsAt : cur.trialEndsAt,
+        expiresAt:
+          body.trialEndsAt !== undefined && nextPlan === "free"
+            ? body.trialEndsAt
+            : cur.expiresAt,
         keyId: body.keyId !== undefined ? body.keyId : cur.keyId,
-        activatedAt: cur.activatedAt ?? Math.floor(Date.now() / 1000),
+        activatedAt: cur.activatedAt ?? now,
       };
-      config.updatedAt = Math.floor(Date.now() / 1000);
+      config.updatedAt = now;
       await env.ORG_CONFIG_KV.put(orgKvKey(config.orgId), JSON.stringify(config));
+      await appendAuditEvent(env, {
+        category: "admin",
+        event: "org_subscription_patched",
+        orgId: config.orgId,
+        summary: `${adminAuth.actor} updated ${config.name}: plan=${config.license.plan}, status=${config.license.subscriptionStatus}, maxSeats=${config.license.maxSeats}`,
+      });
       return respond({ ok: true, orgId: config.orgId, license: config.license });
     }
   }

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildDailyBreakdown,
+  buildGumroadCheckoutUrl,
   buildTimesheetRows,
   calculateSubscriptionPricing,
   compareSemver,
@@ -14,6 +15,7 @@ import {
   findUnclassifiedItems,
   formatHm,
   formatHms,
+  formatShortHm,
   getPreviousDateRange,
   isInDateRange,
   isInSelectedDate,
@@ -23,6 +25,7 @@ import {
   safePct,
   sanitizeInterval,
   scopedMembersForViewer,
+  summarizeEmployeeCardMetrics,
   summarizeIntervals,
   validateManualTimeWindow,
 } from "../dist/index.js";
@@ -219,4 +222,79 @@ test("SemVer, pricing, manual time validation, RBAC scoping, and procrastination
   assert.ok(matchAppRule("chrome.exe", "sub.github.com", [{ pattern: "*.github.com", displayName: "GitHub", category: "Dev", productivityScore: 1 }]));
   assert.deepEqual(computePeriodDelta(80, 60), { delta: 20, pctChange: 33, direction: "up" });
   assert.deepEqual(computePeriodDelta(50, 0), { delta: 50, pctChange: null, direction: "up" });
+});
+
+test("buildGumroadCheckoutUrl injects wanted, clamped quantity, email, and workspace_id", () => {
+  const url = buildGumroadCheckoutUrl({
+    productUrl: "https://gumroad.com/l/boom-team",
+    quantity: 12,
+    email: "owner@nfyo.com",
+    workspaceId: "org_123456",
+  });
+  const parsed = new URL(url);
+  assert.equal(parsed.searchParams.get("wanted"), "true");
+  assert.equal(parsed.searchParams.get("quantity"), "12");
+  assert.equal(parsed.searchParams.get("email"), "owner@nfyo.com");
+  assert.equal(parsed.searchParams.get("workspace_id"), "org_123456");
+
+  // Clamps NaN/negative seats safely to 1
+  const fallback = new URL(
+    buildGumroadCheckoutUrl({
+      productUrl: "https://gumroad.com/l/boom-team",
+      quantity: Number.NaN,
+    })
+  );
+  assert.equal(fallback.searchParams.get("quantity"), "1");
+  assert.equal(fallback.searchParams.get("wanted"), "true");
+});
+
+test("formatShortHm and summarizeEmployeeCardMetrics produce exact Mon-Sun sparkline & stacked bar totals", () => {
+  assert.equal(formatShortHm(0), "0h 00m");
+  assert.equal(formatShortHm(2700), "0h 45m");
+  assert.equal(formatShortHm(24120), "6h 42m");
+  assert.equal(formatShortHm(Number.NaN), "0h 00m");
+
+  // 2026-12-16 is a Wednesday -> Mon=2026-12-14, Tue=2026-12-15, Wed=2026-12-16, ..., Sun=2026-12-20
+  const mon9am = localEpoch(2026, 12, 14, 9, 0, 0);
+  const wed9am = localEpoch(2026, 12, 16, 9, 0, 0);
+  const empIntervals = [
+    // Monday: 2h productive
+    { employeeId: "u_e1", startedAt: mon9am, durationSec: 7200, state: "active", processName: "Code.exe", domain: "github.com", productivityScore: 1 },
+    // Wednesday (anchor date): 1h productive + 30m neutral + 30m unproductive + 30m idle = 2.5h total (9000s)
+    { employeeId: "u_e1", startedAt: wed9am, durationSec: 3600, state: "active", processName: "Code.exe", domain: "github.com", productivityScore: 1 },
+    { employeeId: "u_e1", startedAt: wed9am + 3600, durationSec: 1800, state: "active", processName: "explorer.exe", domain: null, productivityScore: 0 },
+    { employeeId: "u_e1", startedAt: wed9am + 5400, durationSec: 1800, state: "active", processName: "chrome.exe", domain: "youtube.com", productivityScore: -1 },
+    { employeeId: "u_e1", startedAt: wed9am + 7200, durationSec: 1800, state: "idle", processName: "chrome.exe", domain: "youtube.com", productivityScore: -1 },
+  ];
+  const metrics = summarizeEmployeeCardMetrics(empIntervals, "2026-12-16");
+
+  assert.equal(metrics.dailySec, 9000);
+  assert.equal(metrics.weeklySec, 16200);
+  assert.equal(metrics.dailyFormatted, "2h 30m");
+  assert.equal(metrics.weeklyFormatted, "4h 30m");
+  assert.equal(metrics.sparkline.length, 7);
+  assert.equal(metrics.sparkline[0].dayLabel, "Mon");
+  assert.equal(metrics.sparkline[0].sec, 7200);
+  assert.equal(metrics.sparkline[2].dayLabel, "Wed");
+  assert.equal(metrics.sparkline[2].sec, 9000);
+  assert.equal(metrics.sparkline[2].isAnchorDay, true);
+  assert.equal(metrics.sparkline[6].dayLabel, "Sun");
+
+  assert.equal(metrics.productiveSec, 3600);
+  assert.equal(metrics.neutralSec, 1800);
+  assert.equal(metrics.unproductiveSec, 1800);
+  assert.equal(metrics.idleSec, 1800);
+  // Focused productive = 3600 / 9000 = 40%
+  assert.equal(metrics.utilizationPct, 40);
+  assert.equal(
+    metrics.productivePct + metrics.neutralPct + metrics.unproductivePct + metrics.idlePct,
+    100
+  );
+
+  // Zero-activity employee produces safe 0s with 7 Mon-Sun bins and zero NaN
+  const emptyCard = summarizeEmployeeCardMetrics([], "2026-12-16");
+  assert.equal(emptyCard.dailySec, 0);
+  assert.equal(emptyCard.weeklySec, 0);
+  assert.equal(emptyCard.utilizationPct, 0);
+  assert.equal(emptyCard.sparkline.length, 7);
 });

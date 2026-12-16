@@ -134,3 +134,20 @@
 - Created branch `autopilot/100x-live-sales-20261217` from verified `autopilot/10x-live-sales-20261217` (`edb3e81`).
 - Baseline gates verified clean: `pnpm typecheck` (`0`, 5/5) · `pnpm lint` (`0`, 57 files) · `pnpm test` (`0`, 8/8 tests).
 - Locked V3 backlog (`V3-P0-1` through `V3-P2-2`) in `FEATURE_MAP.md`.
+
+
+---
+
+## V3 Phase 2 — P0 Additive Schemas, 6-Digit Email OTP, Super Admin Portal & Gumroad Webhook Engine
+- **Delivered:**
+  - `.env.example`, `apps/signaling/.dev.vars.example`, `apps/web/.env.example` documenting Resend, Gumroad, `TRIAL_DAYS`, `ADMIN_EMAILS`, `ADMIN_SECRET`, `JWT_SECRET`.
+  - Strictly additive optional schema fields across `packages/protocol/src/models.ts`, `apiSchemas.ts`, `apps/web/src/lib/db.ts`, `orgApi.ts`, `subscription.ts` (zero regression; existing legacy users grandfathered verified).
+  - `apps/signaling/src/email.ts` + `apps/signaling/src/orgRoutes.ts`: 6-digit cryptographically random OTP, 60s cooldown, 10-min expiry, max 5 attempts, console/preview fallback, `ADMIN_EMAILS` JWT + `X-Admin-Secret` dual-gated Super Admin routes (`GET /api/admin/overview`, `POST /api/admin/org-action`, `PATCH /api/admin/org-subscription`), rolling KV `audit:events`, and full Gumroad lifecycle webhook (form-urlencoded + JSON, `GUMROAD_SELLER_ID` 403 guard, `workspace_id`/`license_key`/`email` matching, `sale`/`subscription_updated`/`payment_failed`/`subscription_cancelled`/`refunded`).
+  - `apps/web/src/components/OtpSixBoxInput.tsx` + `apps/web/src/app/login/page.tsx`: 6-box auto-advancing OTP input with paste/backspace/arrow support & 60s timer.
+  - `apps/web/src/app/admin/page.tsx`: Full 3-tab Super Admin Control Panel (`Companies & Subscriptions`, `License Keys`, `Webhook & Auth Audit Log`) with search, status pills, 1-click `Force Verify`, `Resend OTP`, `+7d Trial`, `Set Limit`, `Grant`, `Revoke`.
+  - `packages/protocol/src/analytics.ts`: Added `buildGumroadCheckoutUrl()`, `formatShortHm()`, and `summarizeEmployeeCardMetrics()`.
+- **Verification Gate (`exit 0`):**
+  - `pnpm typecheck`: 5/5 packages passed.
+  - `pnpm lint`: 0 violations across 59 TypeScript/TSX files.
+  - `pnpm test`: 11/11 tests passed (`@pulselite/protocol`: 8/8, `@pulselite/signaling`: 3/3).
+  - `pnpm build`: all 4 packages built + 18 static Next.js routes exported cleanly.
