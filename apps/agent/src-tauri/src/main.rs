@@ -85,7 +85,7 @@ fn main() {
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
 
-            let _tray = TrayIconBuilder::new()
+            let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => {
@@ -96,8 +96,11 @@ fn main() {
                     }
                     "quit" => app.exit(0),
                     _ => {}
-                })
-                .build(app)?;
+                });
+            if let Some(ic) = app.default_window_icon().cloned() {
+                tray_builder = tray_builder.icon(ic);
+            }
+            let _tray = tray_builder.build(app)?;
 
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
