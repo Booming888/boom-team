@@ -30,9 +30,18 @@ export default {
       if (!orgId) {
         return jsonResponse({ ok: false, error: "orgId query param required" }, 400, {}, req);
       }
-      const roomId = env.SIGNALING_ROOM.idFromName(orgId);
-      const stub = env.SIGNALING_ROOM.get(roomId);
-      return stub.fetch(req);
+      try {
+        const roomId = env.SIGNALING_ROOM.idFromName(orgId);
+        const stub = env.SIGNALING_ROOM.get(roomId);
+        return await stub.fetch(req);
+      } catch {
+        return jsonResponse(
+          { ok: false, error: "WebSocket relay temporarily on HTTPS edge fallback" },
+          503,
+          {},
+          req
+        );
+      }
     }
 
     const orgResp = await handleOrgRoutes(req, env, url);

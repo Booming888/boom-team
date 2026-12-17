@@ -78,6 +78,9 @@ const TRAY_PHRASES: Readonly<Record<string, GlobalFive>> = {
   "Synced": ["Sincr.", "Synchro", "同期済", "ซิงก์แล้ว", "Đã đồng bộ"],
   "Ready": ["Listo", "Prêt", "待機中", "พร้อม", "Sẵn sàng"],
   "Up to date": ["Actualizado", "À jour", "最新版です", "เป็นเวอร์ชันล่าสุด", "Đã mới nhất"],
+  "Re-Pair": ["Revincular", "Réappairer", "再ペアリング", "จับคู่ใหม่", "Ghép nối lại"],
+  "Manager Password Required to Re-Pair": ["Contraseña requerida para revincular", "Mot de passe requis pour réappairer", "再ペアリングには管理者パスワードが必要です", "ต้องใช้รหัสผู้ดูแลเพื่อจับคู่ใหม่", "Cần mật khẩu quản lý để ghép nối lại"],
+  "Unlock & Re-Pair": ["Desbloquear y revincular", "Déverrouiller et réappairer", "認証して再ペアリング", "ปลดล็อกและจับคู่ใหม่", "Mở khóa & Ghép nối lại"],
 };
 
 interface AgentSnapshot {
@@ -174,7 +177,7 @@ function TrayApp() {
   const [manualStart, setManualStart] = useState("12:30");
   const [manualEnd, setManualEnd] = useState("13:00");
   const [manualReason, setManualReason] = useState("");
-  const [unlockAction, setUnlockAction] = useState<"pause" | "quit" | null>(null);
+  const [unlockAction, setUnlockAction] = useState<"pause" | "quit" | "repair" | null>(null);
   const [unlockInput, setUnlockInput] = useState("");
   const [unlockErr, setUnlockErr] = useState("");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -243,14 +246,18 @@ function TrayApp() {
   useEffect(() => {
     void refresh();
     const t = setInterval(() => void refresh(), 1000);
-    const unlistenPromise = listen("boomteam://unlock-quit", () => {
+    const unlistenQuit = listen("boomteam://unlock-quit", () => {
       setUnlockAction("quit");
       setUnlockInput("");
       setUnlockErr("");
     });
+    const unlistenRepair = listen("boomteam://re-pair", () => {
+      void requestRepairWorkstation();
+    });
     return () => {
       clearInterval(t);
-      void unlistenPromise.then((fn) => fn());
+      void unlistenQuit.then((fn) => fn());
+      void unlistenRepair.then((fn) => fn());
     };
   }, []);
 
@@ -364,6 +371,23 @@ function TrayApp() {
     }
   }
 
+  async function requestRepairWorkstation() {
+    try {
+      await invoke("unpair_workstation", { password: null });
+      setPairSuccessMsg("");
+      setErr("");
+      await refresh();
+    } catch (e) {
+      if (String(e).includes("LOCKED_PASSWORD_REQUIRED")) {
+        setUnlockAction("repair");
+        setUnlockInput("");
+        setUnlockErr("");
+      } else {
+        setErr(String(e));
+      }
+    }
+  }
+
   async function handleUnlockSubmit(e: React.FormEvent) {
     e.preventDefault();
     setUnlockErr("");
@@ -373,6 +397,13 @@ function TrayApp() {
         await invoke("toggle_pause", { password: unlockInput });
         setUnlockAction(null);
         setUnlockInput("");
+        await refresh();
+      } else if (unlockAction === "repair") {
+        await invoke("unpair_workstation", { password: unlockInput });
+        setUnlockAction(null);
+        setUnlockInput("");
+        setPairSuccessMsg("");
+        setErr("");
         await refresh();
       } else if (unlockAction === "quit") {
         await invoke("quit_with_password", { password: unlockInput });
@@ -582,12 +613,33 @@ function TrayApp() {
       </div>
 
       {/* Org & Status Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontWeight: 700, fontSize: 13, color: palette.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {snap.paired ? snap.orgName : "BOOM TEAM"}
           </div>
-          <div style={{ fontSize: 11, color: palette.muted }}>{snap.employeeName}</div>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: palette.muted }}>
+            <span>{snap.employeeName}</span>
+            {snap.paired && (
+              <button
+                type="button"
+                onClick={() => void requestRepairWorkstation()}
+                title={tx("Re-Pair", "重新配对账号", "重新配對帳號")}
+                style={{
+                  border: `1px solid ${palette.border}`,
+                  background: palette.card,
+                  color: "#FF6600",
+                  borderRadius: 5,
+                  padding: "1px 5px",
+                  fontSize: 10,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                {tx("Re-Pair", "切换/重配", "切換/重配")}
+              </button>
+            )}
+          </div>
         </div>
         <span
           style={{
@@ -669,7 +721,9 @@ function TrayApp() {
             <Lock size={14} color="#FF6600" />
             {unlockAction === "quit"
               ? tx("Manager Password Required to Quit", "退出后台需输入管理密码", "退出背景需輸入管理密碼")
-              : tx("Manager Password Required to Pause", "暂停追踪需输入管理密码", "暫停追蹤需輸入管理密碼")}
+              : unlockAction === "repair"
+                ? tx("Manager Password Required to Re-Pair", "重新配对需输入管理密码", "重新配對需輸入管理密碼")
+                : tx("Manager Password Required to Pause", "暂停追踪需输入管理密码", "暫停追蹤需輸入管理密碼")}
           </div>
           <input
             type="password"
@@ -723,7 +777,9 @@ function TrayApp() {
             >
               {unlockAction === "quit"
                 ? tx("Unlock & Quit", "验证并退出", "驗證並退出")
-                : tx("Unlock & Pause", "验证并暂停", "驗證並暫停")}
+                : unlockAction === "repair"
+                  ? tx("Unlock & Re-Pair", "验证并重配", "驗證並重配")
+                  : tx("Unlock & Pause", "验证并暂停", "驗證並暫停")}
             </button>
           </div>
         </form>

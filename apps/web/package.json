@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "lint": "node ../../scripts/lint-workspace.mjs apps/web/src"
+    "lint": "node ../../scripts/lint-workspace.mjs apps/web/src",
+    "deploy:pages": "..\\signaling\\node_modules\\.bin\\wrangler.cmd pages deploy out --project-name pulselite-web --branch main --commit-dirty=true"
   },
   "dependencies": {
     "@mlc-ai/web-llm": "^0.2.89",

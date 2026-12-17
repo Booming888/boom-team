@@ -14,9 +14,16 @@ pub fn spawn_sync_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTrackerSta
         let mut backoff_ms: u64 = 0;
         let mut first_run = true;
         loop {
+            let token = vault.get_kv("device_token").unwrap_or_default();
+            if token.is_empty() {
+                first_run = true; // Stay primed for an immediate 2s sync as soon as pairing completes!
+                tokio::time::sleep(Duration::from_millis(2_500)).await;
+                continue;
+            }
+
             let sleep_ms = if first_run {
                 first_run = false;
-                3_000 // Immediate boot sync to pull latest org policy & lock password hash
+                2_000 // Immediate sync on boot or right after pairing completes
             } else if backoff_ms > 0 {
                 backoff_ms
             } else if fast_drain {
@@ -116,11 +123,26 @@ pub fn spawn_sync_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTrackerSta
 
             if !resp.status().is_success() {
                 let code = resp.status().as_u16();
+                if code == 401 {
+                    if let Ok(err_json) = resp.json::<serde_json::Value>().await {
+                        if err_json["code"].as_str() == Some("MEMBER_REMOVED") {
+                            let (ack, _rx) = oneshot::channel();
+                            let _ = vault
+                                .tx
+                                .send(DbWriteCmd::ClearPairing {
+                                    reset_lock: false,
+                                    ack,
+                                })
+                                .await;
+                        }
+                    }
+                    continue;
+                }
                 if code == 429 || code >= 500 {
                     backoff_ms = if backoff_ms == 0 {
-                        120_000
+                        30_000
                     } else {
-                        (backoff_ms * 2).min(300_000)
+                        (backoff_ms * 2).min(180_000)
                     };
                 }
                 continue;

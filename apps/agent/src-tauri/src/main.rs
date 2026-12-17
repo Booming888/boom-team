@@ -74,7 +74,28 @@ fn main() {
     let vault = db::spawn_vault().expect("Failed to initialize ~/.pulselite/vault.db");
     let live = Arc::new(RwLock::new(LiveTrackerState::default()));
 
+    // Detect if the user uninstalled BOOM TEAM previously or just ran an interactive reinstall
+    let (was_uninstalled, reopen_window_requested) = db::consume_reinstall_markers();
+    if was_uninstalled {
+        let reset_vault = vault.clone();
+        rt.block_on(async move {
+            let (ack, rx) = oneshot::channel();
+            if reset_vault
+                .tx
+                .send(DbWriteCmd::ClearPairing {
+                    reset_lock: true,
+                    ack,
+                })
+                .await
+                .is_ok()
+            {
+                let _ = rx.await;
+            }
+        });
+    }
+
     let is_paired = !vault.get_kv("device_token").unwrap_or_default().is_empty();
+    let show_window_on_boot = !is_paired || reopen_window_requested;
     updater::ensure_windows_autostart();
     if let Err(error) = db::sync_windows_lock_hash(vault.effective_lock_hash().as_deref()) {
         eprintln!("Could not mirror the admin password hash for Windows uninstall: {error}");
@@ -98,7 +119,7 @@ fn main() {
             }
         })
         .setup(move |app| {
-            if !is_paired {
+            if show_window_on_boot {
                 if let Some(w) = app.get_webview_window("tray") {
                     let _ = w.show();
                     let _ = w.set_focus();
@@ -106,11 +127,12 @@ fn main() {
             }
 
             // Keep a tray available even when a lock arrives after startup. The menu handler
-            // checks the current policy hash before honoring Quit.
+            // checks the current policy hash before honoring Quit or Re-Pair.
             let lock_active = app.state::<AppState>().vault.effective_lock_hash().is_some();
             let show_item = MenuItem::with_id(app, "show", "Open BOOM TEAM", true, None::<&str>)?;
+            let repair_item = MenuItem::with_id(app, "repair", "Re-Pair / Switch Account...", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+            let menu = Menu::with_items(app, &[&show_item, &repair_item, &quit_item])?;
 
             let mut tray_builder = TrayIconBuilder::with_id("main")
                 .menu(&menu)
@@ -119,6 +141,13 @@ fn main() {
                         if let Some(w) = app.get_webview_window("tray") {
                             let _ = w.show();
                             let _ = w.set_focus();
+                        }
+                    }
+                    "repair" => {
+                        if let Some(w) = app.get_webview_window("tray") {
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                            let _ = w.emit("boomteam://re-pair", ());
                         }
                     }
                     "quit" => {
@@ -178,6 +207,7 @@ fn main() {
             commands::submit_manual_time,
             commands::pair_with_code,
             commands::complete_pairing,
+            commands::unpair_workstation,
             commands::hide_setup_window,
             commands::get_sync_deltas,
             commands::mark_synced_through,

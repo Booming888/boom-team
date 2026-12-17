@@ -205,6 +205,14 @@ pub enum DbWriteCmd {
         retention_days: i64,
         ack: oneshot::Sender<Result<usize, String>>,
     },
+    ClearPairing {
+        reset_lock: bool,
+        ack: oneshot::Sender<Result<(), String>>,
+    },
+    RewindSyncWatermarks {
+        since_ts: i64,
+        ack: oneshot::Sender<Result<(), String>>,
+    },
 }
 
 #[derive(Clone)]
@@ -483,6 +491,17 @@ pub fn spawn_vault() -> Result<VaultHandle, String> {
                     let res = prune_old_records(&conn, cutoff);
                     let _ = ack.send(res);
                 }
+                DbWriteCmd::ClearPairing { reset_lock, ack } => {
+                    let res = clear_pairing_tx(&mut conn, reset_lock);
+                    if reset_lock && res.is_ok() {
+                        let _ = sync_windows_lock_hash(None);
+                    }
+                    let _ = ack.send(res);
+                }
+                DbWriteCmd::RewindSyncWatermarks { since_ts, ack } => {
+                    let res = rewind_sync_watermarks_tx(&mut conn, since_ts);
+                    let _ = ack.send(res);
+                }
             }
         }
     });
@@ -492,6 +511,105 @@ pub fn spawn_vault() -> Result<VaultHandle, String> {
         captures_dir,
         tx,
     })
+}
+
+fn clear_pairing_tx(conn: &mut Connection, reset_lock: bool) -> Result<(), String> {
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    tx.execute(
+        "DELETE FROM kv_config WHERE key IN (
+            'device_token',
+            'org_id',
+            'org_name',
+            'employee_id',
+            'employee_name',
+            'org_cfg_updated_at',
+            'edge_interval_ts',
+            'edge_shot_ts',
+            'last_sync_at'
+        )",
+        [],
+    )
+    .map_err(|e| e.to_string())?;
+    if reset_lock {
+        tx.execute(
+            "DELETE FROM kv_config WHERE key IN ('policy_lock_hash', 'policy_json')",
+            [],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    // Mark recent local intervals unsynced so re-pairing immediately uploads them to the dashboard
+    tx.execute("UPDATE activity_intervals SET synced_drive = 0", [])
+        .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn rewind_sync_watermarks_tx(conn: &mut Connection, since_ts: i64) -> Result<(), String> {
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let val = since_ts.max(0).to_string();
+    for key in ["edge_interval_ts", "edge_shot_ts"] {
+        tx.execute(
+            "INSERT INTO kv_config(key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, val],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    tx.execute(
+        "UPDATE activity_intervals SET synced_drive = 0 WHERE started_at >= ?1",
+        params![since_ts.max(0)],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Inspects & consumes one-time markers written by the NSIS uninstaller/installer:
+/// returns `(was_uninstalled, reopen_window_requested)`.
+pub fn consume_reinstall_markers() -> (bool, bool) {
+    let root = default_vault_root();
+    let uninstall_flag = root.join("uninstalled.flag");
+    let mut was_uninstalled = false;
+    if uninstall_flag.exists() {
+        was_uninstalled = true;
+        let _ = fs::remove_file(&uninstall_flag);
+    }
+
+    let mut reopen_requested = false;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        if let Ok(out) = std::process::Command::new("reg")
+            .args([
+                "query",
+                r"HKCU\Software\BOOMTEAM",
+                "/v",
+                "ReopenPairingOnNextLaunch",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            if out.status.success() {
+                let txt = String::from_utf8_lossy(&out.stdout);
+                if txt.contains("ReopenPairingOnNextLaunch") {
+                    reopen_requested = true;
+                    let _ = std::process::Command::new("reg")
+                        .args([
+                            "delete",
+                            r"HKCU\Software\BOOMTEAM",
+                            "/v",
+                            "ReopenPairingOnNextLaunch",
+                            "/f",
+                        ])
+                        .creation_flags(CREATE_NO_WINDOW)
+                        .output();
+                }
+            }
+        }
+    }
+
+    (was_uninstalled, reopen_requested)
 }
 
 fn apply_config_tx(conn: &mut Connection, payload: &serde_json::Value) -> Result<(), String> {

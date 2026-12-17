@@ -560,3 +560,117 @@ test("org lock password is hashed, returned as configured, clearable, and delive
   assert.equal(clear.json.config.policy.hasAgentLockPassword, false);
   assert.equal(clear.json.config.policy.agentLockPasswordHash, null);
 });
+
+test("agent-sync and live-sync fail over seamlessly to KV relay when Durable Object throws 1101 and signal 401 when member is removed", async () => {
+  const env = createMemoryEnv();
+  // Simulate Cloudflare Free-Tier Durable Object daily quota exception on stub.fetch()
+  env.SIGNALING_ROOM = {
+    idFromName: (name) => name,
+    get: () => ({
+      fetch: async () => {
+        throw new Error("Exceeded allowed rows written in Durable Objects free tier");
+      },
+    }),
+  };
+
+  const otp = await callApi(env, "POST", "/api/auth/send-otp", {
+    email: "boom.sales.ai@gmail.com",
+    lang: "en",
+  });
+  const created = await callApi(env, "POST", "/api/org/create", {
+    orgName: "BOOM",
+    companyId: "381780",
+    email: "boom.sales.ai@gmail.com",
+    displayName: "Bentley Hsu",
+    password: "password123",
+    otpCode: otp.json.previewCode,
+  });
+  assert.equal(created.res.status, 201);
+  const ownerToken = created.json.token;
+
+  // Add EMP-001 and pair workstation
+  const updatedMembers = [
+    ...created.json.config.members,
+    {
+      id: "usr_emp001",
+      employeeCode: "EMP-001",
+      email: "",
+      displayName: "Bentley",
+      role: "employee",
+      teamId: "default",
+      joinedAt: Math.floor(Date.now() / 1000),
+    },
+  ];
+  await callApi(
+    env,
+    "PUT",
+    "/api/org/config",
+    { members: updatedMembers },
+    { Authorization: `Bearer ${ownerToken}` }
+  );
+
+  const paired = await callApi(env, "POST", "/api/org/pair-device", {
+    companyId: "381780",
+    employeeCode: "EMP-001",
+    deviceId: "dev_pc_1",
+  });
+  assert.equal(paired.res.status, 200);
+  const empToken = paired.json.token;
+
+  // Agent pushes presence + interval while DO is throwing -> succeeds via KV failover (200 OK!)
+  const nowBucket = Math.floor(Date.now() / 60000) * 60 - 60;
+  const agentSync = await callApi(
+    env,
+    "POST",
+    "/api/agent/sync",
+    {
+      presence: {
+        state: "active",
+        currentApp: "Code.exe",
+        currentDomain: "github.com",
+        agentVersion: "1.2.0",
+        todayActiveSec: 3600,
+      },
+      intervals: [[nowBucket, 60, "active", "Code.exe", "github.com", 1, null, null, "BOOM TEAM", null, 4]],
+      knownConfigUpdatedAt: 0,
+    },
+    { Authorization: `Bearer ${empToken}` }
+  );
+  assert.equal(agentSync.res.status, 200);
+  assert.equal(agentSync.json.ok, true);
+  assert.equal(agentSync.json.relay, "kv_fallback");
+
+  // Dashboard pulls live-sync even with an old high DO cursor (ivSeq=9999) -> self-heals cursor & receives intervals!
+  const liveSync = await callApi(
+    env,
+    "GET",
+    "/api/org/live-sync?ivSeq=9999&shotSeq=500&manualSeq=10&v=0",
+    undefined,
+    { Authorization: `Bearer ${ownerToken}` }
+  );
+  assert.equal(liveSync.res.status, 200);
+  assert.equal(liveSync.json.ok, true);
+  assert.equal(liveSync.json.peers.length, 1);
+  assert.equal(liveSync.json.peers[0].employeeId, "usr_emp001");
+  assert.equal(liveSync.json.intervals.length, 1);
+  assert.equal(liveSync.json.intervals[0].processName, "Code.exe");
+  assert.equal(liveSync.json.cursors.ivSeq, 1);
+
+  // Removing EMP-001 from roster signals 401 MEMBER_REMOVED so agent clears stale pairing automatically
+  await callApi(
+    env,
+    "PUT",
+    "/api/org/config",
+    { members: created.json.config.members },
+    { Authorization: `Bearer ${ownerToken}` }
+  );
+  const removedSync = await callApi(
+    env,
+    "POST",
+    "/api/agent/sync",
+    { presence: { state: "active" } },
+    { Authorization: `Bearer ${empToken}` }
+  );
+  assert.equal(removedSync.res.status, 401);
+  assert.equal(removedSync.json.code, "MEMBER_REMOVED");
+});

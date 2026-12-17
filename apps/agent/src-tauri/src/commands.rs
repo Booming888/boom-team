@@ -271,6 +271,57 @@ async fn persist_pair_response(
     if let Some(upd) = config["updatedAt"].as_i64() {
         vault.set_kv("org_cfg_updated_at", &upd.to_string()).await?;
     }
+
+    // Rewind edge sync cursors for the last 14 days whenever a workstation pairs or re-pairs
+    // so all recent tracked activity & screenshots upload immediately to the paired employee!
+    let rewind_since = (chrono::Utc::now().timestamp() - 14 * 86400).max(0);
+    let (rw_ack, rw_rx) = oneshot::channel();
+    vault
+        .tx
+        .send(DbWriteCmd::RewindSyncWatermarks {
+            since_ts: rewind_since,
+            ack: rw_ack,
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    rw_rx.await.map_err(|e| e.to_string())??;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn unpair_workstation(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    password: Option<String>,
+) -> Result<(), String> {
+    if state.vault.effective_lock_hash().is_some() {
+        let candidate = password.as_deref().unwrap_or("");
+        if candidate.trim().is_empty() {
+            return Err("LOCKED_PASSWORD_REQUIRED".into());
+        }
+        if !state.vault.verify_admin_password(candidate) {
+            return Err("Incorrect manager password".into());
+        }
+    }
+    let (ack, rx) = oneshot::channel();
+    state
+        .vault
+        .tx
+        .send(DbWriteCmd::ClearPairing {
+            reset_lock: true,
+            ack,
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    rx.await.map_err(|e| e.to_string())??;
+
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_visible(true);
+    }
+    if let Some(w) = app.get_webview_window("tray") {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
     Ok(())
 }
 

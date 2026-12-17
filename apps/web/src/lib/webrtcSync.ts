@@ -231,9 +231,18 @@ export class WebRTCSyncManager {
 
         if (json.cursors) {
           cursor = {
-            ivSeq: Math.max(cursor.ivSeq, Number(json.cursors.ivSeq ?? 0)),
-            shotSeq: Math.max(cursor.shotSeq, Number(json.cursors.shotSeq ?? 0)),
-            manualSeq: Math.max(cursor.manualSeq, Number(json.cursors.manualSeq ?? 0)),
+            ivSeq:
+              json.cursors.ivSeq !== undefined
+                ? Math.max(0, Math.floor(Number(json.cursors.ivSeq) || 0))
+                : cursor.ivSeq,
+            shotSeq:
+              json.cursors.shotSeq !== undefined
+                ? Math.max(0, Math.floor(Number(json.cursors.shotSeq) || 0))
+                : cursor.shotSeq,
+            manualSeq:
+              json.cursors.manualSeq !== undefined
+                ? Math.max(0, Math.floor(Number(json.cursors.manualSeq) || 0))
+                : cursor.manualSeq,
             dataVersion: Number(json.cursors.dataVersion ?? 0),
           };
           if (this.currentOrgId === orgId) {

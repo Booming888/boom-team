@@ -10,7 +10,7 @@ import {
   resetDemoSandbox,
   setDemoSandboxPersisted,
 } from "./demoSandbox";
-import { resolveApiBaseUrl } from "./orgApi";
+import { pullRemoteOrgConfig, resolveApiBaseUrl } from "./orgApi";
 import { webrtcSync } from "./webrtcSync";
 
 export type DatePreset = "today" | "week" | "month" | "custom";
@@ -247,6 +247,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       },
     });
     webrtcSync.connect(effectiveSigUrl, realSession.orgId, realSession.token);
+    void pullRemoteOrgConfig()
+      .then((cfg) => {
+        if (cfg) void refreshVault();
+      })
+      .catch(() => {
+        // Keep local IndexedDB vault intact when offline
+      });
     return () => {
       webrtcSync.disconnect();
     };

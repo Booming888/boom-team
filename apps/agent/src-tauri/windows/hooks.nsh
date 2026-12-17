@@ -98,6 +98,16 @@
   boom_uninstall_allowed:
 !macroend
 
+!macro NSIS_HOOK_POSTINSTALL
+  ; When a user runs the installer interactively (including reinstalling to fix or re-pair a PC),
+  ; mark HKCU so BOOM TEAM opens & focuses the setup/tray window immediately on launch.
+  ; Silent background auto-updates (/S) skip this so they stay non-intrusive.
+  SetRegView 64
+  IfSilent boom_postinstall_done
+  WriteRegStr HKCU "Software\BOOMTEAM" "ReopenPairingOnNextLaunch" "1"
+  boom_postinstall_done:
+!macroend
+
 !macro NSIS_HOOK_POSTUNINSTALL
   ; Only runs after an authorized uninstall completes; clean up mirrored lock stores.
   SetRegView 64
@@ -107,4 +117,15 @@
   ReadEnvStr $R0 "ProgramData"
   StrCmp $R0 "" +2
     Delete "$R0\BOOMTEAM\admin_lock.hash"
+
+  ; On interactive user uninstall (NOT silent background auto-update), flag .pulselite
+  ; so reinstalling BOOM TEAM clears the stale pairing token and pops open the Pairing Setup UI.
+  IfSilent boom_postuninstall_done
+  CreateDirectory "$PROFILE\.pulselite"
+  ClearErrors
+  FileOpen $R2 "$PROFILE\.pulselite\uninstalled.flag" w
+  IfErrors boom_postuninstall_done
+  FileWrite $R2 "1"
+  FileClose $R2
+  boom_postuninstall_done:
 !macroend

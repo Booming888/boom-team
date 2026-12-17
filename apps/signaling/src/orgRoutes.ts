@@ -30,6 +30,12 @@ import {
 } from "./auth.js";
 import { sendVerificationOtpEmail } from "./email.js";
 import { Env, jsonResponse } from "./env.js";
+import {
+  AgentSyncFallbackPayload,
+  handleAgentSyncKvFallback,
+  handleLiveSyncKvFallback,
+  mergeAndMirrorHealthyDoLiveSync,
+} from "./kvSyncFallback.js";
 
 const OTP_COOLDOWN_SEC = 60;
 const OTP_EXPIRY_SEC = 600;
@@ -929,23 +935,48 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     const claims = await authenticateRequest(req, env);
     if (!claims) return respond({ ok: false, error: "Unauthorized" }, 401);
 
-    const payload = (await req.json().catch(() => ({}))) as {
+    const cachedOrg = await getCachedOrgConfig(env, claims.orgId);
+    if (cachedOrg && !cachedOrg.members.some((m) => m.id === claims.sub)) {
+      return respond(
+        {
+          ok: false,
+          code: "MEMBER_REMOVED",
+          error: "This Employee ID was removed or reset. Please re-pair your workstation.",
+        },
+        401
+      );
+    }
+
+    const payload = (await req.json().catch(() => ({}))) as AgentSyncFallbackPayload & {
       knownConfigUpdatedAt?: number;
       [key: string]: unknown;
     };
 
-    const roomId = env.SIGNALING_ROOM.idFromName(claims.orgId);
-    const stub = env.SIGNALING_ROOM.get(roomId);
-    const doResp = await stub.fetch("https://do/do/agent-sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ claims, payload }),
-    });
-    const doJson = (await doResp.json().catch(() => ({ ok: false }))) as Record<string, unknown>;
+    let doJson: Record<string, unknown> | null = null;
+    try {
+      const roomId = env.SIGNALING_ROOM.idFromName(claims.orgId);
+      const stub = env.SIGNALING_ROOM.get(roomId);
+      const doResp = await stub.fetch("https://do/do/agent-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ claims, payload }),
+      });
+      if (doResp.ok) {
+        const parsed = (await doResp.json().catch(() => null)) as Record<string, unknown> | null;
+        if (parsed && parsed.ok) {
+          doJson = parsed;
+        }
+      }
+    } catch {
+      // Durable Object quota or isolate hiccup -> seamlessly fail over to KV + RAM relay
+    }
+
+    if (!doJson) {
+      doJson = await handleAgentSyncKvFallback(env, claims, payload);
+    }
 
     // Return updated orgConfig using isolate RAM cache (saves >95% of Cloudflare KV reads on agent heartbeats)
     let orgConfig: OrgConfig | null = null;
-    const cachedOrg = await getCachedOrgConfig(env, claims.orgId);
     if (cachedOrg && cachedOrg.updatedAt > Number(payload.knownConfigUpdatedAt ?? 0)) {
       orgConfig = cachedOrg;
     }
@@ -969,11 +1000,23 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       if (val !== null) doParams.set(key, val);
     }
 
-    const roomId = env.SIGNALING_ROOM.idFromName(claims.orgId);
-    const stub = env.SIGNALING_ROOM.get(roomId);
-    const doResp = await stub.fetch(`https://do/do/live-sync?${doParams.toString()}`);
-    const doJson = await doResp.json();
-    return respond(doJson);
+    try {
+      const roomId = env.SIGNALING_ROOM.idFromName(claims.orgId);
+      const stub = env.SIGNALING_ROOM.get(roomId);
+      const doResp = await stub.fetch(`https://do/do/live-sync?${doParams.toString()}`);
+      if (doResp.ok) {
+        const doJson = (await doResp.json().catch(() => null)) as Record<string, unknown> | null;
+        if (doJson && doJson.ok) {
+          const merged = await mergeAndMirrorHealthyDoLiveSync(env, claims.orgId, doJson);
+          return respond(merged);
+        }
+      }
+    } catch {
+      // Durable Object quota or isolate hiccup -> seamlessly serve from KV + RAM failover relay
+    }
+
+    const fallbackJson = await handleLiveSyncKvFallback(env, claims, url.searchParams);
+    return respond(fallbackJson);
   }
 
   if (path === "/api/org/activate-license" && req.method === "POST") {
