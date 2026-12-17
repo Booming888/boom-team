@@ -256,7 +256,7 @@ export default function TeamAndAccountPage() {
 
   function copyInstallMessage(m: OrgMember) {
     const winUrl =
-      "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.4/BOOM-TEAM_1.1.4_x64-setup.exe";
+      "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.5/BOOM-TEAM_1.1.5_x64-setup.exe";
     const empCode = m.employeeCode || m.email || m.id;
     const deepLink = `boomteam://pair?company=${encodeURIComponent(companyId)}&emp=${encodeURIComponent(empCode)}`;
     const txt = [

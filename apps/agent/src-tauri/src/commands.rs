@@ -6,7 +6,10 @@ use tauri::{Manager, State};
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
-use crate::db::{DbWriteCmd, ManualRequestRow, SyncDeltasPayload, VaultHandle};
+use crate::db::{
+    hash_lock_password, sync_windows_lock_hash, DbWriteCmd, ManualRequestRow, SyncDeltasPayload,
+    VaultHandle,
+};
 use crate::tracker::LiveTrackerState;
 
 #[derive(Clone)]
@@ -47,6 +50,7 @@ pub struct AgentSnapshot {
     last_sync_at: i64,
     vault_bytes: u64,
     dashboard_url: String,
+    locked: bool,
 }
 
 #[derive(Serialize)]
@@ -99,6 +103,7 @@ pub fn get_agent_snapshot(state: State<'_, AppState>) -> Result<AgentSnapshot, S
         last_sync_at: vault.get_kv("last_sync_at").and_then(|s| s.parse().ok()).unwrap_or(0),
         vault_bytes: vault.vault_disk_usage_bytes(),
         dashboard_url: vault.get_kv("dashboard_url").unwrap_or_else(|| "https://pulselite-web.pages.dev/dashboard".into()),
+        locked: vault.effective_lock_hash().is_some(),
     })
 }
 
@@ -119,11 +124,51 @@ pub fn get_sync_credentials(state: State<'_, AppState>) -> Result<SyncCredential
 }
 
 #[tauri::command]
-pub fn toggle_pause(state: State<'_, AppState>) -> bool {
+pub fn toggle_pause(state: State<'_, AppState>, password: Option<String>) -> Result<bool, String> {
+    let currently_paused = {
+        let st = state.live.read().unwrap();
+        st.paused
+    };
+    if !currently_paused {
+        if let Some(expected_hash) = state.vault.effective_lock_hash() {
+            let candidate = password.as_deref().unwrap_or("").trim();
+            if candidate.is_empty() || hash_lock_password(candidate) != expected_hash {
+                return Err("LOCKED_PASSWORD_REQUIRED".into());
+            }
+        }
+    }
     let mut st = state.live.write().unwrap();
     st.paused = !st.paused;
     st.current_state = if st.paused { "paused".into() } else { "active".into() };
-    st.paused
+    Ok(st.paused)
+}
+
+#[tauri::command]
+pub async fn set_local_lock_password(state: State<'_, AppState>, password: String) -> Result<(), String> {
+    let trimmed = password.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let hashed = hash_lock_password(trimmed);
+    state.vault.set_kv("local_lock_hash", &hashed).await?;
+    sync_windows_lock_hash(Some(&hashed));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn quit_with_password(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    password: Option<String>,
+) -> Result<(), String> {
+    if let Some(expected_hash) = state.vault.effective_lock_hash() {
+        let candidate = password.as_deref().unwrap_or("").trim();
+        if candidate.is_empty() || hash_lock_password(candidate) != expected_hash {
+            return Err("Incorrect manager password".into());
+        }
+    }
+    app.exit(0);
+    Ok(())
 }
 
 #[tauri::command]

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
-import { Pause, Play, Plus, ExternalLink, HardDrive, Link2 } from "lucide-react";
+import { listen } from "@tauri-apps/api/event";
+import { Pause, Play, Plus, ExternalLink, HardDrive, Link2, Lock } from "lucide-react";
 
 type TrayLang = "en" | "zh-CN" | "zh-TW";
 
@@ -20,6 +21,7 @@ interface AgentSnapshot {
   lastSyncAt: number;
   vaultBytes: number;
   dashboardUrl: string;
+  locked: boolean;
 }
 
 function fmtHms(sec: number): string {
@@ -43,6 +45,7 @@ function TrayApp() {
   const [snap, setSnap] = useState<AgentSnapshot | null>(null);
   const [pairCode, setPairCode] = useState("");
   const [pairEmpId, setPairEmpId] = useState("");
+  const [installLockPass, setInstallLockPass] = useState("");
   const [pairing, setPairing] = useState(false);
   const [pairSuccessMsg, setPairSuccessMsg] = useState("");
   const signalingUrl = "https://pulselite-web.pages.dev";
@@ -50,6 +53,9 @@ function TrayApp() {
   const [manualStart, setManualStart] = useState("12:30");
   const [manualEnd, setManualEnd] = useState("13:00");
   const [manualReason, setManualReason] = useState("");
+  const [unlockAction, setUnlockAction] = useState<"pause" | "quit" | null>(null);
+  const [unlockInput, setUnlockInput] = useState("");
+  const [unlockErr, setUnlockErr] = useState("");
   const [err, setErr] = useState("");
 
   function tx(en: string, cn: string, tw: string): string {
@@ -79,7 +85,15 @@ function TrayApp() {
   useEffect(() => {
     void refresh();
     const t = setInterval(() => void refresh(), 1000);
-    return () => clearInterval(t);
+    const unlistenPromise = listen("boomteam://unlock-quit", () => {
+      setUnlockAction("quit");
+      setUnlockInput("");
+      setUnlockErr("");
+    });
+    return () => {
+      clearInterval(t);
+      void unlistenPromise.then((fn) => fn());
+    };
   }, []);
 
   async function handlePair(e: React.FormEvent) {
@@ -133,6 +147,9 @@ function TrayApp() {
             member: body.member,
             config: body.config,
           });
+          if (installLockPass.trim()) {
+            await invoke("set_local_lock_password", { password: installLockPass.trim() });
+          }
           setPairSuccessMsg(
             tx(
               "Connected! Moving to silent background tracking...",
@@ -155,6 +172,9 @@ function TrayApp() {
         inviteCode: companyCode,
         email: empIdentifier,
       });
+      if (installLockPass.trim()) {
+        await invoke("set_local_lock_password", { password: installLockPass.trim() });
+      }
       setPairSuccessMsg(
         tx(
           "Connected! Moving to silent background tracking...",
@@ -174,8 +194,39 @@ function TrayApp() {
   }
 
   async function handleTogglePause() {
-    await invoke("toggle_pause");
-    await refresh();
+    if (snap?.state !== "paused" && snap?.locked) {
+      setUnlockAction("pause");
+      setUnlockInput("");
+      setUnlockErr("");
+      return;
+    }
+    try {
+      await invoke("toggle_pause", { password: null });
+      await refresh();
+    } catch (e) {
+      if (String(e).includes("LOCKED_PASSWORD_REQUIRED")) {
+        setUnlockAction("pause");
+        setUnlockInput("");
+        setUnlockErr("");
+      }
+    }
+  }
+
+  async function handleUnlockSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setUnlockErr("");
+    try {
+      if (unlockAction === "pause") {
+        await invoke("toggle_pause", { password: unlockInput });
+        setUnlockAction(null);
+        setUnlockInput("");
+        await refresh();
+      } else if (unlockAction === "quit") {
+        await invoke("quit_with_password", { password: unlockInput });
+      }
+    } catch (ex) {
+      setUnlockErr(String(ex) || tx("Incorrect manager password", "管理密码错误", "管理密碼錯誤"));
+    }
   }
 
   async function handleProjectChange(projectId: string) {
@@ -320,6 +371,14 @@ function TrayApp() {
             style={{ padding: 8, fontSize: 12, borderRadius: 6, border: "1px solid #E4E4E7", fontFamily: "monospace" }}
             required
           />
+          <input
+            type="password"
+            value={installLockPass}
+            onChange={(e) => setInstallLockPass(e.target.value)}
+            placeholder={tx("Manager Lock Password (optional, anti-uninstall)", "管理锁定密码（选填，防员工卸载/关闭）", "管理鎖定密碼（選填，防員工解除安裝/關閉）")}
+            maxLength={64}
+            style={{ padding: 8, fontSize: 12, borderRadius: 6, border: "1px solid #E4E4E7" }}
+          />
           {pairSuccessMsg && (
             <div style={{ fontSize: 11, color: "#15803D", fontWeight: 700 }}>{pairSuccessMsg}</div>
           )}
@@ -348,6 +407,44 @@ function TrayApp() {
               ? tx("Connecting...", "正在连接...", "正在連線...")
               : tx("Connect Computer", "立即连接电脑", "立即連線電腦")}
           </button>
+        </form>
+      ) : unlockAction ? (
+        <form onSubmit={(e) => void handleUnlockSubmit(e)} style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 700, color: "#09090B" }}>
+            <Lock size={14} color="#FF6600" />
+            {unlockAction === "quit"
+              ? tx("Manager Password Required to Quit", "退出后台需输入管理密码", "退出背景需輸入管理密碼")
+              : tx("Manager Password Required to Pause", "暂停追踪需输入管理密码", "暫停追蹤需輸入管理密碼")}
+          </div>
+          <input
+            type="password"
+            autoFocus
+            value={unlockInput}
+            onChange={(e) => setUnlockInput(e.target.value)}
+            placeholder={tx("Enter manager lock password...", "请输入管理密码...", "請輸入管理密碼...")}
+            style={{ padding: 8, fontSize: 12, borderRadius: 6, border: "1px solid #E4E4E7" }}
+            required
+          />
+          {unlockErr && <div style={{ fontSize: 11, color: "#DC2626", fontWeight: 600 }}>{unlockErr}</div>}
+          <div style={{ display: "flex", gap: 6 }}>
+            <button
+              type="button"
+              onClick={() => {
+                setUnlockAction(null);
+                setUnlockInput("");
+                setUnlockErr("");
+              }}
+              style={{ flex: 1, padding: 8, borderRadius: 6, border: "1px solid #E4E4E7", background: "#FFF", fontSize: 12, fontWeight: 600 }}
+            >
+              {tx("Cancel", "取消", "取消")}
+            </button>
+            <button
+              type="submit"
+              style={{ flex: 1, padding: 8, borderRadius: 6, border: "none", background: "#FF6600", color: "#FFF", fontSize: 12, fontWeight: 700 }}
+            >
+              {unlockAction === "quit" ? tx("Unlock & Quit", "验证并退出", "驗證並退出") : tx("Unlock & Pause", "验证并暂停", "驗證並暫停")}
+            </button>
+          </div>
         </form>
       ) : manualOpen ? (
         <form onSubmit={(e) => void handleManualSubmit(e)} style={{ display: "flex", flexDirection: "column", gap: 8 }}>

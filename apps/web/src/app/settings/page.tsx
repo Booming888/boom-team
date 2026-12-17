@@ -24,6 +24,7 @@ import {
   db,
   findUnclassifiedItems,
   formatHms,
+  hashAgentLockPassword,
   matchAppRule,
   reclassifyAllStoredIntervals,
   UnclassifiedItem,
@@ -63,6 +64,8 @@ export default function SettingsPage() {
   const [blurEnabled, setBlurEnabled] = useState(false);
   const [retentionDays, setRetentionDays] = useState(90);
   const [mode, setMode] = useState<"visible" | "silent">("silent");
+  const [lockPasswordInput, setLockPasswordInput] = useState("");
+  const [clearLockPassword, setClearLockPassword] = useState(false);
 
   // Custom Rule Creator
   const [newPattern, setNewPattern] = useState("");
@@ -137,6 +140,12 @@ export default function SettingsPage() {
 
   async function savePolicy() {
     if (!session) return;
+    let nextLockHash = session.policy.agentLockPasswordHash ?? null;
+    if (clearLockPassword) {
+      nextLockHash = null;
+    } else if (lockPasswordInput.trim()) {
+      nextLockHash = await hashAgentLockPassword(lockPasswordInput.trim());
+    }
     const nextPolicy = {
       ...session.policy,
       mode,
@@ -144,9 +153,12 @@ export default function SettingsPage() {
       screenshotIntervalSec: shotSec,
       blurEnabled,
       retentionDays,
+      agentLockPasswordHash: nextLockHash,
     };
     if (simulatorActive && demoSandbox) {
       demoSandbox.session.policy = nextPolicy;
+      setLockPasswordInput("");
+      setClearLockPassword(false);
       bumpDemoVersion();
       const msg = tx("Tracking rules saved (Demo Sandbox).", "追踪策略已保存（演示模式）。", "追蹤策略已儲存（展示模式）。");
       setStatusMsg(msg);
@@ -154,6 +166,8 @@ export default function SettingsPage() {
       return;
     }
     await db.sessions.update("active", { policy: nextPolicy });
+    setLockPasswordInput("");
+    setClearLockPassword(false);
     await pushCurrentVaultConfigToRemote();
     await webrtcSync.broadcastOrgConfig();
     await refreshVault();
@@ -719,6 +733,73 @@ export default function SettingsPage() {
                   "選用：截圖儲存前在本地進行 6px 隱私模糊處理（預設關閉）"
                 )}
               </label>
+
+              <div className="p-4 rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-bold text-[#09090B]">
+                    {tx(
+                      "Employee PC Anti-Uninstall & Anti-Stop Password",
+                      "员工电脑防卸载 / 防关闭管理密码",
+                      "員工電腦防解除安裝 / 防關閉管理密碼"
+                    )}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                      session?.policy?.agentLockPasswordHash && !clearLockPassword
+                        ? "bg-[#DCFCE7] text-emerald-800"
+                        : "bg-zinc-200 text-zinc-700"
+                    }`}
+                  >
+                    {session?.policy?.agentLockPasswordHash && !clearLockPassword
+                      ? tx("Password Lock Active", "密码保护已开启", "密碼保護已開啟")
+                      : tx("Not Set", "未设置", "未設定")}
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-600 leading-relaxed">
+                  {tx(
+                    "When set, employees cannot pause, quit, or uninstall BOOM TEAM from their computer without entering this manager password.",
+                    "设置后，员工无法在电脑上暂停追踪、退出后台或卸载 BOOM TEAM，必须输入此管理密码方可操作。",
+                    "設定後，員工無法在電腦上暫停追蹤、退出背景或解除安裝 BOOM TEAM，必須輸入此管理密碼方可操作。"
+                  )}
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={lockPasswordInput}
+                    onChange={(e) => {
+                      setLockPasswordInput(e.target.value);
+                      if (e.target.value) setClearLockPassword(false);
+                    }}
+                    data-testid="policy-lock-password-input"
+                    placeholder={
+                      session?.policy?.agentLockPasswordHash
+                        ? tx("Enter new password to change...", "输入新密码以修改...", "輸入新密碼以修改...")
+                        : tx("Set manager lock password (e.g. 6+ chars)...", "设置管理密码（建议 6 位以上）...", "設定管理密碼（建議 6 位以上）...")
+                    }
+                    className="flex-1 min-h-[44px] sm:min-h-[38px] px-3 py-2 border border-[#E5E7EB] rounded-xl sm:rounded-lg bg-white text-base sm:text-xs"
+                  />
+                  {session?.policy?.agentLockPasswordHash && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setClearLockPassword((v) => !v);
+                        setLockPasswordInput("");
+                      }}
+                      className={`min-h-[44px] sm:min-h-[38px] px-3 py-2 rounded-xl sm:rounded-lg border text-xs font-semibold ${
+                        clearLockPassword
+                          ? "bg-rose-50 border-rose-300 text-rose-700"
+                          : "bg-white border-[#E5E7EB] text-zinc-700 hover:border-rose-300"
+                      }`}
+                    >
+                      {clearLockPassword
+                        ? tx("Will Remove on Save", "保存后将移除密码", "儲存後將移除密碼")
+                        : tx("Remove Password", "移除密码", "移除密碼")}
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <button
                 type="button"
                 data-testid="save-policy-btn"

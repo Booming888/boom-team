@@ -1,6 +1,7 @@
 import Dexie, { Table } from "dexie";
 import {
   ActivityInterval,
+  AGENT_LOCK_HASH_PREFIX,
   AppRule,
   DEFAULT_APP_CATALOG,
   LicenseInfo,
@@ -256,4 +257,14 @@ export async function reclassifyAllStoredIntervals(
     }
   });
   return { updatedCount };
+}
+
+export async function hashAgentLockPassword(plain: string): Promise<string> {
+  const trimmed = plain.trim();
+  if (!trimmed) return "";
+  const data = new TextEncoder().encode(`${AGENT_LOCK_HASH_PREFIX}${trimmed}`);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
 }

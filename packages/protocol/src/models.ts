@@ -18,6 +18,8 @@ export const ProductivityScoreSchema = z.union([
 ]);
 export type ProductivityScore = z.infer<typeof ProductivityScoreSchema>;
 
+export const AGENT_LOCK_HASH_PREFIX = "boomteam-agent-lock-v1:";
+
 export const TrackingPolicySchema = z.object({
   mode: z.enum(["visible", "silent"]).default("silent"),
   idleThresholdSec: z.number().int().min(60).max(3600).default(300),
@@ -26,6 +28,7 @@ export const TrackingPolicySchema = z.object({
   retentionDays: z.number().int().min(7).max(365).default(90),
   workStart: z.string().default("09:00"),
   workEnd: z.string().default("18:00"),
+  agentLockPasswordHash: z.string().nullable().optional().default(null),
 });
 export type TrackingPolicy = z.infer<typeof TrackingPolicySchema>;
 

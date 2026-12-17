@@ -12,12 +12,12 @@ import { useWorkspace } from "@/lib/workspaceContext";
 type OsTarget = "windows" | "macos" | "linux";
 
 const WINDOWS_EXE_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.4/BOOM-TEAM_1.1.4_x64-setup.exe";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.5/BOOM-TEAM_1.1.5_x64-setup.exe";
 const MAC_DMG_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.4/BOOM-TEAM_1.1.4_universal.dmg";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.5/BOOM-TEAM_1.1.5_universal.dmg";
 const RELEASES_BASE =
   process.env.NEXT_PUBLIC_AGENT_RELEASES_BASE_URL ||
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.4";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.5";
 
 export default function DownloadPage() {
   const { tx } = useI18n();
@@ -37,8 +37,8 @@ export default function DownloadPage() {
   const INSTALLERS: Record<OsTarget, { label: string; file: string; dlName: string; url: string; note: string }> = {
     windows: {
       label: "Windows 10 / 11 (x64)",
-      file: "BOOM-TEAM_1.1.4_x64-setup.exe",
-      dlName: "BOOM-TEAM_1.1.4_x64-setup.exe",
+      file: "BOOM-TEAM_1.1.5_x64-setup.exe",
+      dlName: "BOOM-TEAM_1.1.5_x64-setup.exe",
       url: WINDOWS_EXE_URL,
       note: tx(
         "Includes EN / 简中 / 繁中 tray app, Company ID + Employee ID pairing, and active window tracking.",
@@ -48,8 +48,8 @@ export default function DownloadPage() {
     },
     macos: {
       label: "macOS Universal (Apple Silicon & Intel)",
-      file: "BOOM-TEAM_1.1.4_universal.dmg",
-      dlName: "BOOM-TEAM_1.1.4_universal.dmg",
+      file: "BOOM-TEAM_1.1.5_universal.dmg",
+      dlName: "BOOM-TEAM_1.1.5_universal.dmg",
       url: MAC_DMG_URL,
       note: tx(
         "Grant Accessibility + Screen Recording permissions in System Settings after opening.",
@@ -59,9 +59,9 @@ export default function DownloadPage() {
     },
     linux: {
       label: "Linux (Ubuntu / Debian / AppImage)",
-      file: "BOOM-TEAM_1.1.4_amd64.AppImage",
-      dlName: "BOOM-TEAM_1.1.4_amd64.AppImage",
-      url: `${RELEASES_BASE}/BOOM-TEAM_1.1.4_amd64.AppImage`,
+      file: "BOOM-TEAM_1.1.5_amd64.AppImage",
+      dlName: "BOOM-TEAM_1.1.5_amd64.AppImage",
+      url: `${RELEASES_BASE}/BOOM-TEAM_1.1.5_amd64.AppImage`,
       note: tx(
         "Supports X11, Wayland, and PulseAudio/PipeWire active call detection.",
         "支持 X11/Wayland 桌面与音频通话状态识别。",

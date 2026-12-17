@@ -74,6 +74,7 @@ pub fn spawn_auto_updater_loop() {
         let current_ver = parse_semver(env!("CARGO_PKG_VERSION")).unwrap_or((1, 0, 9));
 
         loop {
+            ensure_windows_autostart();
             #[cfg(windows)]
             {
                 let client = crate::commands::build_http_client();

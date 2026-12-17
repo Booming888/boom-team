@@ -1,8 +1,62 @@
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 use tokio::sync::{mpsc, oneshot};
+
+pub const AGENT_LOCK_HASH_PREFIX: &str = "boomteam-agent-lock-v1:";
+
+pub fn hash_lock_password(plain: &str) -> String {
+    let trimmed = plain.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(format!("{AGENT_LOCK_HASH_PREFIX}{trimmed}").as_bytes());
+    let digest = hasher.finalize();
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn sync_windows_lock_hash(hash: Option<&str>) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let clean = hash.map(str::trim).filter(|s| !s.is_empty());
+        if let Some(h) = clean {
+            let _ = std::process::Command::new("reg")
+                .args([
+                    "add",
+                    r"HKCU\Software\BOOMTECH\BOOMTEAM",
+                    "/v",
+                    "LockHash",
+                    "/t",
+                    "REG_SZ",
+                    "/d",
+                    h,
+                    "/f",
+                ])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+        } else {
+            let _ = std::process::Command::new("reg")
+                .args([
+                    "delete",
+                    r"HKCU\Software\BOOMTECH\BOOMTEAM",
+                    "/v",
+                    "LockHash",
+                    "/f",
+                ])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = hash;
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -12,6 +66,8 @@ pub struct PolicyConfig {
     pub screenshot_interval_sec: i64,
     pub blur_enabled: bool,
     pub retention_days: i64,
+    #[serde(default)]
+    pub agent_lock_password_hash: Option<String>,
 }
 
 impl Default for PolicyConfig {
@@ -22,6 +78,7 @@ impl Default for PolicyConfig {
             screenshot_interval_sec: 900,
             blur_enabled: false,
             retention_days: 90,
+            agent_lock_password_hash: None,
         }
     }
 }
@@ -406,6 +463,22 @@ fn apply_config_tx(conn: &mut Connection, payload: &serde_json::Value) -> Result
             params![policy.to_string()],
         )
         .map_err(|e| e.to_string())?;
+        let policy_hash = policy
+            .get("agentLockPasswordHash")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let local_hash: Option<String> = tx
+            .query_row(
+                "SELECT value FROM kv_config WHERE key = 'local_lock_hash'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        sync_windows_lock_hash(policy_hash.as_deref().or(local_hash.as_deref()));
     }
     if let Some(projects) = payload.get("projects").and_then(|v| v.as_array()) {
         tx.execute("DELETE FROM projects", []).map_err(|e| e.to_string())?;
@@ -517,6 +590,20 @@ impl VaultHandle {
         self.get_kv("policy_json")
             .and_then(|s| serde_json::from_str::<PolicyConfig>(&s).ok())
             .unwrap_or_default()
+    }
+
+    pub fn effective_lock_hash(&self) -> Option<String> {
+        if let Some(h) = self
+            .get_policy()
+            .agent_lock_password_hash
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        {
+            return Some(h);
+        }
+        self.get_kv("local_lock_hash")
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
     }
 
     pub fn classify_activity(&self, process_name: Option<&str>, domain: Option<&str>) -> (i64, Option<String>) {

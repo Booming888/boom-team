@@ -28,6 +28,7 @@ import {
   buildGumroadCheckoutUrl,
   calculateSubscriptionPricing,
   db,
+  hashAgentLockPassword,
 } from "@/lib/db";
 import { useI18n } from "@/lib/i18n";
 import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
@@ -35,9 +36,9 @@ import { getTrialStatus, GUMROAD_CHECKOUT_URL } from "@/lib/subscription";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 const WINDOWS_EXE_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.4/BOOM-TEAM_1.1.4_x64-setup.exe";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.5/BOOM-TEAM_1.1.5_x64-setup.exe";
 const MAC_DMG_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.4/BOOM-TEAM_1.1.4_universal.dmg";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.5/BOOM-TEAM_1.1.5_universal.dmg";
 
 const TEAM_SIZE_PRESETS = [3, 5, 10, 25, 50];
 
@@ -70,6 +71,7 @@ export default function OnboardingPage() {
   const [idleSec, setIdleSec] = useState(300);
   const [shotSec, setShotSec] = useState(900);
   const [blurEnabled, setBlurEnabled] = useState(false);
+  const [lockPassword, setLockPassword] = useState("");
 
   // Step 2: Add / Invite Employees
   const [newEmpCode, setNewEmpCode] = useState("");
@@ -180,6 +182,9 @@ export default function OnboardingPage() {
     try {
       const cleanSeats = Math.max(1, Math.min(10000, Math.floor(expectedSeats || 5)));
       const cleanName = workspaceName.trim() || session.orgName;
+      const nextLockHash = lockPassword.trim()
+        ? await hashAgentLockPassword(lockPassword.trim())
+        : (session.policy.agentLockPasswordHash ?? null);
       const nextPolicy = {
         ...session.policy,
         workStart,
@@ -187,6 +192,7 @@ export default function OnboardingPage() {
         idleThresholdSec: idleSec,
         screenshotIntervalSec: shotSec,
         blurEnabled,
+        agentLockPasswordHash: nextLockHash,
       };
       await persistOnboardingState({
         orgName: cleanName,
@@ -400,8 +406,8 @@ export default function OnboardingPage() {
     const deepLink = `boomteam://pair?company=${encodeURIComponent(companyId)}&emp=${encodeURIComponent(empCode)}`;
     const txt = [
       `Hi ${m.displayName} — please install BOOM TEAM Desktop Tracker for ${orgName}:`,
-      `• Windows installer (v1.1.4): ${WINDOWS_EXE_URL}`,
-      `• macOS installer (v1.1.4): ${MAC_DMG_URL}`,
+      `• Windows installer (v1.1.5): ${WINDOWS_EXE_URL}`,
+      `• macOS installer (v1.1.5): ${MAC_DMG_URL}`,
       `• Enter Company Account ID: ${companyId}  |  Employee ID: ${empCode}`,
       `• Or 1-Click Connect after install: ${deepLink}`,
     ].join("\n");
@@ -621,6 +627,37 @@ export default function OnboardingPage() {
                 </div>
               </div>
 
+              {/* Manager Lock Password (Anti-Uninstall & Anti-Stop) */}
+              <div className="p-4 rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <label className="text-xs font-bold text-[#09090B]">
+                    {tx(
+                      "Employee PC Lock Password (Prevent Uninstall & Stop)",
+                      "员工电脑管理密码（防止员工卸载或关闭追踪）",
+                      "員工電腦管理密碼（防止員工解除安裝或關閉追蹤）"
+                    )}
+                  </label>
+                  {session?.policy?.agentLockPasswordHash && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#DCFCE7] text-emerald-800 text-[10px] font-bold">
+                      {tx("Lock Active", "已开启密码保护", "已開啟密碼保護")}
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={lockPassword}
+                  onChange={(e) => setLockPassword(e.target.value)}
+                  data-testid="onboarding-lock-password"
+                  placeholder={
+                    session?.policy?.agentLockPasswordHash
+                      ? tx("Leave blank to keep existing password, or enter new...", "留空保持现有密码，或输入新密码...", "留空保持現有密碼，或輸入新密碼...")
+                      : tx("Optional: set a password employees need to pause/quit/uninstall", "可选：设置员工暂停、退出或卸载软件时必须输入的管理密码", "選用：設定員工暫停、退出或解除安裝軟體時必須輸入的管理密碼")
+                  }
+                  className="w-full min-h-[44px] px-3.5 py-2 border border-[#E5E7EB] rounded-xl bg-white text-base sm:text-xs"
+                />
+              </div>
+
               {/* Collapsible Policy Fine-Tuning */}
               <div>
                 <button
@@ -700,13 +737,13 @@ export default function OnboardingPage() {
               <div className="flex items-start justify-between flex-wrap gap-3">
                 <div>
                   <h2 className="text-base font-black text-[#09090B]">
-                    {tx("Step 2: Add Employees & Install Desktop Tracker (v1.1.4)", "第 2 步：添加员工编号并安装桌面客户端 (v1.1.4)", "第 2 步：新增員工編號並安裝桌面客戶端 (v1.1.4)")}
+                    {tx("Step 2: Add Employees & Install Desktop Tracker (v1.1.5)", "第 2 步：添加员工编号并安装桌面客户端 (v1.1.5)", "第 2 步：新增員工編號並安裝桌面客戶端 (v1.1.5)")}
                   </h2>
                   <p className="text-xs text-zinc-500 mt-1">
                     {tx(
-                      "Assign each employee an Employee ID (work email optional), then download BOOM TEAM v1.1.4 or copy their 1-click invite kit.",
-                      "为每位员工分配编号（邮箱选填），然后下载 v1.1.4 客户端或复制专属一键配对指引发送给员工。",
-                      "為每位員工分配編號（信箱選填），然後下載 v1.1.4 客戶端或複製專屬一鍵配對指引傳送給員工。"
+                      "Assign each employee an Employee ID (work email optional), then download BOOM TEAM v1.1.5 or copy their 1-click invite kit.",
+                      "为每位员工分配编号（邮箱选填），然后下载 v1.1.5 客户端或复制专属一键配对指引发送给员工。",
+                      "為每位員工分配編號（信箱選填），然後下載 v1.1.5 客戶端或複製專屬一鍵配對指引傳送給員工。"
                     )}
                   </p>
                 </div>

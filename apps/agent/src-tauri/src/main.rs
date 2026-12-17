@@ -14,7 +14,7 @@ use std::time::Duration;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    Manager,
+    Emitter, Manager,
 };
 use tauri_plugin_deep_link::DeepLinkExt;
 use tokio::sync::oneshot;
@@ -78,6 +78,7 @@ fn main() {
     let policy_mode = vault.get_policy().mode;
 
     updater::ensure_windows_autostart();
+    db::sync_windows_lock_hash(vault.effective_lock_hash().as_deref());
     tracker::spawn_tracker_loop(vault.clone(), live.clone());
     capture::spawn_capture_loop(vault.clone(), live.clone());
     sync_engine::spawn_sync_loop(vault.clone(), live.clone());
@@ -120,7 +121,18 @@ fn main() {
                                 let _ = w.set_focus();
                             }
                         }
-                        "quit" => app.exit(0),
+                        "quit" => {
+                            let state = app.state::<AppState>();
+                            if state.vault.effective_lock_hash().is_some() {
+                                if let Some(w) = app.get_webview_window("tray") {
+                                    let _ = w.show();
+                                    let _ = w.set_focus();
+                                    let _ = w.emit("boomteam://unlock-quit", ());
+                                }
+                            } else {
+                                app.exit(0);
+                            }
+                        }
                         _ => {}
                     });
                 if let Some(ic) = app.default_window_icon().cloned() {
@@ -142,6 +154,8 @@ fn main() {
             commands::get_agent_snapshot,
             commands::get_sync_credentials,
             commands::toggle_pause,
+            commands::set_local_lock_password,
+            commands::quit_with_password,
             commands::select_project_task,
             commands::submit_manual_time,
             commands::pair_with_code,
