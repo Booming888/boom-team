@@ -4,11 +4,9 @@ import React, { useEffect, useState } from "react";
 import { CheckCircle2, Copy, Link2, UserPlus, X } from "lucide-react";
 import { OrgMember, Role } from "@pulselite/protocol";
 import { db } from "@/lib/db";
+import { useLatestAgentRelease } from "@/lib/agentRelease";
 import { useI18n } from "@/lib/i18n";
 import { pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
-
-const WINDOWS_EXE_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.6/BOOM-TEAM_1.1.6_x64-setup.exe";
 
 interface Props {
   open: boolean;
@@ -29,6 +27,7 @@ export function AddEmployeeModal({
   onAdded,
 }: Props) {
   const { tx } = useI18n();
+  const agentRelease = useLatestAgentRelease();
   const [employeeCode, setEmployeeCode] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
@@ -119,7 +118,7 @@ export function AddEmployeeModal({
     onClose();
   }
 
-  const winUrl = WINDOWS_EXE_URL;
+  const winUrl = agentRelease.windowsUrl;
   const empIdentifier = addedMember?.employeeCode || addedMember?.email || addedMember?.id || "";
   const deepLink = addedMember
     ? `boomteam://pair?company=${encodeURIComponent(inviteCode)}&emp=${encodeURIComponent(empIdentifier)}`

@@ -4,6 +4,7 @@ import React, { useEffect, useRef } from "react";
 import * as echarts from "echarts";
 import { OrgMember } from "@pulselite/protocol";
 import { parseLocalDateBounds, StoredInterval } from "@/lib/db";
+import { useTheme } from "@/lib/theme";
 
 interface Props {
   members: OrgMember[];
@@ -31,6 +32,7 @@ function resolveBucketColor(iv: StoredInterval): { color: string; label: string 
 
 export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
   const chartRef = useRef<HTMLDivElement | null>(null);
+  const { isDark } = useTheme();
 
   useEffect(() => {
     const el = chartRef.current;
@@ -86,10 +88,16 @@ export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
 
     const applyChartOptions = () => {
       const compact = el.clientWidth < 480;
+      const primaryAxisInk = isDark ? "#F4F4F5" : "#09090B";
+      const mutedAxisInk = isDark ? "#A1A1AA" : "#52525B";
+      const splitColor = isDark ? "#232733" : "#F3F4F6";
       chart.setOption({
         tooltip: {
           trigger: "item",
           confine: true,
+          backgroundColor: isDark ? "rgba(18, 20, 28, 0.96)" : "rgba(255, 255, 255, 0.97)",
+          borderColor: isDark ? "#2E3344" : "#E5E7EB",
+          textStyle: { color: primaryAxisInk },
           formatter: (params: unknown) => {
             const p = params as {
               value: [number, number, number, string, string, string, string, string, number];
@@ -97,9 +105,9 @@ export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
             const [, s, e, proc, dom, label, dur, title, idleS] = p.value;
             return `<div style="font-size:12px;max-width:260px;white-space:normal;">
               <strong>${escHtml(proc)}</strong>${dom ? ` · ${escHtml(dom)}` : ""}<br/>
-              ${title ? `<span style="color:#52525B;">${escHtml(title)}</span><br/>` : ""}
+              ${title ? `<span style="color:${mutedAxisInk};">${escHtml(title)}</span><br/>` : ""}
               <span style="font-variant-numeric:tabular-nums;">${fmtHm(s)} – ${fmtHm(e)} (${dur})</span> · <span style="font-weight:600;">${escHtml(label)}</span>
-              ${idleS >= 60 ? `<br/><span style="color:#D97706;">Mouse Idle: ${Math.floor(idleS / 60)}m ${idleS % 60}s</span>` : ""}
+              ${idleS >= 60 ? `<br/><span style="color:#F59E0B;">Mouse Idle: ${Math.floor(idleS / 60)}m ${idleS % 60}s</span>` : ""}
             </div>`;
           },
         },
@@ -110,23 +118,23 @@ export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
           max: dayEnd * 1000,
           splitNumber: compact ? 4 : 6,
           axisLabel: {
-            color: "#52525B",
+            color: mutedAxisInk,
             fontSize: compact ? 10 : 11,
             formatter: (val: number) => fmtHm(val),
           },
-          splitLine: { lineStyle: { color: "#F3F4F6" } },
+          splitLine: { lineStyle: { color: splitColor } },
         },
         yAxis: {
           type: "category",
           data: members.map((emp) => emp.displayName),
           axisLabel: {
-            color: "#09090B",
+            color: primaryAxisInk,
             fontSize: compact ? 11 : 12,
             fontWeight: 600,
             width: compact ? 64 : 118,
             overflow: "truncate",
           },
-          splitLine: { show: true, lineStyle: { color: "#F3F4F6" } },
+          splitLine: { show: true, lineStyle: { color: splitColor } },
         },
         series: [
           {
@@ -178,7 +186,7 @@ export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
       window.removeEventListener("resize", handleResize);
       chart.dispose();
     };
-  }, [members, intervals, dateIso]);
+  }, [members, intervals, dateIso, isDark]);
 
   return (
     <div

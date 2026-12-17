@@ -27,6 +27,7 @@ import {
   TimelineVisualCategory,
 } from "@pulselite/protocol";
 import { SyncWatermark } from "@/lib/db";
+import { LATEST_AGENT_VERSION } from "@/lib/agentRelease";
 import { useI18n } from "@/lib/i18n";
 
 export type CardLiveState = "active" | "meeting" | "idle" | "offline" | "pending_setup";
@@ -766,7 +767,7 @@ export function EmployeePulseCard({
           {peer?.agentVersion && (
             <span
               className={`px-1.5 py-0.5 rounded-md font-mono text-[10px] font-bold ${
-                compareSemver(peer.agentVersion, "1.1.6") >= 0
+                compareSemver(peer.agentVersion, LATEST_AGENT_VERSION) >= 0
                   ? "bg-[#DCFCE7] text-[#15803D]"
                   : "bg-[#FEF3C7] text-[#92400E]"
               }`}

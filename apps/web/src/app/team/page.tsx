@@ -28,6 +28,7 @@ import { SectionTabs } from "@/components/SectionTabs";
 import { EmptyStateCard } from "@/components/StatePrimitives";
 import { useToast } from "@/components/ToastProvider";
 import { compareSemver, db, escapeCsvCell } from "@/lib/db";
+import { LATEST_AGENT_VERSION, useLatestAgentRelease } from "@/lib/agentRelease";
 import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote, resolveApiBaseUrl } from "@/lib/orgApi";
 import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspaceContext";
@@ -38,6 +39,7 @@ export default function TeamAndAccountPage() {
   const router = useRouter();
   const { tx } = useI18n();
   const { pushToast } = useToast();
+  const agentRelease = useLatestAgentRelease();
   const {
     session,
     members,
@@ -255,8 +257,7 @@ export default function TeamAndAccountPage() {
   }
 
   function copyInstallMessage(m: OrgMember) {
-    const winUrl =
-      "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.6/BOOM-TEAM_1.1.6_x64-setup.exe";
+    const winUrl = agentRelease.windowsUrl;
     const empCode = m.employeeCode || m.email || m.id;
     const deepLink = `boomteam://pair?company=${encodeURIComponent(companyId)}&emp=${encodeURIComponent(empCode)}`;
     const txt = [
@@ -715,7 +716,7 @@ export default function TeamAndAccountPage() {
                                 {peer?.agentVersion && (
                                   <span
                                     className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${
-                                      compareSemver(peer.agentVersion, "1.1.6") >= 0
+                                      compareSemver(peer.agentVersion, LATEST_AGENT_VERSION) >= 0
                                         ? "bg-[#DCFCE7] text-emerald-800"
                                         : "bg-[#FEF3C7] text-amber-800"
                                     }`}

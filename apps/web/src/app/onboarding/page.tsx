@@ -30,21 +30,19 @@ import {
   db,
   hashAgentLockPassword,
 } from "@/lib/db";
-import { useI18n } from "@/lib/i18n";
+import { useLatestAgentRelease } from "@/lib/agentRelease";
+import { SetupLanguageSelector, useI18n } from "@/lib/i18n";
 import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
 import { getTrialStatus, GUMROAD_CHECKOUT_URL } from "@/lib/subscription";
+import { SetupThemeSelector } from "@/lib/theme";
 import { useWorkspace } from "@/lib/workspaceContext";
-
-const WINDOWS_EXE_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.6/BOOM-TEAM_1.1.6_x64-setup.exe";
-const MAC_DMG_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.6/BOOM-TEAM_1.1.6_universal.dmg";
 
 const TEAM_SIZE_PRESETS = [3, 5, 10, 25, 50];
 
 export default function OnboardingPage() {
   const router = useRouter();
   const { tx } = useI18n();
+  const agentRelease = useLatestAgentRelease();
   const { pushToast } = useToast();
   const {
     session,
@@ -407,8 +405,8 @@ export default function OnboardingPage() {
     const deepLink = `boomteam://pair?company=${encodeURIComponent(companyId)}&emp=${encodeURIComponent(empCode)}`;
     const txt = [
       `Hi ${m.displayName} — please install BOOM TEAM Desktop Tracker for ${orgName}:`,
-      `• Windows installer (v1.1.6): ${WINDOWS_EXE_URL}`,
-      `• macOS installer (v1.1.6): ${MAC_DMG_URL}`,
+      `• Windows installer (v${agentRelease.version}): ${agentRelease.windowsUrl}`,
+      `• macOS installer (v${agentRelease.version}): ${agentRelease.macUrl}`,
       `• Enter Company Account ID: ${companyId}  |  Employee ID: ${empCode}`,
       `• Or 1-Click Connect after install: ${deepLink}`,
     ].join("\n");
@@ -544,6 +542,26 @@ export default function OnboardingPage() {
                   </p>
                 </div>
                 <ShieldCheck className="w-6 h-6 text-[#FF6600] shrink-0" />
+              </div>
+
+              {/* Global Setup Language & Light/Dark Appearance Selection */}
+              <div className="p-4 rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <div className="text-xs font-bold text-[#09090B]">
+                      {tx("Language & Appearance", "系统显示语言与亮/暗外观", "系統顯示語言與淺/深色外觀")}
+                    </div>
+                    <p className="text-[11px] text-zinc-500 mt-0.5">
+                      {tx(
+                        "Choose your workspace display language and Light/Dark theme. You can switch anytime from the top bar.",
+                        "选择您的工作台语言与亮色/暗黑模式，后续可随时在顶部玻璃下拉菜单或设置中一键切换。",
+                        "選擇您的工作台語言與淺色/深色模式，日後可隨時於頂部玻璃下拉選單或設定中一鍵切換。"
+                      )}
+                    </p>
+                  </div>
+                  <SetupThemeSelector />
+                </div>
+                <SetupLanguageSelector compact />
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -738,25 +756,29 @@ export default function OnboardingPage() {
               <div className="flex items-start justify-between flex-wrap gap-3">
                 <div>
                   <h2 className="text-base font-black text-[#09090B]">
-                    {tx("Step 2: Add Employees & Install Desktop Tracker (v1.1.6)", "第 2 步：添加员工编号并安装桌面客户端 (v1.1.6)", "第 2 步：新增員工編號並安裝桌面客戶端 (v1.1.6)")}
+                    {tx(
+                      `Step 2: Add Employees & Install Desktop Tracker (v${agentRelease.version})`,
+                      `第 2 步：添加员工编号并安装桌面客户端 (v${agentRelease.version})`,
+                      `第 2 步：新增員工編號並安裝桌面客戶端 (v${agentRelease.version})`
+                    )}
                   </h2>
                   <p className="text-xs text-zinc-500 mt-1">
                     {tx(
-                      "Assign each employee an Employee ID (work email optional), then download BOOM TEAM v1.1.6 or copy their 1-click invite kit.",
-                      "为每位员工分配编号（邮箱选填），然后下载 v1.1.6 客户端或复制专属一键配对指引发送给员工。",
-                      "為每位員工分配編號（信箱選填），然後下載 v1.1.6 客戶端或複製專屬一鍵配對指引傳送給員工。"
+                      `Assign each employee an Employee ID (work email optional), then download BOOM TEAM v${agentRelease.version} (auto-updates silently on new releases) or copy their 1-click invite kit.`,
+                      `为每位员工分配编号（邮箱选填），下载 v${agentRelease.version} 客户端（发布新版本时将自动静默升级）或复制一键配对指引发送给员工。`,
+                      `為每位員工分配編號（信箱選填），下載 v${agentRelease.version} 客戶端（發佈新版本時將自動靜默升級）或複製一鍵配對指引傳送給員工。`
                     )}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <a
-                    href={WINDOWS_EXE_URL}
+                    href={agentRelease.windowsUrl}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800"
                   >
                     <Download className="w-3.5 h-3.5 text-[#FF6600]" /> Windows .EXE
                   </a>
                   <a
-                    href={MAC_DMG_URL}
+                    href={agentRelease.macUrl}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E5E7EB] bg-white text-xs font-bold hover:border-[#FF6600]"
                   >
                     <Download className="w-3.5 h-3.5" /> macOS .DMG

@@ -10,6 +10,7 @@ import {
   TrackingPolicySchema,
 } from "@pulselite/protocol";
 import { StoredInterval, SyncWatermark, WorkspaceSession } from "./db";
+import { LATEST_AGENT_VERSION } from "./agentRelease";
 
 export const DEMO_MODE_KEY = "boomteam_isolated_demo_v2";
 export const DEMO_LOCK_HASH_KEY = "boomteam_demo_agent_lock_hash";
@@ -367,7 +368,7 @@ export function buildDemoSandbox(): DemoSandboxData {
       currentTitle: p.liveTitle,
       currentUrl: p.liveDom ? `https://${p.liveDom}/workspace` : null,
       idleSec: p.liveState === "idle" ? 420 : 6,
-      agentVersion: "1.1.6",
+      agentVersion: LATEST_AGENT_VERSION,
       projectId: p.slots[0]?.proj ?? null,
       todayActiveSec: todayTotal,
       lastSeenAt: nowSec,

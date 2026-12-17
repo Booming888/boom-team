@@ -24,11 +24,14 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { AiSummaryChatbot } from "./AiSummaryChatbot";
+import { BrandLogo } from "./BrandLogo";
 import { CommandPalette } from "./CommandPalette";
 import { TopFilterBar } from "./TopFilterBar";
 import { buildGumroadCheckoutUrl } from "@/lib/db";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 import { getTrialStatus, GUMROAD_CHECKOUT_URL } from "@/lib/subscription";
+import { ThemeToggle } from "@/lib/theme";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 interface NavItem {
@@ -242,14 +245,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           } min-h-[56px] px-3 sm:px-4 py-1.5 bg-[#09090B] text-white border-b border-zinc-800 flex items-center justify-between gap-2 no-print`}
         >
           <Link href="/" className="min-h-[44px] inline-flex items-center gap-2 min-w-0 pr-1">
-            <div className="w-8 h-8 rounded-lg bg-[#FF6600] text-white grid place-items-center font-black text-xs shrink-0">
-              BT
-            </div>
-            <span className="font-extrabold text-[13px] sm:text-sm tracking-tight truncate">
-              BOOM TEAM
-            </span>
+            <BrandLogo iconSize={32} compact tone="dark-bg" />
           </Link>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <ThemeToggle darkSurface />
             <LanguageSwitcher dark />
             <button
               type="button"
@@ -285,19 +284,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 href="/"
                 onClick={() => setMobileOpen(false)}
-                className="min-h-[44px] flex items-center gap-2.5 min-w-0 hover:opacity-90 transition-opacity"
+                className={`min-h-[44px] flex items-center min-w-0 hover:opacity-95 transition-opacity ${
+                  sidebarCollapsed ? "lg:justify-center" : ""
+                }`}
               >
-                <div className="w-8 h-8 rounded-xl bg-[#FF6600] text-white grid place-items-center font-black text-xs shrink-0">
-                  BT
-                </div>
-                <div className={`min-w-0 ${sidebarCollapsed ? "lg:hidden" : ""}`}>
-                  <div className="font-extrabold text-sm tracking-tight text-white truncate">
-                    BOOM TEAM
-                  </div>
-                  <div className="text-[11px] text-zinc-400 font-medium truncate">
-                    by BOOM TECH
-                  </div>
-                </div>
+                <BrandLogo
+                  iconSize={36}
+                  showWordmark={!sidebarCollapsed}
+                  showSubtitle={!sidebarCollapsed}
+                  tone="dark-bg"
+                />
               </Link>
               <button
                 type="button"
@@ -547,6 +543,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <CommandPalette />
+      <AiSummaryChatbot />
     </div>
   );
 }

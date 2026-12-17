@@ -2,27 +2,22 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Download, Link2, CheckCircle2, Copy } from "lucide-react";
+import { CheckCircle2, Copy, Download, Link2, RefreshCw } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { BoomTeamMark } from "@/components/BrandLogo";
 import { SectionTabs } from "@/components/SectionTabs";
 import { useToast } from "@/components/ToastProvider";
+import { useLatestAgentRelease } from "@/lib/agentRelease";
 import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 type OsTarget = "windows" | "macos" | "linux";
 
-const WINDOWS_EXE_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.6/BOOM-TEAM_1.1.6_x64-setup.exe";
-const MAC_DMG_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.6/BOOM-TEAM_1.1.6_universal.dmg";
-const RELEASES_BASE =
-  process.env.NEXT_PUBLIC_AGENT_RELEASES_BASE_URL ||
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.6";
-
 export default function DownloadPage() {
   const { tx } = useI18n();
   const { pushToast } = useToast();
   const { session } = useWorkspace();
+  const agentRelease = useLatestAgentRelease();
   const [os, setOs] = useState<OsTarget>("windows");
   const [copied, setCopied] = useState(false);
 
@@ -37,35 +32,35 @@ export default function DownloadPage() {
   const INSTALLERS: Record<OsTarget, { label: string; file: string; dlName: string; url: string; note: string }> = {
     windows: {
       label: "Windows 10 / 11 (x64)",
-      file: "BOOM-TEAM_1.1.6_x64-setup.exe",
-      dlName: "BOOM-TEAM_1.1.6_x64-setup.exe",
-      url: WINDOWS_EXE_URL,
+      file: agentRelease.windowsFile,
+      dlName: agentRelease.windowsFile,
+      url: agentRelease.windowsUrl,
       note: tx(
-        "Includes EN / 简中 / 繁中 tray app, Company ID + Employee ID pairing, and active window tracking.",
-        "内置 英文 / 简中 / 繁中 三语托盘程序，支持公司 ID + 员工编号连接及高效窗口统计。",
-        "內建 英文 / 簡中 / 繁中 三語系統匣程式，支援公司 ID + 員工編號配對及視窗追蹤。"
+        "Includes 8-language glass tray UI, Company ID + Employee ID pairing, active window tracking, and automatic silent background updates.",
+        "内置全球 8 语种透明切换、公司 ID + 员工编号配对，并支持新版本发布时后台静默自动升级。",
+        "內建全球 8 語種透明切換、公司 ID + 員工編號配對，並支援新版本發佈時背景靜默自動升級。"
       ),
     },
     macos: {
       label: "macOS Universal (Apple Silicon & Intel)",
-      file: "BOOM-TEAM_1.1.6_universal.dmg",
-      dlName: "BOOM-TEAM_1.1.6_universal.dmg",
-      url: MAC_DMG_URL,
+      file: agentRelease.macFile,
+      dlName: agentRelease.macFile,
+      url: agentRelease.macUrl,
       note: tx(
-        "Grant Accessibility + Screen Recording permissions in System Settings after opening.",
-        "安装后请在 macOS 系统设置中授权“辅助功能”与“屏幕录制”权限。",
-        "安裝後請於 macOS 系統設定中允許「輔助使用」與「螢幕錄製」權限。"
+        "Grant Accessibility + Screen Recording permissions in System Settings after opening. Auto-checks GitHub releases for new versions.",
+        "安装后请在 macOS 系统设置中授权“辅助功能”与“屏幕录制”权限，支持自动检测新版本。",
+        "安裝後請於 macOS 系統設定中允許「輔助使用」與「螢幕錄製」權限，支援自動檢測新版本。"
       ),
     },
     linux: {
       label: "Linux (Ubuntu / Debian / AppImage)",
-      file: "BOOM-TEAM_1.1.6_amd64.AppImage",
-      dlName: "BOOM-TEAM_1.1.6_amd64.AppImage",
-      url: `${RELEASES_BASE}/BOOM-TEAM_1.1.6_amd64.AppImage`,
+      file: agentRelease.linuxFile,
+      dlName: agentRelease.linuxFile,
+      url: agentRelease.linuxUrl,
       note: tx(
-        "Supports X11, Wayland, and PulseAudio/PipeWire active call detection.",
-        "支持 X11/Wayland 桌面与音频通话状态识别。",
-        "支援 X11/Wayland 桌面環境與通話狀態偵測。"
+        "Supports X11, Wayland, PulseAudio/PipeWire active call detection, and automatic AppImage self-updates.",
+        "支持 X11/Wayland 桌面、音频通话状态识别与 AppImage 自动升级。",
+        "支援 X11/Wayland 桌面環境、通話狀態偵測與 AppImage 自動升級。"
       ),
     },
   };
@@ -89,17 +84,25 @@ export default function DownloadPage() {
       <div className="space-y-5 max-w-4xl">
         <SectionTabs group="workspace" />
         <div className="flex items-center justify-between flex-wrap gap-3">
-          <div>
-            <h1 className="text-xl font-bold text-[#09090B]">
-              {tx("Download BOOM TEAM Desktop App", "下载 BOOM TEAM 电脑客户端", "下載 BOOM TEAM 電腦客戶端")}
-            </h1>
-            <p className="text-xs text-zinc-500 mt-0.5">
-              {tx(
-                "Lightweight desktop agent with English, 简体中文 & 繁體中文 tray language switch.",
-                "轻量后台客户端，内置英文、简体中文与繁體中文切换。",
-                "輕量背景桌面端，內建英文、簡體中文與繁體中文切換。"
-              )}
-            </p>
+          <div className="flex items-center gap-3">
+            <BoomTeamMark size={44} className="rounded-xl shadow-md ring-1 ring-black/10" />
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-xl font-bold text-[#09090B]">
+                  {tx("Download BOOM TEAM Desktop App", "下载 BOOM TEAM 电脑客户端", "下載 BOOM TEAM 電腦客戶端")}
+                </h1>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#DCFCE7] text-emerald-800">
+                  <RefreshCw className="w-3 h-3" /> v{agentRelease.version} · Auto-Update
+                </span>
+              </div>
+              <p className="text-xs text-zinc-500 mt-0.5">
+                {tx(
+                  "Unified BOOM / TEAM desktop icon, 8 global languages, Light/Dark mode, and silent automatic updates whenever a new release ships.",
+                  "统一高质感 BOOM / TEAM 桌面图标，支持全球 8 大语言切换，并在新版本发布时自动静默更新。",
+                  "統一高質感 BOOM / TEAM 桌面圖示，支援全球 8 大語言切換，並於新版本發佈時自動靜默更新。"
+                )}
+              </p>
+            </div>
           </div>
           <Link
             href="/onboarding"

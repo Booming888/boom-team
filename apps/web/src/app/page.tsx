@@ -20,7 +20,9 @@ import {
   Video,
   X,
 } from "lucide-react";
+import { BrandLogo } from "@/components/BrandLogo";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
+import { ThemeToggle } from "@/lib/theme";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 export default function LandingPage() {
@@ -40,12 +42,7 @@ export default function LandingPage() {
       <header className="sticky top-0 z-30 pt-safe bg-[#09090B] text-white border-b-2 border-[#FF6600]">
         <div className="max-w-6xl mx-auto px-3 sm:px-6 min-h-[64px] py-1.5 flex items-center justify-between gap-2 sm:gap-3">
           <Link href="/" className="min-h-[44px] inline-flex items-center gap-2 sm:gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#FF6600] text-white grid place-items-center font-black text-xs tracking-tighter shrink-0">
-              BT
-            </div>
-            <span className="font-extrabold text-sm sm:text-base tracking-tight truncate">
-              BOOM TEAM
-            </span>
+            <BrandLogo iconSize={36} showSubtitle tone="dark-bg" />
           </Link>
 
           <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-zinc-300">
@@ -64,6 +61,7 @@ export default function LandingPage() {
           </nav>
 
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <ThemeToggle darkSurface />
             <LanguageSwitcher dark />
 
             <div className="hidden sm:flex items-center gap-2">

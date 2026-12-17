@@ -70,6 +70,7 @@ function EmployeeProfileContent() {
     dateTo,
     simulatorActive,
     demoSandbox,
+    openAiSummaryChat,
     refreshVault,
     bumpDemoVersion,
   } = useWorkspace();
@@ -500,6 +501,27 @@ ${JSON.stringify(payload, null, 2)}`;
               </option>
             ))}
           </select>
+
+          <button
+            type="button"
+            data-testid="open-emp-local-ai-summary"
+            onClick={() =>
+              openAiSummaryChat({
+                horizon: dateFrom === dateTo ? "daily" : "custom",
+                employeeId: member.id,
+                prompt: tx(
+                  `Summarize ${member.displayName}'s productivity and concretely what they have been working on.`,
+                  `总结 ${member.displayName} 的工作效率，以及具体都在做什么事项与软件。`,
+                  `總結 ${member.displayName} 的工作效率，以及具體都在做什麼事項與軟體。`
+                ),
+                autoSend: true,
+              })
+            }
+            className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl sm:rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            {tx("Free Local AI Summary", "免费本地 AI 总结", "免費本地 AI 總結")}
+          </button>
 
           <button
             type="button"

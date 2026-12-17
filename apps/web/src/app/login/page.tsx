@@ -6,11 +6,13 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, Mail, RefreshCw } from "lucide-react";
 import { OrgConfig, OrgMember } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
+import { BrandLogo } from "@/components/BrandLogo";
 import { GuidedArrow } from "@/components/GuidedArrow";
 import { OtpSixBoxInput } from "@/components/OtpSixBoxInput";
 import { applyOrgConfigToVault } from "@/lib/db";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 import { resolveApiBaseUrl } from "@/lib/orgApi";
+import { ThemeToggle } from "@/lib/theme";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 type Mode = "login" | "create" | "join";
@@ -182,10 +184,9 @@ function LoginContent() {
     <AppShell>
       <div className="max-w-md mx-auto mt-3 sm:mt-8 bg-white border border-[#E4E4E7] rounded-2xl p-5 sm:p-6 space-y-5 shadow-sm">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <span className="inline-block px-2.5 py-1 rounded-full bg-[#FFF3EB] text-[#FF6600] text-[11px] font-bold">
-            {tx("7-DAY FREE TRIAL · BOOM TECH", "7 天免费试用 · BOOM TECH", "7 天免費試用 · BOOM TECH")}
-          </span>
-          <div className="hidden lg:block">
+          <BrandLogo iconSize={34} tone="adaptive" showSubtitle />
+          <div className="flex items-center gap-1.5">
+            <ThemeToggle />
             <LanguageSwitcher />
           </div>
         </div>

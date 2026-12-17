@@ -16,10 +16,12 @@ import {
   Rocket,
   Search,
   Settings,
+  Sparkles,
   User,
   Users,
   X,
 } from "lucide-react";
+import { useLatestAgentRelease } from "@/lib/agentRelease";
 import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspaceContext";
 
@@ -36,6 +38,7 @@ interface CommandEntry {
 export function CommandPalette() {
   const router = useRouter();
   const { tx } = useI18n();
+  const agentRelease = useLatestAgentRelease();
   const {
     commandPaletteOpen,
     setCommandPaletteOpen,
@@ -44,6 +47,7 @@ export function CommandPalette() {
     simulatorActive,
     compareEnabled,
     setCompareEnabled,
+    openAiSummaryChat,
     toggleSimulator,
   } = useWorkspace();
 
@@ -82,7 +86,7 @@ export function CommandPalette() {
       { id: "nav-team", group: navGroup, label: tx("Team, Employees & Pairing", "员工与设备列表", "員工與裝置列表"), sublabel: "/team", keywords: "team employees roster id pair", icon: Users, onSelect: () => go("/team") },
       { id: "nav-proj", group: navGroup, label: tx("Projects & Auto-Tagging", "项目与任务归类", "專案與任務歸類"), sublabel: "/projects", keywords: "projects tasks billable auto-tag", icon: FolderKanban, onSelect: () => go("/projects") },
       { id: "nav-onb", group: navGroup, label: tx("Guided Company Setup", "引导式公司设置", "引導式公司設定"), sublabel: "/onboarding", keywords: "onboarding setup wizard checklist", icon: Rocket, onSelect: () => go("/onboarding") },
-      { id: "nav-dl", group: navGroup, label: tx("Download Desktop Agent (v1.1.6)", "下载电脑客户端 (v1.1.6)", "下載電腦客戶端 (v1.1.6)"), sublabel: "/download", keywords: "download installer exe dmg mac windows", icon: Download, onSelect: () => go("/download") },
+      { id: "nav-dl", group: navGroup, label: tx(`Download Desktop Agent (v${agentRelease.version})`, `下载电脑客户端 (v${agentRelease.version})`, `下載電腦客戶端 (v${agentRelease.version})`), sublabel: "/download", keywords: "download installer exe dmg mac windows", icon: Download, onSelect: () => go("/download") },
       { id: "nav-set", group: navGroup, label: tx("Settings, AI Rules & Backup", "效率规则、AI 分类与备份", "效率規則、AI 分類與備份"), sublabel: "/settings", keywords: "settings rules ai policy backup drive", icon: Settings, onSelect: () => go("/settings") },
       { id: "nav-bill", group: navGroup, label: tx("Plan, 7-Day Trial & Billing", "订阅方案与 7 天试用", "訂閱方案與 7 天試用"), sublabel: "/billing", keywords: "billing pricing trial gumroad license key seats", icon: CreditCard, onSelect: () => go("/billing") },
       { id: "nav-gloss", group: navGroup, label: tx("Glossary & Chart Guide", "名词与图表说明", "名詞與圖表說明"), sublabel: "/glossary", keywords: "glossary help docs metrics guide", icon: BookOpen, onSelect: () => go("/glossary") },
@@ -102,6 +106,39 @@ export function CommandPalette() {
     });
 
     const quickEntries: CommandEntry[] = [
+      {
+        id: "act-ai-4h",
+        group: actGroup,
+        label: tx("AI Summary: Last 4 Hours (Free Local LLM)", "AI 总结：最近 4 小时全员工作（免费本地模型）", "AI 總結：最近 4 小時全員工作（免費本地模型）"),
+        sublabel: tx("Zero cloud storage · $0 compute cost", "零云端存储 · 本地免费开源大模型", "零雲端儲存 · 本地免費開源大模型"),
+        keywords: "ai summary 4 hours four chatbot llm free local",
+        icon: Sparkles,
+        onSelect: () => {
+          openAiSummaryChat({ horizon: "4h", autoSend: true });
+        },
+      },
+      {
+        id: "act-ai-daily",
+        group: actGroup,
+        label: tx("AI Summary: Daily Team Productivity & Activities", "AI 总结：今日全员效率日报与工作内容", "AI 總結：今日全員效率日報與工作內容"),
+        sublabel: tx("Summarizes what every employee has been doing today", "总结每位员工今天的生产力与具体事项", "總結每位員工今天的生產力與具體事項"),
+        keywords: "ai summary daily today standup chatbot llm free",
+        icon: Sparkles,
+        onSelect: () => {
+          openAiSummaryChat({ horizon: "daily", autoSend: true });
+        },
+      },
+      {
+        id: "act-ai-weekly",
+        group: actGroup,
+        label: tx("AI Summary: Weekly (7-Day) Executive Rollup", "AI 总结：本周（近7天）全员效率周报", "AI 總結：本週（近7天）全員效率週報"),
+        sublabel: tx("7-day output, projects, and daily trends", "近 7 天团队产出、项目归属与每日趋势", "近 7 天團隊產出、專案歸屬與每日趨勢"),
+        keywords: "ai summary weekly 7 days report chatbot llm free",
+        icon: Sparkles,
+        onSelect: () => {
+          openAiSummaryChat({ horizon: "weekly", autoSend: true });
+        },
+      },
       {
         id: "act-compare",
         group: actGroup,
@@ -144,7 +181,9 @@ export function CommandPalette() {
     simulatorActive,
     setCompareEnabled,
     setCommandPaletteOpen,
+    openAiSummaryChat,
     toggleSimulator,
+    agentRelease.version,
   ]);
 
   const filtered = useMemo(() => {

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { OrgMember, PeerPresence } from "@pulselite/protocol";
+import { AiSummaryHorizon, OrgMember, PeerPresence } from "@pulselite/protocol";
 import { db, getPreviousDateRange, scopedMembersForViewer, WorkspaceSession } from "./db";
 import {
   buildDemoSandbox,
@@ -14,6 +14,14 @@ import { resolveApiBaseUrl } from "./orgApi";
 import { webrtcSync } from "./webrtcSync";
 
 export type DatePreset = "today" | "week" | "month" | "custom";
+
+export interface AiQuickSummaryRequest {
+  id: number;
+  horizon?: AiSummaryHorizon;
+  prompt?: string;
+  employeeId?: string;
+  autoSend?: boolean;
+}
 
 const SIDEBAR_COLLAPSED_KEY = "boomteam_sidebar_collapsed";
 
@@ -37,6 +45,8 @@ interface WorkspaceContextValue {
   selectedEmployeeId: string;
   sidebarCollapsed: boolean;
   commandPaletteOpen: boolean;
+  aiChatOpen: boolean;
+  aiQuickRequest: AiQuickSummaryRequest | null;
   setSelectedDate: (d: string) => void;
   setDatePreset: (p: DatePreset) => void;
   setDateRange: (from: string, to: string) => void;
@@ -44,6 +54,8 @@ interface WorkspaceContextValue {
   setSelectedEmployeeId: (id: string) => void;
   toggleSidebarCollapsed: () => void;
   setCommandPaletteOpen: (v: boolean) => void;
+  setAiChatOpen: (v: boolean) => void;
+  openAiSummaryChat: (opts?: Omit<AiQuickSummaryRequest, "id">) => void;
   toggleSimulator: () => Promise<void>;
   enterDemoMode: () => Promise<void>;
   exitDemoMode: () => Promise<void>;
@@ -85,7 +97,20 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>("ALL");
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
+  const [aiChatOpen, setAiChatOpen] = useState<boolean>(false);
+  const [aiQuickRequest, setAiQuickRequest] = useState<AiQuickSummaryRequest | null>(null);
   const [vaultVersion, setVaultVersion] = useState<number>(0);
+
+  const openAiSummaryChat = useCallback((opts?: Omit<AiQuickSummaryRequest, "id">) => {
+    setCommandPaletteOpen(false);
+    setAiChatOpen(true);
+    if (opts && (opts.horizon || opts.prompt || opts.employeeId || opts.autoSend)) {
+      setAiQuickRequest({
+        id: Date.now() + Math.floor(Math.random() * 1000),
+        ...opts,
+      });
+    }
+  }, []);
 
   const demoSandbox = useMemo<DemoSandboxData | null>(
     () => (simulatorActive ? buildDemoSandbox() : null),
@@ -178,12 +203,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     })();
   }, [refreshVault]);
 
-  // Global Cmd+K / Ctrl+K shortcut for Command Palette
+  // Global Cmd+K / Ctrl+K shortcut for Command Palette and Cmd+J / Ctrl+J for Free Local AI Summary Chatbot
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCommandPaletteOpen((v) => !v);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        setAiChatOpen((v) => !v);
       } else if (e.key === "Escape") {
         setCommandPaletteOpen(false);
       }
@@ -343,6 +371,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         selectedEmployeeId,
         sidebarCollapsed,
         commandPaletteOpen,
+        aiChatOpen,
+        aiQuickRequest,
         setSelectedDate,
         setDatePreset,
         setDateRange,
@@ -350,6 +380,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         setSelectedEmployeeId,
         toggleSidebarCollapsed,
         setCommandPaletteOpen,
+        setAiChatOpen,
+        openAiSummaryChat,
         toggleSimulator,
         enterDemoMode,
         exitDemoMode,

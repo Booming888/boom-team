@@ -37,9 +37,14 @@ import {
   pullDriveBundlesIntoDexie,
   saveDriveByosConfig,
 } from "@/lib/driveByos";
-import { useI18n } from "@/lib/i18n";
+import {
+  LOCALE_CATALOG_VERSION,
+  SetupLanguageSelector,
+  useI18n,
+} from "@/lib/i18n";
 import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
 import { persistDemoLockHash } from "@/lib/demoSandbox";
+import { SetupThemeSelector } from "@/lib/theme";
 import { useTelemetryData } from "@/lib/useTelemetryData";
 import { useWorkspace } from "@/lib/workspaceContext";
 
@@ -486,6 +491,31 @@ export default function SettingsPage() {
             <span className="px-3 py-1 rounded-full bg-[#09090B] text-white font-mono text-xs font-bold tabular-nums">
               Rules v{session?.rulesVersion ?? 1} · {appRules.length} rules
             </span>
+          </div>
+
+          {/* Global Language & Light/Dark Appearance Card (Editable Anytime) */}
+          <div className="bg-white border border-[#E5E7EB] rounded-xl p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="font-bold text-sm text-[#09090B]">
+                    {tx("Language & Appearance", "显示语言与亮/暗外观模式", "顯示語言與淺/深色外觀模式")}
+                  </h2>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#FFF3EB] text-[#FF6600]">
+                    Locale v{LOCALE_CATALOG_VERSION}
+                  </span>
+                </div>
+                <p className="text-xs text-zinc-500 mt-0.5">
+                  {tx(
+                    "Choose your workspace display language and Light/Dark theme. You can switch anytime from the top bar.",
+                    "随时调整您的工作台显示语言（全球 8 大常用语种）以及亮色 / 暗黑模式。",
+                    "隨時調整您的工作台顯示語言（全球 8 大常用語種）以及淺色 / 深色模式。"
+                  )}
+                </p>
+              </div>
+              <SetupThemeSelector />
+            </div>
+            <SetupLanguageSelector compact />
           </div>
 
           {/* Modular 4-Section Settings Navigation Hub */}

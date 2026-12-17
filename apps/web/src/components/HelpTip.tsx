@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { HelpCircle, X } from "lucide-react";
-import { findGlossaryEntry } from "@/lib/glossary";
+import { findGlossaryEntry, getGlossaryText } from "@/lib/glossary";
 import { useI18n } from "@/lib/i18n";
 
 export function HelpTip({ entryId, align = "left" }: { entryId: string; align?: "left" | "right" }) {
@@ -11,6 +11,9 @@ export function HelpTip({ entryId, align = "left" }: { entryId: string; align?: 
   const { lang, tx } = useI18n();
   const entry = findGlossaryEntry(entryId);
   if (!entry) return null;
+  const titleText = getGlossaryText(entry.title, lang);
+  const summaryText = getGlossaryText(entry.summary, lang);
+  const howText = getGlossaryText(entry.howItWorks, lang);
 
   return (
     <span className="relative inline-flex items-center">
@@ -22,7 +25,7 @@ export function HelpTip({ entryId, align = "left" }: { entryId: string; align?: 
         }}
         data-testid={`helptip-${entryId}`}
         className="w-11 h-11 -m-3 sm:w-7 sm:h-7 sm:m-0 grid place-items-center rounded-full text-zinc-500 hover:text-[#FF6600] hover:bg-[#FFF3EB] transition-colors"
-        aria-label={entry.title[lang]}
+        aria-label={titleText}
         aria-expanded={open}
       >
         <HelpCircle className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
@@ -39,14 +42,14 @@ export function HelpTip({ entryId, align = "left" }: { entryId: string; align?: 
           />
           <div
             role="dialog"
-            aria-label={entry.title[lang]}
+            aria-label={titleText}
             onClick={(e) => e.stopPropagation()}
             className={`fixed inset-x-4 top-24 sm:inset-x-auto sm:absolute sm:top-8 z-50 sm:w-72 bg-[#09090B] text-white rounded-2xl p-4 shadow-2xl border border-zinc-700 text-left space-y-2.5 ${
               align === "right" ? "sm:right-0" : "sm:left-0"
             }`}
           >
             <div className="flex items-start justify-between gap-2">
-              <div className="text-xs font-bold text-[#FF6600] pt-1">{entry.title[lang]}</div>
+              <div className="text-xs font-bold text-[#FF6600] pt-1">{titleText}</div>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
@@ -56,9 +59,9 @@ export function HelpTip({ entryId, align = "left" }: { entryId: string; align?: 
                 <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
             </div>
-            <p className="text-xs sm:text-[11px] text-zinc-200 leading-relaxed">{entry.summary[lang]}</p>
+            <p className="text-xs sm:text-[11px] text-zinc-200 leading-relaxed">{summaryText}</p>
             <p className="text-xs sm:text-[11px] text-zinc-300 leading-relaxed border-t border-zinc-800 pt-2">
-              {entry.howItWorks[lang]}
+              {howText}
             </p>
             <Link
               href="/glossary"

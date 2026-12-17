@@ -183,6 +183,7 @@ fn main() {
             commands::mark_synced_through,
             commands::get_full_screenshot,
             commands::apply_org_config,
+            commands::check_agent_update,
             commands::open_web_dashboard,
         ])
         .run(tauri::generate_context!())

@@ -1,15 +1,40 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { Check, ChevronDown, Globe } from "lucide-react";
+import {
+  AppLang,
+  LANGUAGE_OPTIONS,
+  LOCALE_CATALOG_VERSION,
+  LanguageOptionMeta,
+  detectBrowserAppLang,
+  isSupportedAppLang,
+  translateAppString,
+} from "./locales/catalog";
 
-export type AppLang = "en" | "zh-CN" | "zh-TW";
+export type { AppLang, LanguageOptionMeta };
+export { LANGUAGE_OPTIONS, LOCALE_CATALOG_VERSION };
 
 const LANG_KEY = "boomteam_lang";
 
 interface LanguageContextValue {
   lang: AppLang;
   setLang: (l: AppLang) => void;
-  tx: (en: string, zhCN: string, zhTW: string) => string;
+  localeVersion: string;
+  currentLangMeta: LanguageOptionMeta;
+  tx: (
+    en: string,
+    zhCN: string,
+    zhTW: string,
+    overrides?: Partial<Record<AppLang, string>>
+  ) => string;
 }
 
 const LanguageContext = createContext<LanguageContextValue | null>(null);
@@ -20,8 +45,13 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     try {
       const saved = localStorage.getItem(LANG_KEY);
-      if (saved === "en" || saved === "zh-CN" || saved === "zh-TW") {
+      if (isSupportedAppLang(saved)) {
         setLangState(saved);
+        document.documentElement.lang = saved;
+      } else {
+        const detected = detectBrowserAppLang();
+        setLangState(detected);
+        document.documentElement.lang = detected;
       }
     } catch {
       // Ignore storage access restrictions
@@ -30,6 +60,9 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
 
   const setLang = useCallback((next: AppLang) => {
     setLangState(next);
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = next;
+    }
     try {
       localStorage.setItem(LANG_KEY, next);
     } catch {
@@ -38,16 +71,28 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const tx = useCallback(
-    (en: string, zhCN: string, zhTW: string) => {
-      if (lang === "zh-CN") return zhCN;
-      if (lang === "zh-TW") return zhTW;
-      return en;
-    },
+    (
+      en: string,
+      zhCN: string,
+      zhTW: string,
+      overrides?: Partial<Record<AppLang, string>>
+    ) => translateAppString(lang, en, zhCN, zhTW, overrides),
     [lang]
   );
 
+  const currentLangMeta =
+    LANGUAGE_OPTIONS.find((o) => o.id === lang) ?? LANGUAGE_OPTIONS[0];
+
   return (
-    <LanguageContext.Provider value={{ lang, setLang, tx }}>
+    <LanguageContext.Provider
+      value={{
+        lang,
+        setLang,
+        localeVersion: LOCALE_CATALOG_VERSION,
+        currentLangMeta,
+        tx,
+      }}
+    >
       {children}
     </LanguageContext.Provider>
   );
@@ -59,43 +104,163 @@ export function useI18n(): LanguageContextValue {
   return ctx;
 }
 
-export function LanguageSwitcher({ dark = false }: { dark?: boolean }) {
-  const { lang, setLang } = useI18n();
-  const opts: Array<{ id: AppLang; label: string; aria: string }> = [
-    { id: "en", label: "EN", aria: "Switch language to English" },
-    { id: "zh-CN", label: "简中", aria: "切换语言为简体中文" },
-    { id: "zh-TW", label: "繁中", aria: "切換語言為繁體中文" },
-  ];
+/**
+ * Compact, single-button glass-transparent dropdown language switcher.
+ * Designed for minimal toolbar footprint while providing 1-click access to all 8 global languages.
+ */
+export function LanguageSwitcher({
+  dark = false,
+  align = "right",
+}: {
+  dark?: boolean;
+  align?: "left" | "right";
+}) {
+  const { lang, setLang, currentLangMeta, tx } = useI18n();
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  const triggerTone = dark
+    ? "bg-white/10 hover:bg-white/15 border-white/15 text-zinc-100 shadow-black/20"
+    : "glass-control hover:border-[#FF6600]/60";
+
+  return (
+    <div ref={wrapRef} className="relative inline-flex">
+      <button
+        type="button"
+        data-testid="lang-switcher-trigger"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={tx("Select Language", "切换显示语言", "切換顯示語言")}
+        title={`${currentLangMeta.nativeName} (${currentLangMeta.englishName})`}
+        onClick={() => setOpen((v) => !v)}
+        className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-2.5 py-1 rounded-xl sm:rounded-lg border backdrop-blur-xl text-xs font-bold transition-all shadow-xs select-none ${triggerTone}`}
+      >
+        <Globe className="w-3.5 h-3.5 text-[#FF6600] shrink-0" />
+        <span className="tracking-tight whitespace-nowrap">
+          {currentLangMeta.shortLabel}
+        </span>
+        <ChevronDown
+          className={`w-3 h-3 opacity-70 transition-transform duration-150 ${
+            open ? "rotate-180" : ""
+          }`}
+        />
+      </button>
+
+      {open && (
+        <div
+          role="listbox"
+          aria-label={tx("Select Language", "选择语言", "選擇語言")}
+          data-testid="lang-switcher-menu"
+          className={`absolute top-full mt-1.5 z-50 w-52 rounded-2xl p-1.5 border shadow-2xl backdrop-blur-2xl glass-popover ${
+            align === "right" ? "right-0" : "left-0"
+          }`}
+        >
+          <div className="px-2.5 py-1.5 flex items-center justify-between border-b border-black/5 dark:border-white/10 mb-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider opacity-65">
+              {tx("Language", "显示语言", "顯示語言")}
+            </span>
+            <span className="font-mono text-[10px] opacity-55">
+              v{LOCALE_CATALOG_VERSION}
+            </span>
+          </div>
+          <div className="max-h-72 overflow-y-auto space-y-0.5">
+            {LANGUAGE_OPTIONS.map((opt) => {
+              const active = lang === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  data-testid={`lang-${opt.id}`}
+                  onClick={() => {
+                    setLang(opt.id);
+                    setOpen(false);
+                  }}
+                  className={`w-full min-h-[38px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs transition-colors ${
+                    active
+                      ? "bg-[#FF6600] text-white font-bold shadow-xs"
+                      : "hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`inline-flex items-center justify-center min-w-[30px] px-1 py-0.5 rounded text-[10px] font-mono font-bold ${
+                        active
+                          ? "bg-white/20 text-white"
+                          : "bg-black/5 dark:bg-white/10 opacity-80"
+                      }`}
+                    >
+                      {opt.shortLabel}
+                    </span>
+                    <span className="truncate">{opt.nativeName}</span>
+                  </span>
+                  {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Dedicated Setup & Settings Language Picker allowing workspace owners/employees
+ * to pick their preferred language during initial setup and edit it anytime.
+ */
+export function SetupLanguageSelector({ compact = false }: { compact?: boolean }) {
+  const { lang, setLang, tx } = useI18n();
 
   return (
     <div
-      className={`inline-flex items-center gap-2 sm:gap-1 rounded-xl p-1 text-[11px] font-bold border ${
-        dark
-          ? "bg-zinc-900 border-zinc-700 text-zinc-200"
-          : "bg-[#FAFAFA] border-[#E4E4E7] text-zinc-700"
-      }`}
-      role="group"
-      aria-label="Language Switcher"
+      data-testid="setup-language-selector"
+      className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+      role="radiogroup"
+      aria-label={tx("Select Language", "选择系统语言", "選擇系統語言")}
     >
-      {opts.map((o) => {
-        const active = lang === o.id;
+      {LANGUAGE_OPTIONS.map((opt) => {
+        const active = lang === opt.id;
         return (
           <button
-            key={o.id}
+            key={opt.id}
             type="button"
-            data-testid={`lang-${o.id}`}
-            aria-label={o.aria}
-            aria-pressed={active}
-            onClick={() => setLang(o.id)}
-            className={`min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-0 px-2.5 sm:px-2 py-1 rounded-lg transition-colors whitespace-nowrap ${
+            role="radio"
+            aria-checked={active}
+            data-testid={`setup-lang-${opt.id}`}
+            onClick={() => setLang(opt.id)}
+            className={`min-h-[44px] ${
+              compact ? "px-2.5 py-1.5" : "px-3 py-2"
+            } rounded-xl border text-left flex items-center justify-between gap-1.5 transition-all ${
               active
-                ? "bg-[#FF6600] text-white"
-                : dark
-                  ? "hover:text-white"
-                  : "hover:text-[#09090B]"
+                ? "bg-[#FF6600]/12 border-[#FF6600] text-[#FF6600] font-bold shadow-xs"
+                : "bg-white/70 dark:bg-zinc-900/70 border-[#E5E7EB] dark:border-zinc-800 hover:border-[#FF6600]/60"
             }`}
           >
-            {o.label}
+            <span className="min-w-0">
+              <span className="block text-xs font-bold truncate">{opt.nativeName}</span>
+              <span className="block text-[10px] opacity-65 truncate">{opt.englishName}</span>
+            </span>
+            {active && <Check className="w-3.5 h-3.5 text-[#FF6600] shrink-0" />}
           </button>
         );
       })}

@@ -6,6 +6,7 @@ import * as echarts from "echarts";
 import { OrgMember } from "@pulselite/protocol";
 import { formatHms, StoredInterval, summarizeIntervals } from "@/lib/db";
 import { useI18n } from "@/lib/i18n";
+import { useTheme } from "@/lib/theme";
 
 interface Props {
   members: OrgMember[];
@@ -15,6 +16,7 @@ interface Props {
 
 export function TeamComparisonChart({ members, intervals, targetHours = 8 }: Props) {
   const { tx } = useI18n();
+  const { isDark } = useTheme();
   const router = useRouter();
   const chartRef = useRef<HTMLDivElement | null>(null);
 
@@ -41,11 +43,17 @@ export function TeamComparisonChart({ members, intervals, targetHours = 8 }: Pro
     const el = chartRef.current;
     const applyOptions = () => {
       const compact = el.clientWidth < 480;
+      const primaryAxisInk = isDark ? "#F4F4F5" : "#09090B";
+      const mutedAxisInk = isDark ? "#A1A1AA" : "#52525B";
+      const splitColor = isDark ? "#232733" : "#F3F4F6";
       chart.setOption({
         tooltip: {
           trigger: "axis",
           confine: true,
           axisPointer: { type: "shadow" },
+          backgroundColor: isDark ? "rgba(18, 20, 28, 0.96)" : "rgba(255, 255, 255, 0.97)",
+          borderColor: isDark ? "#2E3344" : "#E5E7EB",
+          textStyle: { color: primaryAxisInk },
           formatter: (params: unknown) => {
             const arr = Array.isArray(params)
               ? (params as Array<{ seriesName: string; value: number; dataIndex: number; color: string }>)
@@ -69,21 +77,21 @@ export function TeamComparisonChart({ members, intervals, targetHours = 8 }: Pro
         legend: {
           top: 0,
           type: compact ? "scroll" : "plain",
-          textStyle: { fontSize: 11, color: "#52525B" },
+          textStyle: { fontSize: 11, color: mutedAxisInk },
         },
         grid: { left: compact ? 74 : 112, right: compact ? 14 : 28, top: 38, bottom: 26 },
         xAxis: {
           type: "value",
           name: compact ? "" : "hrs",
-          nameTextStyle: { color: "#52525B", fontSize: 11 },
-          axisLabel: { color: "#52525B", fontSize: compact ? 10 : 11 },
-          splitLine: { lineStyle: { color: "#F3F4F6" } },
+          nameTextStyle: { color: mutedAxisInk, fontSize: 11 },
+          axisLabel: { color: mutedAxisInk, fontSize: compact ? 10 : 11 },
+          splitLine: { lineStyle: { color: splitColor } },
         },
         yAxis: {
           type: "category",
           data: ordered.map((s) => s.member.displayName),
           axisLabel: {
-            color: "#09090B",
+            color: primaryAxisInk,
             fontSize: 11,
             fontWeight: 600,
             width: compact ? 64 : 102,
@@ -167,7 +175,7 @@ export function TeamComparisonChart({ members, intervals, targetHours = 8 }: Pro
       window.removeEventListener("resize", onResize);
       chart.dispose();
     };
-  }, [members, intervals, targetHours, router, tx]);
+  }, [members, intervals, targetHours, router, tx, isDark]);
 
   if (members.length === 0) return null;
 

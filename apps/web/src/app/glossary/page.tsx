@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { BookOpen, Search } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { GLOSSARY_ENTRIES, GlossaryEntry } from "@/lib/glossary";
+import { GLOSSARY_ENTRIES, GlossaryEntry, getGlossaryText } from "@/lib/glossary";
 import { useI18n } from "@/lib/i18n";
 
 export default function GlossaryPage() {
@@ -16,9 +16,9 @@ export default function GlossaryPage() {
     const q = query.trim().toLowerCase();
     if (!q) return true;
     return (
-      g.title[lang].toLowerCase().includes(q) ||
-      g.summary[lang].toLowerCase().includes(q) ||
-      g.howItWorks[lang].toLowerCase().includes(q)
+      getGlossaryText(g.title, lang).toLowerCase().includes(q) ||
+      getGlossaryText(g.summary, lang).toLowerCase().includes(q) ||
+      getGlossaryText(g.howItWorks, lang).toLowerCase().includes(q)
     );
   });
 
@@ -86,14 +86,14 @@ export default function GlossaryPage() {
           {filtered.map((item) => (
             <div key={item.id} className="bg-white border border-[#E5E7EB] rounded-xl p-5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-bold text-sm text-[#09090B]">{item.title[lang]}</h2>
+                <h2 className="font-bold text-sm text-[#09090B]">{getGlossaryText(item.title, lang)}</h2>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FFF3EB] text-[#FF6600] uppercase">
                   {catLabels[item.category]}
                 </span>
               </div>
-              <p className="text-xs text-zinc-700 leading-relaxed">{item.summary[lang]}</p>
+              <p className="text-xs text-zinc-700 leading-relaxed">{getGlossaryText(item.summary, lang)}</p>
               <div className="text-[11px] text-zinc-500 leading-relaxed bg-[#F8F9FC] border border-[#E5E7EB] rounded-lg p-3">
-                {item.howItWorks[lang]}
+                {getGlossaryText(item.howItWorks, lang)}
               </div>
             </div>
           ))}

@@ -58,6 +58,81 @@ jobs:
           projectPath: apps/agent
           tagName: ${{ github.ref_name }}
           releaseName: "BOOM TEAM Agent ${{ github.ref_name }}"
-          releaseBody: "Cross-platform BOOM TEAM (by BOOM TECH) installers (Windows NSIS .exe, macOS .dmg, Linux .deb/.AppImage)."
+          releaseBody: "Cross-platform BOOM TEAM (by BOOM TECH) installers (Windows NSIS .exe, macOS .dmg, Linux .deb/.AppImage) with automatic silent background updater (`latest.json`)."
           releaseDraft: false
           args: ${{ matrix.os == 'windows-latest' && '--bundles nsis' || matrix.os == 'macos-latest' && '--target universal-apple-darwin' || '' }}
+
+  publish-latest-manifest:
+    needs: build-agent
+    if: startsWith(github.ref, 'refs/tags/agent-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Generate SHA-256 latest.json & stable permalink installers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+          REPO_SLUG: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p release_assets
+          cd release_assets
+          gh release download "$TAG_NAME" --repo "$REPO_SLUG"
+
+          VER="${TAG_NAME#agent-v}"
+          VER="${VER#v}"
+          BASE_DL="https://github.com/${REPO_SLUG}/releases/download/${TAG_NAME}"
+
+          WIN_FILE=$(ls -1 *x64-setup.exe 2>/dev/null | head -n 1 || true)
+          MAC_FILE=$(ls -1 *universal.dmg *.dmg 2>/dev/null | head -n 1 || true)
+          LIN_FILE=$(ls -1 *.AppImage 2>/dev/null | head -n 1 || true)
+
+          UPLOAD_FILES=()
+
+          WIN_SHA=""
+          WIN_URL=""
+          if [ -n "$WIN_FILE" ] && [ -f "$WIN_FILE" ]; then
+            WIN_SHA=$(sha256sum "$WIN_FILE" | awk '{print $1}')
+            WIN_URL="${BASE_DL}/${WIN_FILE}"
+            cp "$WIN_FILE" "BOOM-TEAM-Setup-x64.exe"
+            UPLOAD_FILES+=("BOOM-TEAM-Setup-x64.exe")
+          fi
+
+          MAC_SHA=""
+          MAC_URL=""
+          if [ -n "$MAC_FILE" ] && [ -f "$MAC_FILE" ]; then
+            MAC_SHA=$(sha256sum "$MAC_FILE" | awk '{print $1}')
+            MAC_URL="${BASE_DL}/${MAC_FILE}"
+            cp "$MAC_FILE" "BOOM-TEAM-Universal.dmg"
+            UPLOAD_FILES+=("BOOM-TEAM-Universal.dmg")
+          fi
+
+          LIN_SHA=""
+          LIN_URL=""
+          if [ -n "$LIN_FILE" ] && [ -f "$LIN_FILE" ]; then
+            LIN_SHA=$(sha256sum "$LIN_FILE" | awk '{print $1}')
+            LIN_URL="${BASE_DL}/${LIN_FILE}"
+            cp "$LIN_FILE" "BOOM-TEAM-amd64.AppImage"
+            UPLOAD_FILES+=("BOOM-TEAM-amd64.AppImage")
+          fi
+
+          PUB_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          python3 - <<EOF
+          import json
+          manifest = {
+              "version": "${VER}",
+              "tag": "${TAG_NAME}",
+              "publishedAt": "${PUB_DATE}",
+              "platforms": {
+                  "windows": {"name": "${WIN_FILE}", "url": "${WIN_URL}", "sha256": "${WIN_SHA}"},
+                  "macos": {"name": "${MAC_FILE}", "url": "${MAC_URL}", "sha256": "${MAC_SHA}"},
+                  "linux": {"name": "${LIN_FILE}", "url": "${LIN_URL}", "sha256": "${LIN_SHA}"},
+              },
+          }
+          with open("latest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+          EOF
+
+          UPLOAD_FILES+=("latest.json")
+          gh release upload "$TAG_NAME" "${UPLOAD_FILES[@]}" --clobber --repo "$REPO_SLUG"

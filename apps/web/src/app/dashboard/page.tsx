@@ -54,6 +54,7 @@ import {
   safePct,
   summarizeIntervals,
 } from "@/lib/db";
+import { LATEST_AGENT_VERSION } from "@/lib/agentRelease";
 import { useI18n } from "@/lib/i18n";
 import { useTelemetryData } from "@/lib/useTelemetryData";
 import { useWorkspace } from "@/lib/workspaceContext";
@@ -93,6 +94,7 @@ export default function DashboardPage() {
     previousDateRange,
     selectedEmployeeId,
     simulatorActive,
+    openAiSummaryChat,
     refreshVault,
   } = useWorkspace();
 
@@ -502,6 +504,74 @@ export default function DashboardPage() {
                   {tx("Add Employee", "添加员工", "新增員工")}
                 </button>
               )}
+            </div>
+          </div>
+
+          {/* Free Local Open-Source AI Summary Quick Launch Bar */}
+          <div
+            data-testid="dashboard-ai-summary-strip"
+            className="bg-white border border-[#E5E7EB] rounded-xl p-3.5 sm:px-5 flex items-center justify-between gap-3 flex-wrap shadow-sm"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-[#FFF3EB] border border-[#FFD5B8] text-[#FF6600] grid place-items-center shrink-0">
+                <Sparkles className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-extrabold text-[#09090B]">
+                    {tx(
+                      "Free Open-Source AI Productivity Copilot",
+                      "免费开源 AI 团队效率总结助手",
+                      "免費開源 AI 團隊效率總結助手"
+                    )}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-[#DCFCE7] text-emerald-800 text-[10px] font-bold">
+                    {tx("100% Local · $0 Cloud Cost", "100% 本地运算 · 零云端成本", "100% 本地運算 · 零雲端成本")}
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-500 truncate">
+                  {tx(
+                    "Summarize what every employee has been doing across the last 4 hours, today, or this week on your own device.",
+                    "在您的设备本地使用免费开源大模型，一键总结全员过去 4 小时、今日或本周的工作效率与具体事项。",
+                    "在您的裝置本地使用免費開源大模型，一鍵總結全員過去 4 小時、今日或本週的工作效率與具體事項。"
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                data-testid="dash-ai-4h-btn"
+                onClick={() => openAiSummaryChat({ horizon: "4h", autoSend: true })}
+                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#FFF3EB] border border-[#FFD5B8] text-xs font-bold text-[#FF6600] hover:bg-orange-100 transition-colors"
+              >
+                {tx("⚡ 4-Hour Summary", "⚡ 最近 4 小时", "⚡ 最近 4 小時")}
+              </button>
+              <button
+                type="button"
+                data-testid="dash-ai-daily-btn"
+                onClick={() => openAiSummaryChat({ horizon: "daily", autoSend: true })}
+                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#F8F9FC] border border-[#E5E7EB] text-xs font-bold text-[#09090B] hover:border-[#FF6600] transition-colors"
+              >
+                {tx("📅 Daily Summary", "📅 今日日报", "📅 今日日報")}
+              </button>
+              <button
+                type="button"
+                data-testid="dash-ai-weekly-btn"
+                onClick={() => openAiSummaryChat({ horizon: "weekly", autoSend: true })}
+                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#F8F9FC] border border-[#E5E7EB] text-xs font-bold text-[#09090B] hover:border-[#FF6600] transition-colors"
+              >
+                {tx("📊 Weekly Summary", "📊 本周周报", "📊 本週週報")}
+              </button>
+              <button
+                type="button"
+                data-testid="dash-ai-open-chat-btn"
+                onClick={() => openAiSummaryChat({ autoSend: false })}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800 transition-colors"
+              >
+                {tx("Ask AI Chatbot →", "打开 AI 对话 →", "開啟 AI 對話 →")}
+              </button>
             </div>
           </div>
 
@@ -1302,7 +1372,7 @@ export default function DashboardPage() {
                                         {p?.agentVersion && (
                                           <span
                                             className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${
-                                              compareSemver(p.agentVersion, "1.1.6") >= 0
+                                              compareSemver(p.agentVersion, LATEST_AGENT_VERSION) >= 0
                                                 ? "bg-[#DCFCE7] text-emerald-800"
                                                 : "bg-[#FEF3C7] text-amber-800"
                                             }`}

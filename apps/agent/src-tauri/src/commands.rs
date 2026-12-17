@@ -48,6 +48,8 @@ pub struct AgentSnapshot {
     vault_bytes: u64,
     dashboard_url: String,
     locked: bool,
+    agent_version: String,
+    update_available: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -101,6 +103,8 @@ pub fn get_agent_snapshot(state: State<'_, AppState>) -> Result<AgentSnapshot, S
         vault_bytes: vault.vault_disk_usage_bytes(),
         dashboard_url: vault.get_kv("dashboard_url").unwrap_or_else(|| "https://pulselite-web.pages.dev/dashboard".into()),
         locked: vault.effective_lock_hash().is_some(),
+        agent_version: env!("CARGO_PKG_VERSION").into(),
+        update_available: vault.get_kv("available_update_version").filter(|s| !s.trim().is_empty()),
     })
 }
 
@@ -322,8 +326,8 @@ fn detect_windows_proxy_url() -> Option<String> {
     None
 }
 
-pub fn build_http_client() -> reqwest::Client {
-    let mut builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(15));
+pub fn build_http_client_with_timeout(timeout: std::time::Duration) -> reqwest::Client {
+    let mut builder = reqwest::Client::builder().timeout(timeout);
     #[cfg(windows)]
     {
         if let Some(proxy_url) = detect_windows_proxy_url() {
@@ -333,6 +337,10 @@ pub fn build_http_client() -> reqwest::Client {
         }
     }
     builder.build().unwrap_or_else(|_| reqwest::Client::new())
+}
+
+pub fn build_http_client() -> reqwest::Client {
+    build_http_client_with_timeout(std::time::Duration::from_secs(15))
 }
 
 pub async fn pair_with_code_internal(
@@ -484,6 +492,13 @@ pub async fn apply_org_config(state: State<'_, AppState>, config_payload: serde_
         .await
         .map_err(|e| e.to_string())?;
     rx.await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn check_agent_update(
+    state: State<'_, AppState>,
+) -> Result<crate::updater::UpdateCheckOutcome, String> {
+    crate::updater::check_and_apply_update(&state.vault).await
 }
 
 #[tauri::command]

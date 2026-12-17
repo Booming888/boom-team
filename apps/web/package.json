@@ -10,6 +10,7 @@
     "lint": "node ../../scripts/lint-workspace.mjs apps/web/src"
   },
   "dependencies": {
+    "@mlc-ai/web-llm": "^0.2.89",
     "@pulselite/protocol": "workspace:*",
     "dexie": "^4.0.10",
     "echarts": "^5.6.0",

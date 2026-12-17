@@ -1,0 +1,431 @@
+/**
+ * BOOM TEAM Global Localization Catalog (Single Source of Truth)
+ *
+ * Easy Version Control Guide:
+ * - Bump `LOCALE_CATALOG_VERSION` whenever adding or revising global translations.
+ * - `CORE_THREE_LANGS`: Original 3 first-class languages (`en`, `zh-CN`, `zh-TW`).
+ * - `GLOBAL_TOP_FIVE_LANGS`: Top 5 global expansion languages (`es`, `fr`, `ja`, `th`, `vi`).
+ * - Add new static UI keys to `GLOBAL_PHRASE_CATALOG` (keyed by canonical English text)
+ *   or parameterized templates to `DYNAMIC_PHRASE_RULES`.
+ */
+
+export const LOCALE_CATALOG_VERSION = "2.0.0";
+export const LOCALE_UPDATED_AT = "2026-12-18";
+
+export type CoreThreeLang = "en" | "zh-CN" | "zh-TW";
+export type GlobalExpansionLang = "es" | "fr" | "ja" | "th" | "vi";
+export type AppLang = CoreThreeLang | GlobalExpansionLang;
+
+export interface LanguageOptionMeta {
+  id: AppLang;
+  shortLabel: string;
+  nativeName: string;
+  englishName: string;
+  tier: "core" | "global";
+  htmlLang: string;
+}
+
+export const LANGUAGE_OPTIONS: ReadonlyArray<LanguageOptionMeta> = [
+  { id: "en", shortLabel: "EN", nativeName: "English", englishName: "English", tier: "core", htmlLang: "en" },
+  { id: "zh-CN", shortLabel: "简中", nativeName: "简体中文", englishName: "Chinese (Simplified)", tier: "core", htmlLang: "zh-CN" },
+  { id: "zh-TW", shortLabel: "繁中", nativeName: "繁體中文", englishName: "Chinese (Traditional)", tier: "core", htmlLang: "zh-TW" },
+  { id: "es", shortLabel: "ES", nativeName: "Español", englishName: "Spanish", tier: "global", htmlLang: "es" },
+  { id: "fr", shortLabel: "FR", nativeName: "Français", englishName: "French", tier: "global", htmlLang: "fr" },
+  { id: "ja", shortLabel: "日本語", nativeName: "日本語", englishName: "Japanese", tier: "global", htmlLang: "ja" },
+  { id: "th", shortLabel: "ไทย", nativeName: "ไทย", englishName: "Thai", tier: "global", htmlLang: "th" },
+  { id: "vi", shortLabel: "VI", nativeName: "Tiếng Việt", englishName: "Vietnamese", tier: "global", htmlLang: "vi" },
+];
+
+export function isSupportedAppLang(val: unknown): val is AppLang {
+  return (
+    typeof val === "string" &&
+    LANGUAGE_OPTIONS.some((opt) => opt.id === val)
+  );
+}
+
+export function detectBrowserAppLang(): AppLang {
+  if (typeof navigator === "undefined") return "en";
+  const candidates =
+    Array.isArray(navigator.languages) && navigator.languages.length > 0
+      ? navigator.languages
+      : [navigator.language || "en"];
+
+  for (const raw of candidates) {
+    const norm = (raw || "").trim().toLowerCase();
+    if (!norm) continue;
+    if (norm.startsWith("zh")) {
+      if (norm.includes("tw") || norm.includes("hk") || norm.includes("mo") || norm.includes("hant")) {
+        return "zh-TW";
+      }
+      return "zh-CN";
+    }
+    if (norm.startsWith("es")) return "es";
+    if (norm.startsWith("fr")) return "fr";
+    if (norm.startsWith("ja")) return "ja";
+    if (norm.startsWith("th")) return "th";
+    if (norm.startsWith("vi")) return "vi";
+    if (norm.startsWith("en")) return "en";
+  }
+  return "en";
+}
+
+export type GlobalFiveTuple = readonly [
+  es: string,
+  fr: string,
+  ja: string,
+  th: string,
+  vi: string,
+];
+
+/**
+ * Versioned Global Phrase Dictionary: maps canonical English string -> [es, fr, ja, th, vi].
+ * (`en`, `zh-CN`, and `zh-TW` are provided directly at `tx(en, zhCN, zhTW)` call sites.)
+ */
+export const GLOBAL_PHRASE_CATALOG: Readonly<Record<string, GlobalFiveTuple>> = {
+  // Navigation & AppShell
+  "Team Overview": ["Resumen del equipo", "Aperçu de l'équipe", "チーム概要", "ภาพรวมทีม", "Tổng quan nhóm"],
+  "Activity & Reports": ["Actividad e informes", "Activité et rapports", "稼働履歴・レポート", "กิจกรรมและรายงาน", "Hoạt động & Báo cáo"],
+  "Team, Projects & Setup": ["Equipo, proyectos e instalación", "Équipe, projets et configuration", "メンバー・案件・導入設定", "ทีม โปรเจกต์ และการติดตั้ง", "Nhóm, Dự án & Cài đặt"],
+  "Rules & AI": ["Reglas e IA", "Règles et IA", "効率ルール・AI", "กฎประสิทธิภาพ & AI", "Quy tắc & AI"],
+  "Plan & Billing": ["Plan y facturación", "Forfait et facturation", "プラン・請求管理", "แผนและการชำระเงิน", "Gói & Thanh toán"],
+  "1. Setup & Download App": ["1. Configurar y descargar app", "1. Configurer et télécharger l'app", "1. 初期設定とアプリ導入", "1. ตั้งค่าและดาวน์โหลดแอป", "1. Thiết lập & Tải ứng dụng"],
+  "2. Employees & IDs": ["2. Empleados e IDs", "2. Employés et identifiants", "2. 社員登録・ID管理", "2. พนักงานและรหัสประจำตัว", "2. Nhân viên & Mã ID"],
+  "3. 7-Day Free Trial": ["3. Prueba gratis de 7 días", "3. Essai gratuit de 7 jours", "3. 7日間無料トライアル", "3. ทดลองใช้ฟรี 7 วัน", "3. Dùng thử miễn phí 7 ngày"],
+  "Get Started": ["Comenzar", "Commencer", "はじめに", "เริ่มต้นใช้งาน", "Bắt đầu"],
+  "Overview Home": ["Inicio", "Accueil", "ホーム概要", "หน้าแรก", "Trang chủ"],
+  "Create / Sign In": ["Crear cuenta / Iniciar sesión", "Créer un compte / Connexion", "アカウント作成・ログイン", "สร้างบัญชี / เข้าสู่ระบบ", "Tạo tài khoản / Đăng nhập"],
+  "Download Desktop App": ["Descargar app de escritorio", "Télécharger l'app bureau", "デスクトップ版ダウンロード", "ดาวน์โหลดแอปคอมพิวเตอร์", "Tải ứng dụng máy tính"],
+  "Glossary & Guide": ["Glosario y guía", "Glossaire et guide", "用語集・チャート解説", "คำศัพท์และคู่มือ", "Thuật ngữ & Hướng dẫn"],
+  "Glossary & Help": ["Glosario y ayuda", "Glossaire et aide", "用語集・ヘルプ", "คำศัพท์และช่วยเหลือ", "Thuật ngữ & Trợ giúp"],
+  "Glossary": ["Glosario", "Glossaire", "用語集", "คู่มือคำศัพท์", "Thuật ngữ"],
+  "Super Admin": ["Superadministrador", "Super Admin", "スーパー管理画面", "ผู้ดูแลระบบสูงสุด", "Quản trị tối cao"],
+  "View Sample Demo": ["Ver demostración en vivo", "Voir la démo interactive", "サンプルデモを見る", "ดูตัวอย่างเดโม", "Xem bản Demo mẫu"],
+  "Live Sales Demo": ["Demo interactiva segura", "Démo interactive isolée", "安全なサンプルデモ", "โหมดทดลองข้อมูลตัวอย่าง", "Chế độ Demo mẫu an toàn"],
+  "Quick Setup": ["Configuración rápida", "Configuration rapide", "クイック導入設定", "ตั้งค่าด่วน", "Thiết lập nhanh"],
+  "Analytics Locked": ["Panel bloqueado", "Analyses verrouillées", "分析ボード準備中", "แดชบอร์ดยังล็อกอยู่", "Bảng phân tích đang khóa"],
+  "Finish setup steps above to unlock real-time dashboards, timelines, and reports.": [
+    "Completa los pasos anteriores para desbloquear paneles en tiempo real, líneas de tiempo e informes.",
+    "Terminez les étapes ci-dessus pour débloquer les tableaux de bord en direct et les rapports.",
+    "上の初期設定を完了すると、リアルタイム看板・タイムライン・レポートが解放されます。",
+    "ทำตามขั้นตอนด้านบนให้ครบเพื่อปลดล็อกแดชบอร์ดแบบเรียลไทม์และรายงานทั้งหมด",
+    "Hoàn tất các bước thiết lập ở trên để mở khóa bảng điều khiển thời gian thực và báo cáo.",
+  ],
+  "Workspace": ["Espacio de trabajo", "Espace de travail", "ワークスペース", "พื้นที่ทำงาน", "Không gian làm việc"],
+  "Expand sidebar": ["Expandir barra lateral", "Développer le menu", "サイドバーを展開", "ขยายแถบเมนู", "Mở rộng thanh bên"],
+  "Collapse sidebar": ["Contraer barra lateral", "Réduire le menu", "サイドバーを折りたたむ", "ย่อแถบเมนู", "Thu gọn thanh bên"],
+  "Not Signed In": ["Sin sesión iniciada", "Non connecté", "未ログイン", "ยังไม่ได้เข้าสู่ระบบ", "Chưa đăng nhập"],
+  "Create Company or Sign In": ["Crear empresa o iniciar sesión", "Créer une entreprise ou se connecter", "会社アカウント作成・ログイン", "สร้างบริษัทหรือเข้าสู่ระบบ", "Tạo công ty hoặc Đăng nhập"],
+  "Return to Real Workspace": ["Volver al espacio real", "Retour à l'espace réel", "本番ワークスペースへ戻る", "กลับสู่พื้นที่ทำงานจริง", "Quay lại không gian thật"],
+  "Exit Demo & Create Company": ["Salir de la demo y crear empresa", "Quitter la démo et créer un compte", "デモを終了して会社を作成", "ออกจากเดโมและสร้างบัญชีบริษัท", "Thoát Demo & Tạo công ty"],
+  "Exit Demo": ["Salir de demo", "Quitter la démo", "デモ終了", "ออกจากเดโม", "Thoát Demo"],
+  "Sign Out": ["Cerrar sesión", "Déconnexion", "ログアウト", "ออกจากระบบ", "Đăng xuất"],
+  "Sign In": ["Iniciar sesión", "Connexion", "ログイン", "เข้าสู่ระบบ", "Đăng nhập"],
+  "Manage Billing →": ["Gestionar plan →", "Gérer l'abonnement →", "プラン管理 →", "จัดการแพ็กเกจ →", "Quản lý gói →"],
+  "Trial Ended · Subscribe →": ["Prueba finalizada · Suscribirse →", "Essai terminé · S'abonner →", "試用終了 · 購読する →", "หมดเวลาทดลอง · สมัครแพ็กเกจ →", "Hết hạn dùng thử · Đăng ký →"],
+  "Isolated Sales Demo Mode — Explore live analytics safely with sample data.": [
+    "Modo Demo Aislado — Explora métricas en vivo de forma segura con datos de muestra.",
+    "Mode Démo Isolé — Explorez les analyses en direct en toute sécurité avec des données fictives.",
+    "分離デモモード — サンプルデータでリアルタイム分析を安全に体験中です。",
+    "โหมดเดโมแยกส่วน — สำรวจการวิเคราะห์สดได้อย่างปลอดภัยด้วยข้อมูลตัวอย่าง",
+    "Chế độ Demo Cô lập — Khám phá phân tích trực tiếp an toàn với dữ liệu mẫu.",
+  ],
+  "Your 7-day free trial has ended — subscribe via Gumroad to keep live monitoring active.": [
+    "Tu prueba gratuita de 7 días ha terminado — suscríbete vía Gumroad para mantener el monitoreo activo.",
+    "Votre essai gratuit de 7 jours est terminé — abonnez-vous via Gumroad pour maintenir le suivi en direct.",
+    "7日間の無料トライアルが終了しました。リアルタイム監視を継続するには Gumroad からご登録ください。",
+    "การทดลองใช้ฟรี 7 วันสิ้นสุดแล้ว — สมัครผ่าน Gumroad เพื่อเปิดใช้งานการติดตามแบบเรียลไทม์ต่อ",
+    "7 ngày dùng thử miễn phí đã kết thúc — vui lòng đăng ký qua Gumroad để tiếp tục giám sát trực tiếp.",
+  ],
+  "Overview": ["Resumen", "Aperçu", "概要", "ภาพรวม", "Tổng quan"],
+  "Reports": ["Informes", "Rapports", "レポート", "รายงาน", "Báo cáo"],
+  "Team": ["Equipo", "Équipe", "チーム", "ทีม", "Nhóm"],
+  "Rules": ["Reglas", "Règles", "ルール", "กฎ", "Quy tắc"],
+  "Billing": ["Plan", "Forfait", "請求", "แพ็กเกจ", "Thanh toán"],
+
+  // TopFilterBar & Global Controls
+  "Live Sync": ["Sincronización activa", "Synchro en direct", "リアルタイム接続", "ซิงก์สด", "Đồng bộ trực tiếp"],
+  "Sample Demo": ["Demo de muestra", "Démo exemple", "サンプルデモ", "โหมดตัวอย่าง", "Bản Demo mẫu"],
+  "Connecting...": ["Conectando...", "Connexion...", "接続中...", "กำลังเชื่อมต่อ...", "Đang kết nối..."],
+  "Setup In Progress": ["Configuración en curso", "Configuration en cours", "初期設定中", "กำลังตั้งค่า", "Đang thiết lập"],
+  "Ready": ["Listo", "Prêt", "準備完了", "พร้อมใช้งาน", "Sẵn sàng"],
+  "Today": ["Hoy", "Aujourd'hui", "今日", "วันนี้", "Hôm nay"],
+  "7 Days": ["7 días", "7 jours", "過去7日", "7 วัน", "7 ngày"],
+  "30 Days": ["30 días", "30 jours", "過去30日", "30 วัน", "30 ngày"],
+  "Filters": ["Filtros", "Filtres", "絞り込み", "ตัวกรอง", "Bộ lọc"],
+  "From": ["Desde", "Du", "開始", "จาก", "Từ"],
+  "To": ["Hasta", "Au", "終了", "ถึง", "Đến"],
+  "From Date": ["Fecha inicial", "Date de début", "開始日", "วันที่เริ่มต้น", "Từ ngày"],
+  "To Date": ["Fecha final", "Date de fin", "終了日", "วันที่สิ้นสุด", "Đến ngày"],
+  "Compare": ["Comparar", "Comparer", "前期比", "เปรียบเทียบ", "So sánh"],
+  "Finish Setup to Unlock Analytics": ["Completar configuración", "Terminer la configuration", "初期設定を完了して分析を解放", "ตั้งค่าให้เสร็จเพื่อเปิดแดชบอร์ด", "Hoàn tất thiết lập để mở bảng điều khiển"],
+  "AI Summary": ["Resumen IA", "Résumé IA", "AI 要約", "สรุปด้วย AI", "Tóm tắt AI"],
+  "Free Local AI Summary": ["Resumen IA local gratuito", "Résumé IA local gratuit", "無料ローカル AI 要約", "สรุป AI ในเครื่องฟรี", "Tóm tắt AI cục bộ miễn phí"],
+  "Search": ["Buscar", "Rechercher", "検索", "ค้นหา", "Tìm kiếm"],
+  "Quick Search": ["Búsqueda rápida", "Recherche rapide", "クイック検索", "ค้นหาด่วน", "Tìm kiếm nhanh"],
+  "Notifications": ["Notificaciones", "Notifications", "通知・アラート", "การแจ้งเตือน", "Thông báo"],
+  "Attention Needed": ["Atención requerida", "Attention requise", "要確認アラート", "รายการที่ต้องตรวจสอบ", "Cần chú ý"],
+  "All clear — no alerts or pending approvals.": [
+    "Todo en orden — sin alertas ni aprobaciones pendientes.",
+    "Tout est en ordre — aucune alerte ni approbation en attente.",
+    "未処理のアラートや承認待ちはありません。",
+    "เรียบร้อยดี — ไม่มีแจ้งเตือนหรือรายการรออนุมัติ",
+    "Tất cả ổn định — không có cảnh báo hay yêu cầu chờ duyệt.",
+  ],
+  "Create Account": ["Crear cuenta", "Créer un compte", "アカウント作成", "สร้างบัญชีบริษัท", "Tạo tài khoản"],
+  "Start Free Account": ["Crear cuenta gratis", "Créer un compte gratuit", "無料で始める", "เริ่มใช้งานฟรี", "Tạo tài khoản miễn phí"],
+  "Start Free Company Account": ["Crear cuenta de empresa gratis", "Créer un compte entreprise gratuit", "無料で会社アカウントを作成", "สร้างบัญชีบริษัทฟรี", "Tạo tài khoản công ty miễn phí"],
+
+  // Theme & Language UI
+  "Language": ["Idioma", "Langue", "言語", "ภาษา", "Ngôn ngữ"],
+  "Select Language": ["Seleccionar idioma", "Choisir la langue", "表示言語を選択", "เลือกภาษา", "Chọn ngôn ngữ"],
+  "Language & Appearance": ["Idioma y apariencia", "Langue et apparence", "表示言語とテーマ外観", "ภาษาและโหมดสีหน้าจอ", "Ngôn ngữ & Giao diện"],
+  "Choose your workspace display language and Light/Dark theme. You can switch anytime from the top bar.": [
+    "Elige el idioma de tu espacio y el modo claro u oscuro. Puedes cambiarlo en cualquier momento en la barra superior.",
+    "Choisissez la langue d'affichage et le thème clair ou sombre. Modifiable à tout moment dans la barre supérieure.",
+    "表示言語とライト／ダークモードを選択してください。画面上部のバーからいつでも切り替え可能です。",
+    "เลือกภาษาที่ต้องการและโหมดสว่าง/มืด คุณสามารถเปลี่ยนได้ตลอดเวลาจากแถบด้านบน",
+    "Chọn ngôn ngữ hiển thị và giao diện Sáng/Tối. Bạn có thể đổi bất cứ lúc nào trên thanh công cụ.",
+  ],
+  "Light Mode": ["Modo claro", "Mode clair", "ライトモード", "โหมดสว่าง", "Chế độ sáng"],
+  "Dark Mode": ["Modo oscuro", "Mode sombre", "ダークモード", "โหมดมืด", "Chế độ tối"],
+  "Light": ["Claro", "Clair", "ライト", "สว่าง", "Sáng"],
+  "Dark": ["Oscuro", "Sombre", "ダーク", "มืด", "Tối"],
+
+  // Landing Page
+  "Why BOOM TEAM": ["Por qué BOOM TEAM", "Pourquoi BOOM TEAM", "選ばれる理由", "ทำไมต้อง BOOM TEAM", "Vì sao chọn BOOM TEAM"],
+  "How Setup Works": ["Cómo funciona", "Fonctionnement", "導入の流れ", "ขั้นตอนการใช้งาน", "Quy trình cài đặt"],
+  "Features": ["Funciones", "Fonctionnalités", "主な機能", "ฟีเจอร์หลัก", "Tính năng"],
+
+  // Employee Pulse Card & Dashboard Metrics
+  "Active": ["Activo", "Actif", "稼働中", "กำลังทำงาน", "Đang làm việc"],
+  "In Meeting": ["En reunión", "En réunion", "会議・通話中", "ประชุมอยู่", "Đang họp"],
+  "Idle": ["Inactivo", "Inactif", "離席・待機", "ไม่มีการเคลื่อนไหว", "Nhàn rỗi"],
+  "Pending Setup": ["Instalación pendiente", "Installation en attente", "未インストール", "รอติดตั้งแอป", "Chờ cài đặt"],
+  "Offline": ["Desconectado", "Hors ligne", "オフライン", "ออฟไลน์", "Ngoại tuyến"],
+  "High Distraction": ["Alta distracción", "Forte distraction", "集中低下アラート", "เสียสมาธิสูง", "Mất tập trung cao"],
+  "Watch": ["Observar", "À surveiller", "要注意", "ควรติดตาม", "Cần lưu ý"],
+  "Focus Score": ["Puntaje enfoque", "Score focus", "集中スコア", "คะแนนโฟกัส", "Điểm tập trung"],
+  "Focus": ["Enfoque", "Focus", "集中", "โฟกัส", "Tập trung"],
+  "Meeting": ["Reunión", "Réunion", "会議", "ประชุม", "Họp"],
+  "Neutral": ["Neutral", "Neutre", "中立", "ทั่วไป", "Trung lập"],
+  "Alert": ["Alerta", "Alerte", "注意", "เตือน", "Cảnh báo"],
+  "Productive": ["Productivo", "Productif", "生産的", "มีประสิทธิภาพ", "Hiệu quả"],
+  "Unproductive": ["Improductivo", "Improductif", "非生産的", "เสียสมาธิ", "ém hiệu quả"],
+  "Tracked": ["Registrado", "Suivi", "稼働時間", "เวลาที่บันทึก", "Đã ghi nhận"],
+  "Focus + Meet": ["Enfoque + Reunión", "Focus + Réunion", "集中＋会議", "โฟกัส + ประชุม", "Tập trung + Họp"],
+  "Idle / HID": ["Inactivo / HID", "Inactif / HID", "待機・入力率", "เวลาว่าง / อินพุต", "Nhàn rỗi / Thao tác"],
+  "Alert / Week": ["Distracción / Sem.", "Distraction / Sem.", "非効率 / 今週計", "เสียสมาธิ / สัปดาห์", "Mất tập trung / Tuần"],
+  "24h Activity Strip": ["Franja de 24 h", "Frise d'activité 24h", "24時間稼働バー", "แถบกิจกรรม 24 ชม.", "Thanh hoạt động 24h"],
+  "Productivity Mix": ["Mezcla productiva", "Mix productivité", "稼働バランス", "สัดส่วนประสิทธิภาพ", "Cơ cấu hiệu suất"],
+  "Mon–Sun": ["Lun–Dom", "Lun–Dim", "月〜日推移", "จ.–อา.", "T2–CN"],
+  "Top Apps, Files & Websites": ["Apps, archivos y sitios principales", "Apps, fichiers et sites principaux", "主な使用アプリ・書類・Webサイト", "แอป ไฟล์ และเว็บไซต์หลัก", "Ứng dụng, Tệp & Web chính"],
+  "Inspect Screen": ["Ver captura", "Inspecter l'écran", "画面を拡大確認", "ดูภาพหน้าจอ", "Xem ảnh màn hình"],
+  "Latest Proof": ["Última captura", "Dernière capture", "最新キャプチャ", "ภาพล่าสุด", "Ảnh mới nhất"],
+  "Full Analytics": ["Análisis completo", "Analyse complète", "詳細分析へ", "ดูการวิเคราะห์เชิงลึก", "Phân tích chi tiết"],
+  "Copy Pair Link": ["Copiar enlace", "Copier le lien", "連携リンクをコピー", "คัดลอกลิงก์จับคู่", "Sao chép liên kết"],
+  "Copied": ["Copiado", "Copié", "コピー済", "คัดลอกแล้ว", "Đã chép"],
+  "Copied!": ["¡Copiado!", "Copié !", "コピーしました！", "คัดลอกแล้ว!", "Đã sao chép!"],
+  "Saved Locally": ["Guardado local", "Stocké localement", "ローカル保存済", "บันทึกในเครื่อง", "Lưu cục bộ"],
+  "Drive Synced": ["Sincr. con Drive", "Synchro Drive", "Drive同期済", "ซิงก์กับ Drive", "Đã đồng bộ Drive"],
+
+  // Onboarding, Download & Setup
+  "BUSINESS OWNER LAUNCHPAD": ["PANEL DE INICIO EMPRESARIAL", "LANCEMENT ENTREPRISE", "オーナー導入ガイド", "ศูนย์เริ่มต้นสำหรับเจ้าของธุรกิจ", "TRUNG TÂM KHỞI ĐỘNG DOANH NGHIỆP"],
+  "Setup Progress": ["Progreso", "Progression", "設定進捗", "ความคืบหน้า", "Tiến độ thiết lập"],
+  "1. Workspace & Team Size": ["1. Espacio y tamaño de equipo", "1. Espace et taille d'équipe", "1. 会社名・言語・規模設定", "1. พื้นที่ทำงานและขนาดทีม", "1. Không gian & Quy mô nhóm"],
+  "2. Add Employee & Install": ["2. Empleados e instalador", "2. Employés et installation", "2. 社員追加・アプリ導入", "2. เพิ่มพนักงานและติดตั้งแอป", "2. Thêm nhân viên & Cài đặt"],
+  "3. Verify Live Data": ["3. Verificar datos en vivo", "3. Vérifier le flux en direct", "3. リアルタイム同期の確認", "3. ตรวจสอบข้อมูลสด", "3. Xác minh dữ liệu trực tiếp"],
+  "4. Activate Plan / Launch": ["4. Activar prueba / Abrir panel", "4. Activer l'essai / Ouvrir", "4. トライアル開始・看板を開く", "4. เปิดใช้งาน / เข้าแดชบอร์ด", "4. Kích hoạt / Mở bảng điều khiển"],
+  "Step 1: Workspace Name & Expected Team Size": [
+    "Paso 1: Idioma, nombre de empresa y tamaño del equipo",
+    "Étape 1 : Langue, nom de l'espace et taille de l'équipe",
+    "ステップ 1：表示言語・会社名・予定人数の設定",
+    "ขั้นตอนที่ 1: ภาษา ชื่อบริษัท และจำนวนพนักงาน",
+    "Bước 1: Ngôn ngữ, Tên công ty & Quy mô nhân sự",
+  ],
+  "Company / Workspace Name": ["Nombre de la empresa / espacio", "Nom de l'entreprise / espace", "会社名・ワークスペース名", "ชื่อบริษัท / พื้นที่ทำงาน", "Tên công ty / Không gian làm việc"],
+  "Company Account ID (For Employee Pairing)": ["ID de empresa (para vincular PC)", "ID Entreprise (pour appairer les PC)", "会社アカウントID（社員PC連携用）", "รหัสบริษัท (สำหรับเชื่อมต่อเครื่องพนักงาน)", "Mã ID Công ty (để ghép nối máy nhân viên)"],
+  "Expected Team Size (Tracked Employees)": ["Tamaño estimado del equipo", "Effectif suivi prévu", "監視予定の社員数（シート数）", "จำนวนพนักงานที่ต้องการติดตาม", "Số lượng nhân viên dự kiến theo dõi"],
+  "Employee PC Lock Password (Prevent Uninstall & Stop)": [
+    "Contraseña de bloqueo en PC de empleados (evita desinstalar o pausar)",
+    "Mot de passe de verrouillage PC employé (anti-désinstallation/arrêt)",
+    "社員PCロック用パスワード（勝手な終了・アンインストール防止）",
+    "รหัสผ่านล็อกเครื่องพนักงาน (ป้องกันการถอนการติดตั้งหรือหยุดแอป)",
+    "Mật khẩu khóa máy nhân viên (chống gỡ cài đặt hoặc tắt theo dõi)",
+  ],
+  "Lock Active": ["Bloqueo activo", "Verrou actif", "ロック有効", "เปิดล็อกแล้ว", "Đã bật khóa"],
+  "Copy": ["Copiar", "Copier", "コピー", "คัดลอก", "Sao chép"],
+  "Cancel": ["Cancelar", "Annuler", "キャンセル", "ยกเลิก", "Hủy"],
+  "Done": ["Listo", "Terminé", "完了", "เสร็จสิ้น", "Hoàn tất"],
+  "Saving...": ["Guardando...", "Enregistrement...", "保存中...", "กำลังบันทึก...", "Đang lưu..."],
+  "Save & Add First Employee": ["Guardar y añadir empleados", "Enregistrer et ajouter un employé", "保存して社員登録へ進む", "บันทึกและเพิ่มพนักงานคนแรก", "Lưu & Thêm nhân viên đầu tiên"],
+  "Download BOOM TEAM Desktop App": ["Descargar BOOM TEAM para escritorio", "Télécharger l'application bureau BOOM TEAM", "BOOM TEAM デスクトップアプリをダウンロード", "ดาวน์โหลดแอปคอมพิวเตอร์ BOOM TEAM", "Tải ứng dụng máy tính BOOM TEAM"],
+  "Download Installer": ["Descargar instalador", "Télécharger l'installateur", "インストーラーを入手", "ดาวน์โหลดตัวติดตั้ง", "Tải bộ cài đặt"],
+  "Recommended": ["Recomendado", "Recommandé", "推奨", "แนะนำ", "Khuyên dùng"],
+  "3-Step Workstation Pairing": ["Vinculación en 3 pasos", "Appairage du poste en 3 étapes", "社員PCの3ステップ簡単連携", "เชื่อมต่อคอมพิวเตอร์พนักงานใน 3 ขั้นตอน", "Ghép nối máy tính nhân viên trong 3 bước"],
+
+  // Settings & Policy
+  "AI Rules & Matrix": ["Reglas IA y catálogo", "Règles IA et matrice", "AI分類・ルール一覧", "กฎ AI และการจำแนกแอป", "Quy tắc AI & Danh mục"],
+  "Tracking Policy": ["Política de seguimiento", "Politique de suivi", "トラッキング設定", "นโยบายการติดตาม", "Chính sách theo dõi"],
+  "Backup & Cloud Sync": ["Respaldo y nube", "Sauvegarde et Cloud", "バックアップ・クラウド同期", "สำรองข้อมูลและคลาวด์", "Sao lưu & Đám mây"],
+  "Roles & Access": ["Roles y permisos", "Rôles et accès", "権限・ロール管理", "สิทธิ์การใช้งาน", "Vai trò & Quyền hạn"],
+  "Settings Hub & AI Rule Classifier": ["Centro de ajustes y clasificador IA", "Paramètres et classification IA", "システム設定・AIアプリ自動分類", "ศูนย์ตั้งค่าระบบและตัวจัดหมวดหมู่ AI", "Trung tâm Cài đặt & Phân loại AI"],
+  "Desktop Agent Tracking Policies": ["Políticas del agente de escritorio", "Politiques de l'agent bureau", "デスクトップ追跡ポリシー", "นโยบายการทำงานของแอปบนคอมพิวเตอร์", "Chính sách theo dõi trên máy tính"],
+  "Save & Push Policy": ["Guardar y aplicar política", "Enregistrer et déployer", "設定を保存して全PCへ配信", "บันทึกและส่งนโยบายไปยังเครื่องพนักงาน", "Lưu & Đồng bộ chính sách"],
+
+  // Command Palette & Glossary
+  "Navigation": ["Navegación", "Navigation", "ページ移動", "นำทาง", "Điều hướng"],
+  "Employees": ["Empleados", "Employés", "社員プロフィール", "พนักงาน", "Nhân viên"],
+  "Quick Actions": ["Acciones rápidas", "Actions rapides", "クイック操作", "คำสั่งด่วน", "Thao tác nhanh"],
+  "Navigate": ["Navegar", "Naviguer", "選択", "เลื่อน", "Di chuyển"],
+  "Open": ["Abrir", "Ouvrir", "開く", "เปิด", "Mở"],
+  "Close": ["Cerrar", "Fermer", "閉じる", "ปิด", "Đóng"],
+  "All Topics": ["Todos los temas", "Tous les sujets", "すべて", "ทุกหัวข้อ", "Tất cả chủ đề"],
+  "Productivity Metrics": ["Métricas de productividad", "Indicateurs de productivité", "生産性・アラート指標", "ตัวชี้วัดประสิทธิภาพ", "Chỉ số năng suất"],
+  "Reading Charts": ["Lectura de gráficos", "Lecture des graphiques", "チャートの見方", "วิธีอ่านกราฟ", "Cách đọc biểu đồ"],
+  "Setup & AI Rules": ["Configuración y reglas IA", "Configuration et IA", "初期設定・AIルール", "การตั้งค่าและกฎ AI", "Thiết lập & Quy tắc AI"],
+  "Subscriptions": ["Suscripciones", "Abonnements", "プラン・ライセンス", "การสมัครใช้งาน", "Gói đăng ký"],
+  "GLOSSARY & CHART GUIDE": ["GLOSARIO Y GUÍA DE GRÁFICOS", "GLOSSAIRE ET GUIDE DES GRAPHIQUES", "用語集・チャート読解ガイド", "คู่มือคำศัพท์และการอ่านกราฟ", "CẨM NANG THUẬT NGỮ & BIỂU ĐỒ"],
+  "How Every Metric, Alert & Chart Works": [
+    "Cómo funciona cada métrica, alerta y gráfico",
+    "Fonctionnement de chaque indicateur, alerte et graphique",
+    "すべての指標・アラート・チャートの仕組み",
+    "อธิบายวิธีคำนวณทุกตัวชี้วัด การแจ้งเตือน และกราฟอย่างชัดเจน",
+    "Giải thích chi tiết cách hoạt động của mọi chỉ số, cảnh báo và biểu đồ",
+  ],
+};
+
+interface DynamicPhraseRule {
+  pattern: RegExp;
+  render: (match: RegExpMatchArray, lang: GlobalExpansionLang) => string;
+}
+
+const DYNAMIC_PHRASE_RULES: ReadonlyArray<DynamicPhraseRule> = [
+  {
+    pattern: /^All Staff \((\d+)\)$/,
+    render: (m, l) =>
+      ({
+        es: `Todo el equipo (${m[1]})`,
+        fr: `Tout l'effectif (${m[1]})`,
+        ja: `全メンバー (${m[1]})`,
+        th: `พนักงานทั้งหมด (${m[1]})`,
+        vi: `Toàn bộ nhân sự (${m[1]})`,
+      })[l],
+  },
+  {
+    pattern: /^Upgrade \((\d+) Seats\)$/,
+    render: (m, l) =>
+      ({
+        es: `Suscribir (${m[1]} puestos)`,
+        fr: `Mettre à niveau (${m[1]} postes)`,
+        ja: `アップグレード (${m[1]}席)`,
+        th: `อัปเกรด (${m[1]} ที่นั่ง)`,
+        vi: `Nâng cấp (${m[1]} chỗ)`,
+      })[l],
+  },
+  {
+    pattern: /^7-Day Free Trial: (\d+)d (\d+)h left$/,
+    render: (m, l) =>
+      ({
+        es: `Prueba gratis 7d: quedan ${m[1]}d ${m[2]}h`,
+        fr: `Essai gratuit 7j : ${m[1]}j ${m[2]}h restants`,
+        ja: `7日間無料試用：残り ${m[1]}日 ${m[2]}時間`,
+        th: `ทดลองฟรี 7 วัน: เหลือ ${m[1]} วัน ${m[2]} ชม.`,
+        vi: `Dùng thử 7 ngày: còn ${m[1]}n ${m[2]}g`,
+      })[l],
+  },
+  {
+    pattern: /^7-Day Free Trial Active · (\d+)d (\d+)h remaining before Day 8 billing\.$/,
+    render: (m, l) =>
+      ({
+        es: `Prueba gratuita de 7 días activa · Quedan ${m[1]}d ${m[2]}h antes del día 8.`,
+        fr: `Essai gratuit de 7 jours actif · ${m[1]}j ${m[2]}h restants avant le 8e jour.`,
+        ja: `7日間無料トライアル有効 · 8日目の課金開始まで残り ${m[1]}日 ${m[2]}時間です。`,
+        th: `กำลังทดลองใช้ฟรี 7 วัน · เหลืออีก ${m[1]} วัน ${m[2]} ชั่วโมงก่อนเริ่มรอบบิลวันที่ 8`,
+        vi: `Đang dùng thử miễn phí 7 ngày · Còn ${m[1]} ngày ${m[2]} giờ trước khi tính phí ngày thứ 8.`,
+      })[l],
+  },
+  {
+    pattern: /^Open (.+)$/,
+    render: (m, l) =>
+      ({
+        es: `Abrir ${m[1]}`,
+        fr: `Ouvrir ${m[1]}`,
+        ja: `${m[1]} を開く`,
+        th: `เปิด ${m[1]}`,
+        vi: `Mở ${m[1]}`,
+      })[l],
+  },
+  {
+    pattern: /^Launch (.+) in 4 Guided Steps$/,
+    render: (m, l) =>
+      ({
+        es: `Configura ${m[1]} en 4 pasos guiados`,
+        fr: `Lancez ${m[1]} en 4 étapes guidées`,
+        ja: `4つのステップで ${m[1]} の計測を開始`,
+        th: `เริ่มต้นใช้งาน ${m[1]} ใน 4 ขั้นตอน`,
+        vi: `Triển khai ${m[1]} trong 4 bước hướng dẫn`,
+      })[l],
+  },
+  {
+    pattern: /^Download Desktop Agent \(v([\d.]+)\)$/,
+    render: (m, l) =>
+      ({
+        es: `Descargar agente de escritorio (v${m[1]})`,
+        fr: `Télécharger l'agent bureau (v${m[1]})`,
+        ja: `デスクトップ版をダウンロード (v${m[1]})`,
+        th: `ดาวน์โหลดแอปคอมพิวเตอร์ (v${m[1]})`,
+        vi: `Tải ứng dụng máy tính (v${m[1]})`,
+      })[l],
+  },
+];
+
+const EXPANSION_INDEX: Record<GlobalExpansionLang, number> = {
+  es: 0,
+  fr: 1,
+  ja: 2,
+  th: 3,
+  vi: 4,
+};
+
+/**
+ * Resolves localized text across all 8 supported languages while preserving
+ * 100% compatibility with `tx(en, zhCN, zhTW, overrides?)`.
+ */
+export function translateAppString(
+  lang: AppLang,
+  en: string,
+  zhCN: string,
+  zhTW: string,
+  overrides?: Partial<Record<AppLang, string>>
+): string {
+  if (overrides && overrides[lang]) {
+    return overrides[lang] as string;
+  }
+  if (lang === "en") return en;
+  if (lang === "zh-CN") return zhCN;
+  if (lang === "zh-TW") return zhTW;
+
+  const tuple = GLOBAL_PHRASE_CATALOG[en];
+  if (tuple) {
+    return tuple[EXPANSION_INDEX[lang]];
+  }
+
+  for (const rule of DYNAMIC_PHRASE_RULES) {
+    const m = en.match(rule.pattern);
+    if (m) {
+      return rule.render(m, lang);
+    }
+  }
+
+  return en;
+}
+
+export function getLocaleCatalogDiagnostics() {
+  return {
+    version: LOCALE_CATALOG_VERSION,
+    updatedAt: LOCALE_UPDATED_AT,
+    supportedLanguages: LANGUAGE_OPTIONS.map((o) => o.id),
+    staticPhraseCount: Object.keys(GLOBAL_PHRASE_CATALOG).length,
+    dynamicPatternCount: DYNAMIC_PHRASE_RULES.length,
+  };
+}

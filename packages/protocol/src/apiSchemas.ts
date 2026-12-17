@@ -11,9 +11,23 @@ import {
 
 const EmailSchema = z.string().trim().toLowerCase().email();
 
+export const SUPPORTED_APP_LANGS = [
+  "en",
+  "zh-CN",
+  "zh-TW",
+  "es",
+  "fr",
+  "ja",
+  "th",
+  "vi",
+] as const;
+
+export const SupportedAppLangSchema = z.enum(SUPPORTED_APP_LANGS);
+export type SupportedAppLang = z.infer<typeof SupportedAppLangSchema>;
+
 export const SendOtpReqSchema = z.object({
   email: EmailSchema,
-  lang: z.enum(["en", "zh-CN", "zh-TW"]).optional().default("en"),
+  lang: SupportedAppLangSchema.optional().default("en"),
 });
 
 export const OrgCreateReqSchema = z.object({

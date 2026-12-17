@@ -1,12 +1,23 @@
 import type { Config } from "tailwindcss";
 
 const config: Config = {
+  darkMode: "class",
   content: ["./src/**/*.{js,ts,jsx,tsx,mdx}"],
   theme: {
     extend: {
       fontFamily: {
-        sans: ["Inter", "system-ui", "sans-serif"],
-        mono: ["JetBrains Mono", "Consolas", "monospace"],
+        brand: ["var(--font-brand)", "Space Grotesk", "Inter", "system-ui", "sans-serif"],
+        sans: [
+          "var(--font-sans)",
+          "Inter",
+          "PingFang SC",
+          "Microsoft YaHei",
+          "Hiragino Sans",
+          "Noto Sans Thai",
+          "system-ui",
+          "sans-serif",
+        ],
+        mono: ["var(--font-mono)", "JetBrains Mono", "Consolas", "monospace"],
       },
     },
   },

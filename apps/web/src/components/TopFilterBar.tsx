@@ -26,6 +26,7 @@ import {
   isInDateRange,
 } from "@/lib/db";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
+import { ThemeToggle } from "@/lib/theme";
 import { useTelemetryData } from "@/lib/useTelemetryData";
 import { webrtcSync } from "@/lib/webrtcSync";
 import { DatePreset, useWorkspace } from "@/lib/workspaceContext";
@@ -65,6 +66,7 @@ export function TopFilterBar() {
     setCompareEnabled,
     setSelectedEmployeeId,
     setCommandPaletteOpen,
+    openAiSummaryChat,
     exitDemoMode,
   } = useWorkspace();
 
@@ -272,6 +274,25 @@ export function TopFilterBar() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          {/* Free Local Open-Source AI Summary Trigger */}
+          {analyticsUnlocked && (
+            <button
+              type="button"
+              data-testid="topbar-ai-summary-btn"
+              aria-label={tx("Free Local AI Summary", "免费本地 AI 总结", "免費本地 AI 總結")}
+              onClick={() => openAiSummaryChat({ autoSend: false })}
+              title={tx(
+                "Free Open-Source Local AI Summary (Ctrl+J / ⌘J) — 0 Cloud Cost",
+                "免费开源本地 AI 效率总结 (Ctrl+J / ⌘J) — 零云端成本",
+                "免費開源本地 AI 效率總結 (Ctrl+J / ⌘J) — 零雲端成本"
+              )}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-0 px-3 sm:px-2.5 py-1.5 rounded-xl sm:rounded-lg border border-[#FFD5B8] bg-[#FFF3EB] text-xs font-bold text-[#FF6600] hover:bg-orange-100 transition-colors"
+            >
+              <Sparkles className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+              <span className="hidden md:inline">{tx("AI Summary", "AI 总结", "AI 總結")}</span>
+            </button>
+          )}
+
           {/* Global Search Cmd+K trigger */}
           <button
             type="button"
@@ -394,8 +415,9 @@ export function TopFilterBar() {
             </div>
           )}
 
-          {/* Desktop Language Switcher (hidden on < lg because AppShell mobile header already renders it) */}
-          <div className="hidden lg:block">
+          {/* Desktop Glass Theme Toggle + Single Glass Language Dropdown (hidden on < lg because AppShell mobile header already renders them) */}
+          <div className="hidden lg:flex items-center gap-1.5">
+            <ThemeToggle />
             <LanguageSwitcher />
           </div>
 

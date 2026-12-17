@@ -1,11 +1,26 @@
 import { AppLang } from "./i18n";
 
+export type GlossaryLocalizedMap = {
+  en: string;
+  "zh-CN": string;
+  "zh-TW": string;
+  es?: string;
+  fr?: string;
+  ja?: string;
+  th?: string;
+  vi?: string;
+};
+
 export interface GlossaryEntry {
   id: string;
   category: "metrics" | "charts" | "setup" | "licensing";
-  title: Record<AppLang, string>;
-  summary: Record<AppLang, string>;
-  howItWorks: Record<AppLang, string>;
+  title: GlossaryLocalizedMap;
+  summary: GlossaryLocalizedMap;
+  howItWorks: GlossaryLocalizedMap;
+}
+
+export function getGlossaryText(map: GlossaryLocalizedMap, lang: AppLang): string {
+  return map[lang] ?? map.en;
 }
 
 export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
