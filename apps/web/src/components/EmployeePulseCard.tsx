@@ -259,7 +259,7 @@ export function EmployeePulseCard({
                     e.stopPropagation();
                     onInspectScreenshot(latestScreenshot);
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-white/95 hover:bg-[#FF6600] hover:text-white text-[#09090B] text-[10px] font-bold shadow-xs transition-colors"
+                  className="min-h-[44px] sm:min-h-[28px] inline-flex items-center px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg bg-white/95 hover:bg-[#FF6600] hover:text-white text-[#09090B] text-xs sm:text-[10px] font-bold shadow-xs transition-colors"
                 >
                   {tx("Inspect Screen", "查看清晰大图", "檢視清晰大圖")}
                 </button>
@@ -347,14 +347,14 @@ export function EmployeePulseCard({
               >
                 {snapshot.utilizationPct}%
               </span>
-              <div className="text-[10px] text-zinc-400 font-bold mt-0.5 uppercase tracking-wide">
+              <div className="text-[10px] text-zinc-600 font-bold mt-0.5 uppercase tracking-wide">
                 {tx("Focus Score", "高效分", "高效分")}
               </div>
             </div>
           </div>
 
           {/* 2. Live Current Screen Context Bar */}
-          <div className="rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] px-3 py-2 flex items-center justify-between gap-2 min-h-[38px]">
+          <div className="rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] px-3 py-2 flex items-center justify-between gap-2 min-h-[42px]">
             {hasLiveContext ? (
               <>
                 <div className="flex items-center gap-2 min-w-0 text-xs">
@@ -370,7 +370,7 @@ export function EmployeePulseCard({
                   </span>
                   {(peer?.currentTitle || peer?.currentDomain) && (
                     <span
-                      className="text-zinc-500 truncate"
+                      className="text-zinc-600 truncate"
                       title={peer?.currentTitle || peer?.currentDomain || ""}
                     >
                       — {peer?.currentTitle || peer?.currentDomain}
@@ -386,7 +386,7 @@ export function EmployeePulseCard({
               </>
             ) : state === "pending_setup" ? (
               <div className="flex items-center justify-between gap-2 w-full">
-                <span className="text-[11px] text-zinc-500 truncate">
+                <span className="text-[11px] text-zinc-600 truncate">
                   {tx(
                     "Waiting for BOOM TEAM desktop install",
                     "等待安装 BOOM TEAM 桌面端",
@@ -401,9 +401,9 @@ export function EmployeePulseCard({
                       e.stopPropagation();
                       onCopyPairLink(member, pairLink);
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFF3EB] border border-orange-200 text-[#FF6600] text-[10px] font-bold hover:bg-orange-100 shrink-0"
+                    className="min-h-[44px] sm:min-h-[30px] inline-flex items-center gap-1 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg bg-[#FFF3EB] border border-orange-200 text-[#FF6600] text-xs sm:text-[10px] font-bold hover:bg-orange-100 shrink-0"
                   >
-                    <Copy className="w-2.5 h-2.5" />
+                    <Copy className="w-3 h-3" />
                     {copiedEmpId === member.id
                       ? tx("Copied", "已复制", "已複製")
                       : tx("Copy Pair Link", "复制配对链接", "複製配對連結")}
@@ -411,9 +411,9 @@ export function EmployeePulseCard({
                 )}
               </div>
             ) : (
-              <div className="flex items-center justify-between gap-2 w-full text-[11px] text-zinc-500">
+              <div className="flex items-center justify-between gap-2 w-full text-[11px] text-zinc-600">
                 <span className="inline-flex items-center gap-1.5 truncate">
-                  <Clock className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <Clock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
                   {lastSeenTs
                     ? tx(
                         `Offline · Last active ${formatTimeHm(lastSeenTs)}`,
@@ -434,7 +434,7 @@ export function EmployeePulseCard({
           {cardProperties.showKpis && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <div className="rounded-xl bg-[#F8F9FC] border border-[#E5E7EB]/90 px-3 py-2">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-600">
                   {tx("Tracked", "累计工时", "累計工時")}
                 </div>
                 <div
@@ -443,7 +443,7 @@ export function EmployeePulseCard({
                 >
                   {snapshot.rangeFormatted}
                 </div>
-                <div className="text-[10px] font-mono text-zinc-500 tabular-nums truncate">
+                <div className="text-[10px] font-mono text-zinc-600 tabular-nums truncate">
                   {snapshot.clockIn !== "--:--"
                     ? `${snapshot.clockIn}–${snapshot.clockOut}`
                     : tx("No shift", "无班次", "無班次")}
@@ -451,7 +451,7 @@ export function EmployeePulseCard({
               </div>
 
               <div className="rounded-xl bg-[#F8F9FC] border border-[#E5E7EB]/90 px-3 py-2">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-600">
                   {tx("Focus + Meet", "高效与会议", "高效與會議")}
                 </div>
                 <div className="text-sm font-black font-mono text-[#15803D] tabular-nums mt-0.5">
@@ -463,32 +463,32 @@ export function EmployeePulseCard({
               </div>
 
               <div className="rounded-xl bg-[#F8F9FC] border border-[#E5E7EB]/90 px-3 py-2">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-600">
                   {tx("Idle / HID", "空闲与输入", "閒置與輸入")}
                 </div>
                 <div className="text-sm font-black font-mono text-[#92400E] tabular-nums mt-0.5">
                   {formatShortHm(snapshot.idleSec)}
                 </div>
-                <div className="text-[10px] font-mono text-zinc-500 tabular-nums inline-flex items-center gap-0.5">
+                <div className="text-[10px] font-mono text-zinc-600 tabular-nums inline-flex items-center gap-0.5">
                   <MousePointer className="w-2.5 h-2.5 text-[#FF6600]" />
                   {snapshot.activeInputPct}% {tx("input", "活跃", "活躍")}
                 </div>
               </div>
 
               <div className="rounded-xl bg-[#F8F9FC] border border-[#E5E7EB]/90 px-3 py-2">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-600">
                   {tx("Alert / Week", "分心 / 本周", "分心 / 本週")}
                 </div>
                 <div
                   className={`text-sm font-black font-mono tabular-nums mt-0.5 ${
-                    snapshot.unproductiveSec > 0 ? "text-[#B91C1C]" : "text-zinc-500"
+                    snapshot.unproductiveSec > 0 ? "text-[#B91C1C]" : "text-zinc-600"
                   }`}
                 >
                   {formatShortHm(snapshot.unproductiveSec)}
                 </div>
                 <div
                   data-testid={`employee-card-weekly-${member.id}`}
-                  className="text-[10px] font-mono text-zinc-500 tabular-nums truncate"
+                  className="text-[10px] font-mono text-zinc-600 tabular-nums truncate"
                 >
                   {tx("Wk:", "周:", "週:")} {snapshot.weeklyFormatted}
                 </div>
@@ -503,9 +503,9 @@ export function EmployeePulseCard({
               onMouseLeave={() => setHoveredBlockIdx(null)}
             >
               <div className="flex items-center justify-between gap-2 text-[10px]">
-                <span className="font-bold uppercase tracking-wider text-zinc-400">
+                <span className="font-bold uppercase tracking-wider text-zinc-600">
                   {tx("24h Activity Strip", "24 小时工作轨迹条", "24 小時工作軌跡條")} ·{" "}
-                  <span className="font-mono text-zinc-500">{snapshot.anchorDateIso}</span>
+                  <span className="font-mono text-zinc-600">{snapshot.anchorDateIso}</span>
                 </span>
                 <span className="font-mono font-semibold text-[#09090B] tabular-nums truncate max-w-[58%]">
                   {activeBlockInfo
@@ -517,7 +517,9 @@ export function EmployeePulseCard({
               </div>
               <div
                 data-testid={`employee-card-24h-${member.id}`}
-                className="relative h-5 w-full rounded-lg bg-[#F1F5F9] border border-[#E5E7EB] overflow-hidden"
+                data-card-action="timeline-inspect"
+                onClick={(e) => e.stopPropagation()}
+                className="relative h-6 sm:h-5 w-full rounded-lg bg-[#F1F5F9] border border-[#E5E7EB] overflow-hidden"
               >
                 {/* Subtle workday guide lines at 06:00, 12:00, 18:00 */}
                 <div className="absolute inset-y-0 left-1/4 w-px bg-zinc-300/60 pointer-events-none" />
@@ -533,6 +535,10 @@ export function EmployeePulseCard({
                       backgroundColor: TIMELINE_COLORS[blk.category],
                     }}
                     onMouseEnter={() => setHoveredBlockIdx(idx)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setHoveredBlockIdx((prev) => (prev === idx ? null : idx));
+                    }}
                     title={`${blk.startHm}–${blk.endHm} · ${blk.label} (${formatHms(blk.durationSec)})`}
                     className={`absolute top-0.5 bottom-0.5 rounded-[2px] transition-opacity ${
                       hoveredBlockIdx === idx ? "opacity-100 ring-1 ring-black/60 z-10" : "opacity-90"
@@ -540,7 +546,7 @@ export function EmployeePulseCard({
                   />
                 ))}
               </div>
-              <div className="flex items-center justify-between text-[9px] font-mono text-zinc-400 tabular-nums px-0.5">
+              <div className="flex items-center justify-between text-[10px] sm:text-[9px] font-mono text-zinc-600 tabular-nums px-0.5">
                 <span>00:00</span>
                 <span>06:00</span>
                 <span>12:00</span>
@@ -557,7 +563,7 @@ export function EmployeePulseCard({
               onMouseLeave={() => setHoveredSegment(null)}
             >
               <div className="flex items-center justify-between text-[10px]">
-                <span className="font-bold uppercase tracking-wider text-zinc-400">
+                <span className="font-bold uppercase tracking-wider text-zinc-600">
                   {tx("Productivity Mix", "效率结构分布", "效率結構分佈")}
                 </span>
                 <span className="font-mono font-semibold text-[#09090B] tabular-nums">
@@ -569,8 +575,10 @@ export function EmployeePulseCard({
                 </span>
               </div>
               <div
-                className="h-2.5 w-full rounded-full bg-zinc-100 overflow-hidden flex"
+                className="h-3 sm:h-2.5 w-full rounded-full bg-zinc-100 overflow-hidden flex"
                 data-testid={`employee-card-stacked-bar-${member.id}`}
+                data-card-action="mix-inspect"
+                onClick={(e) => e.stopPropagation()}
               >
                 {totalBarSec > 0 ? (
                   segments.map((seg) =>
@@ -579,6 +587,10 @@ export function EmployeePulseCard({
                         key={seg.key}
                         style={{ width: `${seg.pct}%`, backgroundColor: seg.color }}
                         onMouseEnter={() => setHoveredSegment(seg.key)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setHoveredSegment((prev) => (prev === seg.key ? null : seg.key));
+                        }}
                         title={`${seg.label}: ${seg.pct}% (${formatHms(seg.sec)})`}
                         className="h-full transition-opacity hover:opacity-85"
                       />
@@ -588,11 +600,16 @@ export function EmployeePulseCard({
                   <div className="w-full h-full bg-zinc-200/70" />
                 )}
               </div>
-              <div className="flex items-center flex-wrap gap-x-2.5 gap-y-0.5 text-[10px] text-zinc-500 font-mono tabular-nums">
+              <div className="flex items-center flex-wrap gap-x-2.5 gap-y-1 text-[10px] text-zinc-600 font-mono tabular-nums">
                 {segments.map((seg) => (
                   <span
                     key={seg.key}
+                    data-card-action="mix-legend"
                     onMouseEnter={() => setHoveredSegment(seg.key)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setHoveredSegment((prev) => (prev === seg.key ? null : seg.key));
+                    }}
                     className="inline-flex items-center gap-1"
                   >
                     <span
@@ -611,7 +628,7 @@ export function EmployeePulseCard({
                 className="sm:col-span-5 space-y-1"
                 onMouseLeave={() => setHoveredDay(null)}
               >
-                <div className="flex items-center justify-between text-[10px] text-zinc-400 font-semibold">
+                <div className="flex items-center justify-between text-[10px] text-zinc-600 font-semibold">
                   <span>{tx("Mon–Sun", "本周趋势", "本週趨勢")}</span>
                   <span className="font-mono tabular-nums text-[#09090B]">
                     {activeDayInfo
@@ -620,8 +637,10 @@ export function EmployeePulseCard({
                   </span>
                 </div>
                 <div
-                  className="flex items-end gap-1 h-10 px-1.5 pt-1 rounded-lg bg-[#F8F9FC] border border-[#E5E7EB]/80"
+                  className="flex items-end gap-1 h-11 sm:h-10 px-1.5 pt-1 rounded-lg bg-[#F8F9FC] border border-[#E5E7EB]/80"
                   data-testid={`employee-card-sparkline-${member.id}`}
+                  data-card-action="spark-inspect"
+                  onClick={(e) => e.stopPropagation()}
                 >
                   {snapshot.sparkline.map((pt, idx) => {
                     const heightPct =
@@ -633,6 +652,10 @@ export function EmployeePulseCard({
                         key={pt.dateIso}
                         className="flex-1 h-full flex flex-col justify-end items-center"
                         onMouseEnter={() => setHoveredDay(idx)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setHoveredDay((prev) => (prev === idx ? null : idx));
+                        }}
                         title={`${pt.dayLabel} (${pt.dateIso}): ${formatHms(pt.sec)}`}
                       >
                         <div
@@ -651,7 +674,7 @@ export function EmployeePulseCard({
                     );
                   })}
                 </div>
-                <div className="grid grid-cols-7 text-center text-[9px] font-mono text-zinc-400">
+                <div className="grid grid-cols-7 text-center text-[10px] sm:text-[9px] font-mono text-zinc-600">
                   {snapshot.sparkline.map((pt) => (
                     <span
                       key={pt.dateIso}
@@ -672,11 +695,11 @@ export function EmployeePulseCard({
               className="space-y-1.5 pt-1 border-t border-[#E5E7EB]/80"
             >
               <div className="flex items-center justify-between text-[10px]">
-                <span className="font-bold uppercase tracking-wider text-zinc-400 inline-flex items-center gap-1">
+                <span className="font-bold uppercase tracking-wider text-zinc-600 inline-flex items-center gap-1">
                   <FileText className="w-3 h-3" />
                   {tx("Top Apps, Files & Websites", "主要软件、文档与网站", "主要軟件、文件與網站")}
                 </span>
-                <span className="font-mono text-zinc-400 tabular-nums">
+                <span className="font-mono text-zinc-600 tabular-nums">
                   {snapshot.topActivities.length > 0
                     ? tx("Top 3", "前 3 项", "前 3 項")
                     : tx("No active apps", "暂无软件记录", "尚無軟件紀錄")}
@@ -735,9 +758,9 @@ export function EmployeePulseCard({
       </div>
 
       {/* 7. Notion Card Footer: Sync Metadata + Deep Analytics CTA */}
-      <div className="px-5 py-3 bg-[#F8F9FC] border-t border-[#E5E7EB] flex items-center justify-between gap-2 text-[11px]">
+      <div className="px-4 sm:px-5 py-2.5 bg-[#F8F9FC] border-t border-[#E5E7EB] flex items-center justify-between gap-2 text-[11px]">
         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-          <span className="px-2 py-0.5 rounded-md bg-white border border-[#E5E7EB] text-zinc-600 font-semibold">
+          <span className="px-2 py-0.5 rounded-md bg-white border border-[#E5E7EB] text-zinc-700 font-semibold">
             {syncLabel}
           </span>
           {peer?.agentVersion && (
@@ -752,18 +775,18 @@ export function EmployeePulseCard({
             </span>
           )}
           {screenshotCount > 0 && (
-            <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono text-zinc-500 tabular-nums">
-              <Camera className="w-3 h-3 text-zinc-400" /> {screenshotCount}
+            <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono text-zinc-600 tabular-nums">
+              <Camera className="w-3 h-3 text-zinc-500" /> {screenshotCount}
             </span>
           )}
         </div>
 
         <Link
           href={profileHref}
-          className="inline-flex items-center gap-1 font-bold text-[#FF6600] hover:underline shrink-0"
+          className="min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1 px-2 -mr-2 font-bold text-[#FF6600] hover:underline shrink-0"
         >
           {tx("Full Analytics", "深度分析", "深度分析")}
-          <ArrowUpRight className="w-3.5 h-3.5" />
+          <ArrowUpRight className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
         </Link>
       </div>
     </article>

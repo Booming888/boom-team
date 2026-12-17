@@ -197,7 +197,7 @@ export default function BillingPage() {
             </div>
             <Link
               href="/team"
-              className="inline-flex items-center justify-center min-h-[42px] px-4 py-2 rounded-xl border border-[#E5E7EB] bg-white text-xs font-bold text-[#09090B] hover:border-[#FF6600]"
+              className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-xl border border-[#E5E7EB] bg-white text-xs font-bold text-[#09090B] hover:border-[#FF6600]"
             >
               {tx("Back to Team Roster", "返回员工管理", "返回員工管理")}
             </Link>
@@ -342,13 +342,13 @@ export default function BillingPage() {
                 </p>
               </div>
 
-              <div className="inline-flex items-center rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] p-1 text-xs font-bold self-start">
+              <div className="inline-flex items-center gap-1 rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] p-1 text-xs font-bold self-start">
                 <button
                   type="button"
                   data-testid="cycle-monthly-btn"
                   onClick={() => setCycle("monthly")}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-lg tabular-nums ${
-                    cycle === "monthly" ? "bg-[#09090B] text-white" : "text-zinc-600"
+                  className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg tabular-nums ${
+                    cycle === "monthly" ? "bg-[#09090B] text-white" : "text-zinc-700"
                   }`}
                 >
                   {tx("Monthly ($10/seat)", "按月付 ($10/人)", "按月付 ($10/人)")}
@@ -357,8 +357,8 @@ export default function BillingPage() {
                   type="button"
                   data-testid="cycle-annual-btn"
                   onClick={() => setCycle("annual")}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-lg tabular-nums ${
-                    cycle === "annual" ? "bg-[#FF6600] text-white" : "text-zinc-600"
+                  className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg tabular-nums ${
+                    cycle === "annual" ? "bg-[#FF6600] text-white" : "text-zinc-700"
                   }`}
                 >
                   {tx("Annual ($8/seat · -20%)", "按年付 ($8/人 · 省20%)", "按年付 ($8/人 · 省20%)")}
@@ -380,22 +380,25 @@ export default function BillingPage() {
                   type="range"
                   min={1}
                   max={100}
+                  aria-label="Number of Tracked Employees Slider"
                   value={Math.min(100, seatCount)}
                   onChange={(e) => setSeatCount(Number(e.target.value))}
                   className="w-full accent-[#FF6600] cursor-pointer"
                 />
                 <div className="flex items-center gap-2 pt-1">
-                  <label className="text-xs text-zinc-500">
+                  <label className="text-xs text-zinc-600">
                     {tx("Exact employees:", "精确人数：", "精確人數：")}
                   </label>
                   <input
                     type="number"
+                    inputMode="numeric"
                     min={1}
                     max={1000}
+                    aria-label="Exact Employees Count"
                     data-testid="seat-count-input"
                     value={seatCount}
                     onChange={(e) => setSeatCount(Math.max(1, Number(e.target.value) || 1))}
-                    className="w-24 min-h-[40px] px-3 py-1 border border-[#E5E7EB] rounded-lg bg-white font-mono tabular-nums text-base sm:text-sm font-bold"
+                    className="w-24 min-h-[44px] px-3 py-1 border border-[#E5E7EB] rounded-xl sm:rounded-lg bg-white font-mono tabular-nums text-base sm:text-sm font-bold"
                   />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 text-xs text-zinc-600">
@@ -493,7 +496,7 @@ export default function BillingPage() {
                   setCycle("annual");
                   pushToast(tx("Pre-filled 50-seat Annual volume estimate ($400/mo).", "已切换至 50 人企业年付优惠方案（$400/月）。", "已切換至 50 人企業年付優惠方案（$400/月）。"), "info");
                 }}
-                className="shrink-0 min-h-[38px] px-3.5 py-2 rounded-lg border border-[#E5E7EB] bg-[#F8F9FC] text-xs font-bold text-[#09090B] hover:border-[#FF6600]"
+                className="shrink-0 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl sm:rounded-lg border border-[#E5E7EB] bg-[#F8F9FC] text-xs font-bold text-[#09090B] hover:border-[#FF6600]"
               >
                 {tx("Calculate 50-Seat Volume", "测算 50 人年付价格", "試算 50 人年付價格")}
               </button>

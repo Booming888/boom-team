@@ -74,18 +74,29 @@ export function ManualTimeModal({ open, employeeId, projects, onClose, onSaved }
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4" onClick={onClose}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={tx("Add Offline / Manual Time", "补录离线 / 手动工时", "補錄離線 / 手動工時")}
+      className="fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      onClick={onClose}
+    >
       <form
         onSubmit={(e) => void handleSubmit(e)}
         onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-xl border border-[#E2E8F0] max-w-md w-full p-5 space-y-4 shadow-xl"
+        className="bg-white rounded-t-2xl sm:rounded-2xl border border-[#E2E8F0] max-w-md w-full max-h-modal-safe overflow-y-auto overscroll-contain p-5 pb-safe-sheet sm:pb-5 space-y-4 shadow-2xl"
       >
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <h3 className="font-semibold text-base text-slate-900">
             {tx("Add Offline / Manual Time", "补录离线 / 手动工时", "補錄離線 / 手動工時")}
           </h3>
-          <button type="button" onClick={onClose} className="p-2 text-slate-400 hover:text-slate-700">
-            <X className="w-4 h-4" />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={tx("Close modal", "关闭弹窗", "關閉視窗")}
+            className="w-11 h-11 -mr-2 grid place-items-center rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 shrink-0"
+          >
+            <X className="w-5 h-5" />
           </button>
         </div>
 

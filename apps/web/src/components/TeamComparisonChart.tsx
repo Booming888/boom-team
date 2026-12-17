@@ -38,101 +38,115 @@ export function TeamComparisonChart({ members, intervals, targetHours = 8 }: Pro
 
     const ordered = [...stats].reverse();
 
-    chart.setOption({
-      tooltip: {
-        trigger: "axis",
-        axisPointer: { type: "shadow" },
-        formatter: (params: unknown) => {
-          const arr = Array.isArray(params)
-            ? (params as Array<{ seriesName: string; value: number; dataIndex: number; color: string }>)
-            : [];
-          if (!arr.length) return "";
-          const row = ordered[arr[0].dataIndex];
-          if (!row) return "";
-          const lines = arr
-            .filter((p) => p.value > 0)
-            .map(
-              (p) =>
-                `<span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${p.color};margin-right:6px;"></span>${p.seriesName}: <strong style="font-variant-numeric:tabular-nums;">${formatHms(Math.round(p.value * 3600))}</strong>`
-            );
-          return `<div style="font-size:12px;">
-            <div style="font-weight:700;margin-bottom:4px;">${row.member.displayName} (${formatHms(row.totalSec)} · ${row.productivityPct}%)</div>
-            ${lines.join("<br/>")}
-            <div style="margin-top:4px;color:#FF6600;font-size:11px;">Click bar to inspect details →</div>
-          </div>`;
+    const el = chartRef.current;
+    const applyOptions = () => {
+      const compact = el.clientWidth < 480;
+      chart.setOption({
+        tooltip: {
+          trigger: "axis",
+          confine: true,
+          axisPointer: { type: "shadow" },
+          formatter: (params: unknown) => {
+            const arr = Array.isArray(params)
+              ? (params as Array<{ seriesName: string; value: number; dataIndex: number; color: string }>)
+              : [];
+            if (!arr.length) return "";
+            const row = ordered[arr[0].dataIndex];
+            if (!row) return "";
+            const lines = arr
+              .filter((p) => p.value > 0)
+              .map(
+                (p) =>
+                  `<span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${p.color};margin-right:6px;"></span>${p.seriesName}: <strong style="font-variant-numeric:tabular-nums;">${formatHms(Math.round(p.value * 3600))}</strong>`
+              );
+            return `<div style="font-size:12px;max-width:250px;white-space:normal;">
+              <div style="font-weight:700;margin-bottom:4px;">${row.member.displayName} (${formatHms(row.totalSec)} · ${row.productivityPct}%)</div>
+              ${lines.join("<br/>")}
+              <div style="margin-top:4px;color:#FF6600;font-size:11px;">Tap bar to inspect details →</div>
+            </div>`;
+          },
         },
-      },
-      legend: {
-        top: 0,
-        textStyle: { fontSize: 11, color: "#52525B" },
-      },
-      grid: { left: 112, right: 28, top: 36, bottom: 26 },
-      xAxis: {
-        type: "value",
-        name: "hrs",
-        nameTextStyle: { color: "#71717A", fontSize: 11 },
-        axisLabel: { color: "#71717A", fontSize: 11 },
-        splitLine: { lineStyle: { color: "#F3F4F6" } },
-      },
-      yAxis: {
-        type: "category",
-        data: ordered.map((s) => s.member.displayName),
-        axisLabel: { color: "#09090B", fontSize: 11, fontWeight: 600 },
-      },
-      series: [
-        {
-          name: tx("Productive", "高效", "高效"),
-          type: "bar",
-          stack: "total",
-          itemStyle: { color: "#22C55E" },
-          data: ordered.map((s) => s.prodHr),
-          markLine:
-            targetHours > 0
-              ? {
-                  symbol: ["none", "none"],
-                  silent: true,
-                  lineStyle: { color: "#FF6600", type: "dashed", width: 1.5 },
-                  label: {
-                    formatter: `${targetHours}h ${tx("Target", "标准工时", "標準工時")}`,
-                    color: "#FF6600",
-                    fontSize: 10,
-                    fontWeight: 700,
-                    position: "insideEndTop",
-                  },
-                  data: [{ xAxis: targetHours }],
-                }
-              : undefined,
+        legend: {
+          top: 0,
+          type: compact ? "scroll" : "plain",
+          textStyle: { fontSize: 11, color: "#52525B" },
         },
-        {
-          name: tx("Meeting", "会议", "會議"),
-          type: "bar",
-          stack: "total",
-          itemStyle: { color: "#0EA5E9" },
-          data: ordered.map((s) => s.meetHr),
+        grid: { left: compact ? 74 : 112, right: compact ? 14 : 28, top: 38, bottom: 26 },
+        xAxis: {
+          type: "value",
+          name: compact ? "" : "hrs",
+          nameTextStyle: { color: "#52525B", fontSize: 11 },
+          axisLabel: { color: "#52525B", fontSize: compact ? 10 : 11 },
+          splitLine: { lineStyle: { color: "#F3F4F6" } },
         },
-        {
-          name: tx("Neutral", "中性", "中性"),
-          type: "bar",
-          stack: "total",
-          itemStyle: { color: "#818CF8" },
-          data: ordered.map((s) => s.neutHr),
+        yAxis: {
+          type: "category",
+          data: ordered.map((s) => s.member.displayName),
+          axisLabel: {
+            color: "#09090B",
+            fontSize: 11,
+            fontWeight: 600,
+            width: compact ? 64 : 102,
+            overflow: "truncate",
+          },
         },
-        {
-          name: tx("Idle", "无操作", "無操作"),
-          type: "bar",
-          stack: "total",
-          itemStyle: { color: "#F59E0B" },
-          data: ordered.map((s) => s.idleHr),
-        },
-        {
-          name: tx("Unproductive", "分心", "分心"),
-          type: "bar",
-          stack: "total",
-          itemStyle: { color: "#EF4444" },
-          data: ordered.map((s) => s.unprodHr),
-        },
-      ],
-    });
+        series: [
+          {
+            name: tx("Productive", "高效", "高效"),
+            type: "bar",
+            stack: "total",
+            itemStyle: { color: "#22C55E" },
+            data: ordered.map((s) => s.prodHr),
+            markLine:
+              targetHours > 0
+                ? {
+                    symbol: ["none", "none"],
+                    silent: true,
+                    lineStyle: { color: "#FF6600", type: "dashed", width: 1.5 },
+                    label: {
+                      formatter: compact ? `${targetHours}h` : `${targetHours}h ${tx("Target", "标准工时", "標準工時")}`,
+                      color: "#FF6600",
+                      fontSize: 10,
+                      fontWeight: 700,
+                      position: "insideEndTop",
+                    },
+                    data: [{ xAxis: targetHours }],
+                  }
+                : undefined,
+          },
+          {
+            name: tx("Meeting", "会议", "會議"),
+            type: "bar",
+            stack: "total",
+            itemStyle: { color: "#0EA5E9" },
+            data: ordered.map((s) => s.meetHr),
+          },
+          {
+            name: tx("Neutral", "中性", "中性"),
+            type: "bar",
+            stack: "total",
+            itemStyle: { color: "#818CF8" },
+            data: ordered.map((s) => s.neutHr),
+          },
+          {
+            name: tx("Idle", "无操作", "無操作"),
+            type: "bar",
+            stack: "total",
+            itemStyle: { color: "#F59E0B" },
+            data: ordered.map((s) => s.idleHr),
+          },
+          {
+            name: tx("Unproductive", "分心", "分心"),
+            type: "bar",
+            stack: "total",
+            itemStyle: { color: "#EF4444" },
+            data: ordered.map((s) => s.unprodHr),
+          },
+        ],
+      });
+    };
+
+    applyOptions();
 
     chart.on("click", (params: { dataIndex?: number }) => {
       if (typeof params.dataIndex === "number" && ordered[params.dataIndex]) {
@@ -141,9 +155,15 @@ export function TeamComparisonChart({ members, intervals, targetHours = 8 }: Pro
       }
     });
 
-    const onResize = () => chart.resize();
+    const onResize = () => {
+      chart.resize();
+      applyOptions();
+    };
     window.addEventListener("resize", onResize);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(onResize) : null;
+    ro?.observe(el);
     return () => {
+      ro?.disconnect();
       window.removeEventListener("resize", onResize);
       chart.dispose();
     };

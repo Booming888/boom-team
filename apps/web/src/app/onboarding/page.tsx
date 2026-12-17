@@ -549,7 +549,7 @@ export default function OnboardingPage() {
                     value={workspaceName}
                     onChange={(e) => setWorkspaceName(e.target.value)}
                     data-testid="onboarding-workspace-name"
-                    className="w-full min-h-[42px] px-3.5 py-2 border border-[#E5E7EB] rounded-xl text-sm font-semibold focus:border-[#FF6600] outline-none"
+                    className="w-full min-h-[44px] px-3.5 py-2 border border-[#E5E7EB] rounded-xl text-base sm:text-sm font-semibold focus:border-[#FF6600] outline-none"
                   />
                 </div>
 
@@ -567,7 +567,7 @@ export default function OnboardingPage() {
                         void navigator.clipboard.writeText(companyId);
                         pushToast(tx("Copied Company Account ID.", "已复制公司账号 ID。", "已複製公司帳號 ID。"), "success");
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white text-[#FF6600] border border-[#FFD5B8] text-xs font-bold hover:bg-orange-50"
+                      className="min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-xl sm:rounded-lg bg-white text-[#FF6600] border border-[#FFD5B8] text-xs font-bold hover:bg-orange-50"
                     >
                       <Copy className="w-3.5 h-3.5" /> {tx("Copy", "复制", "複製")}
                     </button>
@@ -594,7 +594,7 @@ export default function OnboardingPage() {
                         setExpectedSeats(n);
                         setCheckoutSeats(n);
                       }}
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-mono font-bold tabular-nums transition-colors ${
+                      className={`min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl sm:rounded-lg border text-xs font-mono font-bold tabular-nums transition-colors ${
                         expectedSeats === n
                           ? "bg-[#09090B] text-white border-[#09090B]"
                           : "bg-white text-zinc-700 border-[#E5E7EB] hover:border-[#FF6600]"
@@ -605,8 +605,10 @@ export default function OnboardingPage() {
                   ))}
                   <input
                     type="number"
+                    inputMode="numeric"
                     min={1}
                     max={1000}
+                    aria-label="Custom Expected Team Size"
                     data-testid="onboarding-expected-seats"
                     value={expectedSeats}
                     onChange={(e) => {
@@ -614,7 +616,7 @@ export default function OnboardingPage() {
                       setExpectedSeats(v);
                       setCheckoutSeats(v);
                     }}
-                    className="w-24 px-3 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs font-mono font-bold tabular-nums"
+                    className="w-24 min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl sm:rounded-lg border border-[#E5E7EB] bg-white text-base sm:text-xs font-mono font-bold tabular-nums"
                   />
                 </div>
               </div>
@@ -624,7 +626,7 @@ export default function OnboardingPage() {
                 <button
                   type="button"
                   onClick={() => setShowAdvancedPolicy((v) => !v)}
-                  className="text-xs font-bold text-zinc-600 hover:text-[#FF6600] underline"
+                  className="min-h-[44px] sm:min-h-0 inline-flex items-center text-xs font-bold text-zinc-700 hover:text-[#FF6600] underline"
                 >
                   {showAdvancedPolicy
                     ? tx("Hide tracking schedule & screenshot defaults", "隐藏默认工时与截图设置", "隱藏預設工時與截圖設定")
@@ -737,13 +739,15 @@ export default function OnboardingPage() {
                 </div>
               )}
 
-              <form onSubmit={(e) => void addSingleEmployee(e)} className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+              <form onSubmit={(e) => void addSingleEmployee(e)} className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
                 <input
                   type="text"
+                  autoCapitalize="characters"
                   value={newEmpCode}
                   onChange={(e) => setNewEmpCode(e.target.value.toUpperCase())}
                   placeholder="EMP-001"
-                  className="px-3 py-2 border border-[#E5E7EB] rounded-lg text-xs font-mono uppercase"
+                  aria-label="Employee ID"
+                  className="min-h-[44px] sm:min-h-[38px] px-3 py-2 border border-[#E5E7EB] rounded-xl sm:rounded-lg text-base sm:text-xs font-mono uppercase"
                 />
                 <input
                   type="text"
@@ -751,32 +755,33 @@ export default function OnboardingPage() {
                   onChange={(e) => setNewName(e.target.value)}
                   data-testid="onboarding-emp-name-input"
                   placeholder={tx("Employee Name *", "员工姓名 *", "員工姓名 *")}
-                  className="px-3 py-2 border border-[#E5E7EB] rounded-lg text-xs"
+                  className="min-h-[44px] sm:min-h-[38px] px-3 py-2 border border-[#E5E7EB] rounded-xl sm:rounded-lg text-base sm:text-xs"
                 />
                 <input
                   type="text"
                   value={newTeam}
                   onChange={(e) => setNewTeam(e.target.value)}
                   placeholder={tx("Team / Dept", "部门", "部門")}
-                  className="px-3 py-2 border border-[#E5E7EB] rounded-lg text-xs"
+                  className="min-h-[44px] sm:min-h-[38px] px-3 py-2 border border-[#E5E7EB] rounded-xl sm:rounded-lg text-base sm:text-xs"
                 />
                 <input
                   type="email"
+                  inputMode="email"
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
                   placeholder={tx("Email (optional)", "邮箱（选填）", "信箱（選填）")}
-                  className="px-3 py-2 border border-[#E5E7EB] rounded-lg text-xs"
+                  className="min-h-[44px] sm:min-h-[38px] px-3 py-2 border border-[#E5E7EB] rounded-xl sm:rounded-lg text-base sm:text-xs"
                 />
                 <button
                   type="submit"
                   data-testid="onboarding-add-emp-btn"
-                  className="px-3 py-2 rounded-lg bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800"
+                  className="min-h-[44px] sm:min-h-[38px] px-3 py-2 rounded-xl sm:rounded-lg bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800"
                 >
                   + {tx("Add Employee", "添加员工", "新增員工")}
                 </button>
               </form>
 
-              <div className="p-3.5 rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] space-y-2">
+              <div className="p-3.5 rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] space-y-2.5">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <span className="text-xs font-bold text-zinc-700">
                     {tx("Quick Bulk Import (Employee ID, Name, Department)", "批量粘贴导入（员工编号, 姓名, 部门）", "批次貼上匯入（員工編號, 姓名, 部門）")}
@@ -785,9 +790,9 @@ export default function OnboardingPage() {
                     type="button"
                     onClick={fillStarterTemplate}
                     data-testid="fill-starter-employees-btn"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFF3EB] text-[#FF6600] border border-[#FFD5B8] text-[11px] font-bold hover:bg-orange-100"
+                    className="min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1 px-3 py-1 rounded-xl sm:rounded-lg bg-[#FFF3EB] text-[#FF6600] border border-[#FFD5B8] text-xs sm:text-[11px] font-bold hover:bg-orange-100"
                   >
-                    <Users className="w-3 h-3" /> {tx("Fill 5 Sample Rows", "一键填充 5 人示例", "一鍵填充 5 人範例")}
+                    <Users className="w-3.5 h-3.5" /> {tx("Fill 5 Sample Rows", "一键填充 5 人示例", "一鍵填充 5 人範例")}
                   </button>
                 </div>
                 <textarea
@@ -795,14 +800,14 @@ export default function OnboardingPage() {
                   value={bulkText}
                   onChange={(e) => setBulkText(e.target.value)}
                   placeholder={"EMP-001, Sarah Lin, Sales\nEMP-002, Ken Wu, Operations"}
-                  className="w-full p-2.5 border border-[#E5E7EB] rounded-lg text-xs font-mono bg-white"
+                  className="w-full p-2.5 border border-[#E5E7EB] rounded-xl sm:rounded-lg text-base sm:text-xs font-mono bg-white"
                 />
                 {bulkText.trim() && (
                   <button
                     type="button"
                     onClick={() => void importBulkEmployees()}
                     data-testid="bulk-import-btn"
-                    className="px-3.5 py-1.5 rounded-lg bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800"
+                    className="min-h-[44px] sm:min-h-[36px] px-4 py-1.5 rounded-xl sm:rounded-lg bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800"
                   >
                     {tx("Import Lines to Roster", "确认批量导入", "確認批次匯入")}
                   </button>
@@ -811,7 +816,7 @@ export default function OnboardingPage() {
 
               <div className="border border-[#E5E7EB] rounded-xl overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-[#F8F9FC] uppercase text-zinc-500 border-b border-[#E5E7EB]">
+                  <thead className="bg-[#F8F9FC] uppercase text-zinc-600 border-b border-[#E5E7EB]">
                     <tr>
                       <th className="px-4 py-2.5">Employee ID</th>
                       <th className="px-4 py-2.5">Name</th>
@@ -825,29 +830,31 @@ export default function OnboardingPage() {
                         <td className="px-4 py-2.5 font-mono font-bold text-[#09090B]">{m.employeeCode || m.id}</td>
                         <td className="px-4 py-2.5 font-semibold text-[#09090B]">{m.displayName}</td>
                         <td className="px-4 py-2.5 text-zinc-600">{m.teamId}</td>
-                        <td className="px-4 py-2.5 text-right space-x-2">
-                          <button
-                            type="button"
-                            onClick={() => copyEmployeeInvite(m)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#E5E7EB] bg-[#F8F9FC] hover:border-[#FF6600] font-semibold"
-                          >
-                            <Copy className="w-3 h-3" />
-                            {copiedId === m.id ? tx("Copied!", "已复制!", "已複製!") : tx("Copy Invite Kit", "复制配对指引", "複製配對指引")}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void removeMember(m.id)}
-                            className="p-1 text-zinc-400 hover:text-rose-600"
-                            aria-label={`Remove ${m.displayName}`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                        <td className="px-4 py-2.5 text-right">
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => copyEmployeeInvite(m)}
+                              className="min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1 px-3 sm:px-2.5 py-1 rounded-xl sm:rounded border border-[#E5E7EB] bg-[#F8F9FC] hover:border-[#FF6600] font-semibold"
+                            >
+                              <Copy className="w-3 h-3" />
+                              {copiedId === m.id ? tx("Copied!", "已复制!", "已複製!") : tx("Copy Invite Kit", "复制配对指引", "複製配對指引")}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void removeMember(m.id)}
+                              className="w-11 h-11 sm:w-8 sm:h-8 grid place-items-center rounded-xl sm:rounded-lg text-zinc-500 hover:text-rose-600 hover:bg-rose-50"
+                              aria-label={`Remove ${m.displayName}`}
+                            >
+                              <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
                     {employeesOnly.length === 0 && (
                       <tr>
-                        <td colSpan={4} className="px-4 py-6 text-center text-zinc-400">
+                        <td colSpan={4} className="px-4 py-6 text-center text-zinc-500">
                           {tx("No employees added yet.", "暂未添加员工。", "尚未新增員工。")}
                         </td>
                       </tr>
@@ -860,7 +867,7 @@ export default function OnboardingPage() {
                 <button
                   type="button"
                   onClick={() => setStep(1)}
-                  className="inline-flex items-center gap-1 px-4 py-2 rounded-xl border border-[#E5E7EB] text-xs font-semibold hover:bg-zinc-50"
+                  className="min-h-[44px] inline-flex items-center gap-1 px-4 py-2 rounded-xl border border-[#E5E7EB] text-xs font-semibold hover:bg-zinc-50"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" /> {tx("Back", "上一步", "上一步")}
                 </button>
@@ -912,7 +919,7 @@ export default function OnboardingPage() {
                   disabled={saving}
                   onClick={() => void refreshConnectionStatus()}
                   data-testid="onboarding-check-heartbeat-btn"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E5E7EB] bg-white text-xs font-bold hover:border-[#FF6600]"
+                  className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E5E7EB] bg-white text-xs font-bold hover:border-[#FF6600]"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${saving ? "animate-spin" : ""}`} />
                   {tx("Check Live Heartbeats", "检测实时心跳", "偵測即時心跳")}
@@ -996,7 +1003,7 @@ export default function OnboardingPage() {
                 <button
                   type="button"
                   onClick={() => setStep(2)}
-                  className="inline-flex items-center gap-1 px-4 py-2 rounded-xl border border-[#E5E7EB] text-xs font-semibold hover:bg-zinc-50"
+                  className="min-h-[44px] inline-flex items-center gap-1 px-4 py-2 rounded-xl border border-[#E5E7EB] text-xs font-semibold hover:bg-zinc-50"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" /> {tx("Back to Roster", "返回员工名单", "返回員工名單")}
                 </button>
@@ -1052,12 +1059,12 @@ export default function OnboardingPage() {
                     <label className="text-xs font-bold text-[#09090B]">
                       {tx("Seats Pre-Filled From Your Team Size", "已根据团队规模自动预填席位数", "已根據團隊規模自動預填席位數")}
                     </label>
-                    <div className="inline-flex rounded-lg border border-[#E5E7EB] bg-white p-0.5 text-[11px] font-bold">
+                    <div className="inline-flex gap-1 rounded-xl border border-[#E5E7EB] bg-white p-1 text-[11px] font-bold">
                       <button
                         type="button"
                         onClick={() => setBillingCycle("monthly")}
-                        className={`px-2.5 py-1 rounded ${
-                          billingCycle === "monthly" ? "bg-[#09090B] text-white" : "text-zinc-600"
+                        className={`min-h-[44px] sm:min-h-[32px] px-3 py-1 rounded-lg ${
+                          billingCycle === "monthly" ? "bg-[#09090B] text-white" : "text-zinc-700"
                         }`}
                       >
                         $10/mo
@@ -1065,8 +1072,8 @@ export default function OnboardingPage() {
                       <button
                         type="button"
                         onClick={() => setBillingCycle("annual")}
-                        className={`px-2.5 py-1 rounded ${
-                          billingCycle === "annual" ? "bg-[#FF6600] text-white" : "text-zinc-600"
+                        className={`min-h-[44px] sm:min-h-[32px] px-3 py-1 rounded-lg ${
+                          billingCycle === "annual" ? "bg-[#FF6600] text-white" : "text-zinc-700"
                         }`}
                       >
                         $8/mo (-20%)
@@ -1079,18 +1086,21 @@ export default function OnboardingPage() {
                       type="range"
                       min={1}
                       max={100}
+                      aria-label="Checkout Seats Slider"
                       value={Math.min(100, checkoutSeats)}
                       onChange={(e) => setCheckoutSeats(Number(e.target.value))}
                       className="flex-1 accent-[#FF6600]"
                     />
                     <input
                       type="number"
+                      inputMode="numeric"
                       min={1}
                       max={1000}
+                      aria-label="Checkout Seat Count"
                       data-testid="onboarding-checkout-seats"
                       value={checkoutSeats}
                       onChange={(e) => setCheckoutSeats(Math.max(1, Number(e.target.value) || 1))}
-                      className="w-20 px-2.5 py-1.5 border border-[#E5E7EB] rounded-lg bg-white text-xs font-mono font-bold tabular-nums"
+                      className="w-20 min-h-[44px] sm:min-h-[36px] px-2.5 py-1.5 border border-[#E5E7EB] rounded-xl sm:rounded-lg bg-white text-base sm:text-xs font-mono font-bold tabular-nums"
                     />
                   </div>
                   <div className="text-[11px] text-zinc-500">
@@ -1134,7 +1144,7 @@ export default function OnboardingPage() {
                 <button
                   type="button"
                   onClick={() => setStep(3)}
-                  className="inline-flex items-center gap-1 px-4 py-2 rounded-xl border border-[#E5E7EB] text-xs font-semibold hover:bg-zinc-50"
+                  className="min-h-[44px] inline-flex items-center gap-1 px-4 py-2 rounded-xl border border-[#E5E7EB] text-xs font-semibold hover:bg-zinc-50"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" /> {tx("Back", "上一步", "上一步")}
                 </button>

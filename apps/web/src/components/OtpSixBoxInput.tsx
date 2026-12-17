@@ -106,6 +106,8 @@ export function OtpSixBoxInput({
           }}
           type="text"
           inputMode="numeric"
+          pattern="[0-9]*"
+          enterKeyHint={idx === DIGITS_COUNT - 1 ? "done" : "next"}
           autoComplete={idx === 0 ? "one-time-code" : "off"}
           maxLength={DIGITS_COUNT}
           disabled={disabled}
@@ -116,7 +118,7 @@ export function OtpSixBoxInput({
           onKeyDown={(e) => handleKeyDown(idx, e)}
           onPaste={handlePaste}
           onFocus={(e) => e.currentTarget.select()}
-          className={`w-full min-h-[48px] text-center text-lg sm:text-xl font-mono font-black tabular-nums rounded-xl border transition-all outline-none ${
+          className={`w-full min-w-[44px] min-h-[52px] text-center text-lg sm:text-xl font-mono font-black tabular-nums rounded-xl border transition-all outline-none ${
             digit
               ? "border-[#FF6600] bg-[#FFF8F3] text-[#09090B]"
               : "border-[#E5E7EB] bg-[#F8F9FC] text-[#09090B]"

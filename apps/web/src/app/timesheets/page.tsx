@@ -232,7 +232,7 @@ export default function TimesheetsPage() {
                 type="button"
                 onClick={() => setModalOpen(true)}
                 data-testid="add-offline-time-btn"
-                className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold hover:border-[#FF6600]"
+                className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl sm:rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold hover:border-[#FF6600]"
               >
                 <Plus className="w-3.5 h-3.5 text-[#FF6600]" /> {tx("Add Offline Time", "补录离线工时", "補錄離線工時")}
               </button>
@@ -240,7 +240,7 @@ export default function TimesheetsPage() {
                 type="button"
                 onClick={() => handleExport("csv")}
                 data-testid="export-csv-btn"
-                className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+                className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl sm:rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
               >
                 <Download className="w-3.5 h-3.5" /> {tx("Export CSV", "导出 CSV", "匯出 CSV")}
               </button>
@@ -248,14 +248,14 @@ export default function TimesheetsPage() {
                 type="button"
                 onClick={() => handleExport("json")}
                 data-testid="export-json-btn"
-                className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold hover:border-[#FF6600]"
+                className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl sm:rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold hover:border-[#FF6600]"
               >
                 <FileJson className="w-3.5 h-3.5" /> JSON
               </button>
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold hover:bg-[#F3F4F6]"
+                className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl sm:rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold hover:bg-[#F3F4F6]"
               >
                 <Printer className="w-3.5 h-3.5" /> {tx("Printable PDF", "打印 PDF", "列印 PDF")}
               </button>
@@ -263,14 +263,14 @@ export default function TimesheetsPage() {
           </div>
 
           <div className="flex items-center justify-between gap-3 flex-wrap border-b border-[#E5E7EB] no-print">
-            <div className="flex gap-2">
+            <div className="flex gap-2 overflow-x-auto no-scrollbar">
               <button
                 type="button"
                 onClick={() => setTab("attendance")}
-                className={`min-h-[42px] px-4 py-2 text-xs font-bold border-b-2 transition-colors ${
+                className={`min-h-[44px] px-4 py-2 text-xs font-bold border-b-2 whitespace-nowrap transition-colors ${
                   tab === "attendance"
                     ? "border-[#FF6600] text-[#FF6600]"
-                    : "border-transparent text-zinc-500 hover:text-[#09090B]"
+                    : "border-transparent text-zinc-600 hover:text-[#09090B]"
                 }`}
               >
                 {tx("Attendance Matrix", "考勤汇总表", "考勤彙總表")} ({rows.length})
@@ -279,10 +279,10 @@ export default function TimesheetsPage() {
                 type="button"
                 onClick={() => setTab("manual")}
                 data-testid="manual-queue-tab"
-                className={`min-h-[42px] px-4 py-2 text-xs font-bold border-b-2 transition-colors ${
+                className={`min-h-[44px] px-4 py-2 text-xs font-bold border-b-2 whitespace-nowrap transition-colors ${
                   tab === "manual"
                     ? "border-[#FF6600] text-[#FF6600]"
-                    : "border-transparent text-zinc-500 hover:text-[#09090B]"
+                    : "border-transparent text-zinc-600 hover:text-[#09090B]"
                 }`}
               >
                 {tx("Manual / Offline Time Queue", "离线工时审批队列", "離線工時審批佇列")} ({scopedManualReqs.filter((r) => r.status === "pending").length} {tx("pending", "待审", "待審")})
@@ -290,14 +290,14 @@ export default function TimesheetsPage() {
             </div>
 
             {tab === "attendance" && (
-              <div className="relative w-full sm:w-60 pb-2">
-                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
+              <div className="relative w-full sm:w-60 pb-2 min-w-0">
+                <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 -mt-1" />
                 <input
-                  type="text"
+                  type="search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={tx("Search employee or team...", "搜索员工或部门...", "搜尋員工或部門...")}
-                  className="w-full pl-8 pr-3 py-1.5 border border-[#E5E7EB] rounded-lg text-xs bg-white"
+                  className="w-full min-h-[44px] sm:min-h-[36px] pl-9 pr-3 py-1.5 border border-[#E5E7EB] rounded-xl sm:rounded-lg text-base sm:text-xs bg-white"
                 />
               </div>
             )}
@@ -460,20 +460,20 @@ export default function TimesheetsPage() {
                         </td>
                         <td className="px-4 py-3">
                           {r.status === "pending" && canApprove ? (
-                            <div className="flex gap-1.5">
+                            <div className="flex gap-2">
                               <button
                                 type="button"
                                 onClick={() => void decideManual(r, "approved")}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white font-semibold hover:bg-emerald-700"
+                                className="min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl sm:rounded bg-emerald-600 text-white font-semibold hover:bg-emerald-700"
                               >
-                                <Check className="w-3 h-3" /> {tx("Approve", "批准", "核准")}
+                                <Check className="w-3.5 h-3.5" /> {tx("Approve", "批准", "核准")}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => void decideManual(r, "rejected")}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 text-white font-semibold hover:bg-rose-700"
+                                className="min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl sm:rounded bg-rose-600 text-white font-semibold hover:bg-rose-700"
                               >
-                                <X className="w-3 h-3" /> {tx("Reject", "驳回", "駁回")}
+                                <X className="w-3.5 h-3.5" /> {tx("Reject", "驳回", "駁回")}
                               </button>
                             </div>
                           ) : (

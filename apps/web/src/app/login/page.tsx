@@ -180,12 +180,14 @@ function LoginContent() {
 
   return (
     <AppShell>
-      <div className="max-w-md mx-auto mt-4 sm:mt-8 bg-white border border-[#E4E4E7] rounded-2xl p-5 sm:p-6 space-y-5 shadow-sm">
+      <div className="max-w-md mx-auto mt-3 sm:mt-8 bg-white border border-[#E4E4E7] rounded-2xl p-5 sm:p-6 space-y-5 shadow-sm">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#FFF3EB] text-[#FF6600] text-[11px] font-bold">
+          <span className="inline-block px-2.5 py-1 rounded-full bg-[#FFF3EB] text-[#FF6600] text-[11px] font-bold">
             {tx("7-DAY FREE TRIAL · BOOM TECH", "7 天免费试用 · BOOM TECH", "7 天免費試用 · BOOM TECH")}
           </span>
-          <LanguageSwitcher />
+          <div className="hidden lg:block">
+            <LanguageSwitcher />
+          </div>
         </div>
 
         <div>
@@ -196,7 +198,7 @@ function LoginContent() {
                 ? tx("Join Your Company", "加入已有公司", "加入已有公司")
                 : tx("Sign In to BOOM TEAM", "登录 BOOM TEAM 控制台", "登入 BOOM TEAM 控制台")}
           </h1>
-          <p className="text-xs sm:text-sm text-zinc-500 mt-1">
+          <p className="text-sm text-zinc-600 mt-1 leading-relaxed">
             {mode === "create"
               ? tx(
                   "Step 1: Verify your email with a 6-digit code to launch your 7-day free workspace.",
@@ -217,15 +219,15 @@ function LoginContent() {
           </p>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5 bg-[#FAFAFA] p-1 rounded-xl border border-[#E4E4E7] text-xs font-bold">
+        <div className="grid grid-cols-3 gap-2 bg-[#FAFAFA] p-1 rounded-xl border border-[#E4E4E7] text-xs font-bold">
           <button
             type="button"
             onClick={() => {
               setMode("create");
               setError("");
             }}
-            className={`min-h-[40px] py-2 rounded-lg transition-colors ${
-              mode === "create" ? "bg-[#09090B] text-white" : "text-zinc-600 hover:text-[#09090B]"
+            className={`min-h-[44px] py-2 rounded-lg transition-colors ${
+              mode === "create" ? "bg-[#09090B] text-white" : "text-zinc-700 hover:text-[#09090B]"
             }`}
           >
             {tx("New Company", "创建公司", "建立公司")}
@@ -236,8 +238,8 @@ function LoginContent() {
               setMode("login");
               setError("");
             }}
-            className={`min-h-[40px] py-2 rounded-lg transition-colors ${
-              mode === "login" ? "bg-[#09090B] text-white" : "text-zinc-600 hover:text-[#09090B]"
+            className={`min-h-[44px] py-2 rounded-lg transition-colors ${
+              mode === "login" ? "bg-[#09090B] text-white" : "text-zinc-700 hover:text-[#09090B]"
             }`}
           >
             {tx("Sign In", "账号登录", "帳號登入")}
@@ -248,8 +250,8 @@ function LoginContent() {
               setMode("join");
               setError("");
             }}
-            className={`min-h-[40px] py-2 rounded-lg transition-colors ${
-              mode === "join" ? "bg-[#09090B] text-white" : "text-zinc-600 hover:text-[#09090B]"
+            className={`min-h-[44px] py-2 rounded-lg transition-colors ${
+              mode === "join" ? "bg-[#09090B] text-white" : "text-zinc-700 hover:text-[#09090B]"
             }`}
           >
             {tx("Join Team", "加入团队", "加入團隊")}
@@ -266,6 +268,8 @@ function LoginContent() {
                 <input
                   type="text"
                   required
+                  autoComplete="organization"
+                  enterKeyHint="next"
                   value={orgName}
                   onChange={(e) => setOrgName(e.target.value)}
                   placeholder={tx("e.g. Acme Trading Ltd.", "例如：星辰贸易有限公司", "例如：星辰貿易有限公司")}
@@ -274,14 +278,14 @@ function LoginContent() {
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1">
+                <div className="flex items-center justify-between gap-2 mb-1">
                   <label className="text-xs font-bold text-zinc-700">
                     {tx("Company Account ID (For Employee Pairing)", "公司账号 ID（员工配对用）", "公司帳號 ID（員工配對用）")}
                   </label>
                   <button
                     type="button"
                     onClick={() => setCompanyId(makeRandomCompanyId())}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#FF6600] hover:underline"
+                    className="min-h-[44px] sm:min-h-[28px] inline-flex items-center gap-1 px-2 -mr-2 text-[11px] font-semibold text-[#FF6600] hover:underline shrink-0"
                   >
                     <RefreshCw className="w-3 h-3" /> {tx("Generate New", "重新生成", "重新產生")}
                   </button>
@@ -289,6 +293,9 @@ function LoginContent() {
                 <input
                   type="text"
                   required
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  enterKeyHint="next"
                   value={companyId}
                   onChange={(e) => setCompanyId(e.target.value.toUpperCase())}
                   placeholder="e.g. 482910"
@@ -307,6 +314,9 @@ function LoginContent() {
                 <input
                   type="text"
                   required
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  enterKeyHint="next"
                   value={companyId}
                   onChange={(e) => setCompanyId(e.target.value.toUpperCase())}
                   placeholder="482910"
@@ -319,6 +329,9 @@ function LoginContent() {
                 </label>
                 <input
                   type="text"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  enterKeyHint="next"
                   value={employeeCode}
                   onChange={(e) => setEmployeeCode(e.target.value.toUpperCase())}
                   placeholder="EMP-001"
@@ -336,6 +349,8 @@ function LoginContent() {
               <input
                 type="text"
                 required
+                autoComplete="name"
+                enterKeyHint="next"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder={tx("e.g. Alex Chen", "例如：陈经理", "例如：陳經理")}
@@ -351,6 +366,9 @@ function LoginContent() {
             <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="email"
+                inputMode="email"
+                autoComplete="email"
+                enterKeyHint={mode === "create" ? "send" : "next"}
                 required
                 data-testid="login-email-input"
                 value={email}
@@ -438,6 +456,8 @@ function LoginContent() {
               type="password"
               required
               minLength={6}
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              enterKeyHint="done"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
@@ -479,17 +499,17 @@ function LoginContent() {
           </button>
         </form>
 
-        <div className="pt-3 border-t border-[#E4E4E7] flex items-center justify-between text-xs text-zinc-500">
+        <div className="pt-3 border-t border-[#E4E4E7] flex items-center justify-between gap-2 text-xs text-zinc-600">
           <button
             type="button"
             onClick={() => {
               void enterDemoMode().then(() => router.push("/dashboard"));
             }}
-            className="font-semibold text-[#09090B] hover:text-[#FF6600] underline min-h-[36px]"
+            className="font-semibold text-[#09090B] hover:text-[#FF6600] underline min-h-[44px] px-1"
           >
             {tx("Explore Interactive Demo", "先体验交互式演示", "先體驗互動式展示")}
           </button>
-          <Link href="/" className="hover:underline min-h-[36px] inline-flex items-center">
+          <Link href="/" className="hover:underline min-h-[44px] px-1 inline-flex items-center">
             ← {tx("Back to Home", "返回首页", "返回首頁")}
           </Link>
         </div>

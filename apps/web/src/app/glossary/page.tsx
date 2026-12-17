@@ -53,16 +53,16 @@ export default function GlossaryPage() {
         </div>
 
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex gap-1.5 flex-wrap">
+          <div className="flex gap-2 overflow-x-auto no-scrollbar sm:flex-wrap w-full sm:w-auto">
             {(["all", "metrics", "charts", "setup", "licensing"] as const).map((k) => (
               <button
                 key={k}
                 type="button"
                 onClick={() => setCat(k)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                className={`min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
                   cat === k
                     ? "bg-[#09090B] text-white"
-                    : "bg-white border border-[#E4E4E7] text-zinc-600 hover:border-[#FF6600]"
+                    : "bg-white border border-[#E4E4E7] text-zinc-700 hover:border-[#FF6600]"
                 }`}
               >
                 {catLabels[k]}
@@ -70,14 +70,14 @@ export default function GlossaryPage() {
             ))}
           </div>
 
-          <div className="relative w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
+          <div className="relative w-full sm:w-64 min-w-0">
+            <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
-              type="text"
+              type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={tx("Search definitions...", "搜索名词或指标...", "搜尋名詞或指標...")}
-              className="w-full pl-8 pr-3 py-1.5 border border-[#E4E4E7] rounded-lg text-xs bg-white"
+              className="w-full min-h-[44px] sm:min-h-[36px] pl-9 pr-3 py-1.5 border border-[#E4E4E7] rounded-xl sm:rounded-lg text-base sm:text-xs bg-white"
             />
           </div>
         </div>

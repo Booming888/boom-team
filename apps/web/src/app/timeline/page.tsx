@@ -146,16 +146,16 @@ export default function TimelinePage() {
                     <span className="font-mono text-[#FF6600]">{stripDay}</span>
                   </div>
                   {activeDays.length > 1 && (
-                    <div className="flex items-center gap-1 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
                       {activeDays.slice(0, 7).map((d) => (
                         <button
                           key={d}
                           type="button"
                           onClick={() => setStripDay(d)}
-                          className={`px-2.5 py-1 rounded-md text-[11px] font-mono font-bold transition-colors ${
+                          className={`min-h-[44px] min-w-[48px] sm:min-h-[32px] sm:min-w-0 px-3 sm:px-2.5 py-1 rounded-xl sm:rounded-md text-xs sm:text-[11px] font-mono font-bold transition-colors ${
                             stripDay === d
                               ? "bg-[#09090B] text-white"
-                              : "bg-[#F8F9FC] text-zinc-600 border border-[#E5E7EB] hover:border-[#FF6600]"
+                              : "bg-[#F8F9FC] text-zinc-700 border border-[#E5E7EB] hover:border-[#FF6600]"
                           }`}
                         >
                           {d.slice(5)}

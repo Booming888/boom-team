@@ -40,7 +40,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="fixed bottom-20 lg:bottom-5 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none no-print"
+        style={{ bottom: "calc(5.25rem + env(safe-area-inset-bottom, 0px))" }}
+        className="fixed lg:!bottom-5 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none no-print"
       >
         {toasts.map((t) => {
           const styles =
@@ -73,17 +74,17 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               key={t.id}
               role="status"
               data-testid="toast-notification"
-              className={`pointer-events-auto flex items-start gap-2.5 px-4 py-3 rounded-xl border shadow-lg text-xs font-semibold ${styles}`}
+              className={`pointer-events-auto flex items-center gap-2.5 pl-4 pr-2 py-2 rounded-xl border shadow-lg text-xs font-semibold ${styles}`}
             >
-              <Icon className={`w-4 h-4 shrink-0 mt-0.5 ${iconCls}`} />
-              <span className="flex-1 leading-relaxed">{t.message}</span>
+              <Icon className={`w-4 h-4 shrink-0 ${iconCls}`} />
+              <span className="flex-1 leading-relaxed py-1">{t.message}</span>
               <button
                 type="button"
                 onClick={() => dismiss(t.id)}
-                className="text-zinc-400 hover:text-white p-0.5 shrink-0"
+                className="w-11 h-11 sm:w-8 sm:h-8 grid place-items-center rounded-lg text-zinc-300 hover:text-white hover:bg-white/10 shrink-0"
                 aria-label="Dismiss notification"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
             </div>
           );

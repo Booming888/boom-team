@@ -431,14 +431,14 @@ export default function SettingsPage() {
                   aria-selected={active}
                   data-testid={`settings-tab-${t.id}`}
                   onClick={() => setActiveTab(t.id)}
-                  className={`flex items-center justify-between gap-2 px-4 py-3 rounded-xl border text-left transition-all ${
+                  className={`min-h-[48px] flex items-center justify-between gap-2 px-3.5 sm:px-4 py-3 rounded-xl border text-left transition-all ${
                     active
                       ? "bg-[#09090B] text-white border-[#09090B] shadow-sm"
                       : "bg-white text-zinc-700 border-[#E5E7EB] hover:border-[#FF6600]"
                   }`}
                 >
                   <span className="flex items-center gap-2 text-xs font-bold min-w-0">
-                    <Icon className={`w-4 h-4 shrink-0 ${active ? "text-[#FF6600]" : "text-zinc-400"}`} />
+                    <Icon className={`w-4 h-4 shrink-0 ${active ? "text-[#FF6600]" : "text-zinc-500"}`} />
                     <span className="truncate">{t.label}</span>
                   </span>
                   {t.badge && (
@@ -490,7 +490,7 @@ export default function SettingsPage() {
                     type="button"
                     onClick={copyAiPrompt}
                     data-testid="copy-ai-classifier-prompt"
-                    className="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+                    className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl sm:rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
                   >
                     <Copy className="w-3.5 h-3.5" />
                     {copiedPrompt
@@ -506,10 +506,10 @@ export default function SettingsPage() {
                         key={`${u.kind}:${u.identifier}`}
                         type="button"
                         onClick={() => prefillFromUnclassified(u)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F8F9FC] border border-[#E5E7EB] hover:border-[#FF6600] text-xs"
+                        className="min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl sm:rounded-lg bg-[#F8F9FC] border border-[#E5E7EB] hover:border-[#FF6600] text-xs"
                       >
                         <span className="font-mono font-bold text-[#09090B]">{u.identifier}</span>
-                        <span className="text-[10px] text-zinc-500 tabular-nums">
+                        <span className="text-[10px] text-zinc-600 tabular-nums">
                           ({u.kind} · {formatHms(u.totalSec)})
                         </span>
                       </button>
@@ -530,13 +530,13 @@ export default function SettingsPage() {
                     <div className="text-xs font-bold text-[#09090B]">
                       {tx("Add / Update Rule Manually", "手动新增或更新分类规则", "手動新增或更新分類規則")}
                     </div>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <input
                         type="text"
                         value={newPattern}
                         onChange={(e) => setNewPattern(e.target.value)}
                         placeholder="Pattern (e.g. erp.internal.local)"
-                        className="px-3 py-2 border border-[#E5E7EB] rounded-lg text-xs font-mono"
+                        className="min-h-[44px] sm:min-h-[38px] px-3 py-2 border border-[#E5E7EB] rounded-xl sm:rounded-lg text-base sm:text-xs font-mono"
                         required
                       />
                       <input
@@ -544,21 +544,22 @@ export default function SettingsPage() {
                         value={newDisplay}
                         onChange={(e) => setNewDisplay(e.target.value)}
                         placeholder={tx("Display Name", "显示名称", "顯示名稱")}
-                        className="px-3 py-2 border border-[#E5E7EB] rounded-lg text-xs"
+                        className="min-h-[44px] sm:min-h-[38px] px-3 py-2 border border-[#E5E7EB] rounded-xl sm:rounded-lg text-base sm:text-xs"
                       />
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <input
                         type="text"
                         value={newCat}
                         onChange={(e) => setNewCat(e.target.value)}
                         placeholder={tx("Category", "类别", "類別")}
-                        className="px-3 py-2 border border-[#E5E7EB] rounded-lg text-xs"
+                        className="min-h-[44px] sm:min-h-[38px] px-3 py-2 border border-[#E5E7EB] rounded-xl sm:rounded-lg text-base sm:text-xs"
                       />
                       <select
+                        aria-label="Productivity Score"
                         value={newScore}
                         onChange={(e) => setNewScore(Number(e.target.value) as ProductivityScore)}
-                        className="px-2 py-2 border border-[#E5E7EB] rounded-lg text-xs"
+                        className="min-h-[44px] sm:min-h-[38px] px-2.5 py-2 border border-[#E5E7EB] rounded-xl sm:rounded-lg text-base sm:text-xs bg-white"
                       >
                         <option value={1}>Productive (+1)</option>
                         <option value={0}>Neutral (0)</option>
@@ -567,7 +568,7 @@ export default function SettingsPage() {
                       <button
                         type="submit"
                         data-testid="add-custom-rule-btn"
-                        className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800"
+                        className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl sm:rounded-lg bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800"
                       >
                         <Plus className="w-3.5 h-3.5" /> {tx("Save Rule", "保存规则", "儲存規則")}
                       </button>
@@ -584,14 +585,14 @@ export default function SettingsPage() {
                       onChange={(e) => setAiJsonInput(e.target.value)}
                       data-testid="ai-json-input"
                       placeholder='[{"pattern":"erp.internal.local","displayName":"Company ERP","category":"Operations","productivityScore":1}]'
-                      className="w-full p-2.5 border border-[#E5E7EB] rounded-lg text-[11px] font-mono"
+                      className="w-full p-2.5 border border-[#E5E7EB] rounded-xl sm:rounded-lg text-base sm:text-[11px] font-mono"
                     />
                     <div className="flex justify-end">
                       <button
                         type="button"
                         onClick={() => void applyAiClassificationJson()}
                         data-testid="apply-ai-json-btn"
-                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+                        className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl sm:rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                         {tx("Import AI Rules & Reclassify", "导入规则并自动重算历史", "匯入規則並自動重算歷史")}
@@ -602,47 +603,48 @@ export default function SettingsPage() {
               </div>
 
               <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
-                <div className="px-5 py-3.5 border-b border-[#E5E7EB] flex items-center justify-between flex-wrap gap-3">
+                <div className="px-4 sm:px-5 py-3.5 border-b border-[#E5E7EB] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <h2 className="font-bold text-sm text-[#09090B]">
                     {tx(`App & Website Classification Matrix (${appRules.length} rules)`, `软件与网站分类总库 (${appRules.length} 条规则)`, `軟件與網站分類總庫 (${appRules.length} 條規則)`)}
                   </h2>
-                  <div className="relative w-64">
-                    <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
+                  <div className="relative w-full sm:w-64 min-w-0">
+                    <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
-                      type="text"
+                      type="search"
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
                       placeholder={tx("Search app or domain...", "搜索软件或域名...", "搜尋軟件或網域...")}
-                      className="w-full pl-8 pr-3 py-1.5 border border-[#E5E7EB] rounded-lg text-xs"
+                      className="w-full min-h-[44px] sm:min-h-[36px] pl-9 pr-3 py-1.5 border border-[#E5E7EB] rounded-xl sm:rounded-lg text-base sm:text-xs"
                     />
                   </div>
                 </div>
-                <div className="max-h-[420px] overflow-y-auto">
+                <div className="max-h-[420px] overflow-x-auto overflow-y-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-[#F8F9FC] uppercase text-zinc-500 sticky top-0 border-b border-[#E5E7EB]">
+                    <thead className="bg-[#F8F9FC] uppercase text-zinc-600 sticky top-0 border-b border-[#E5E7EB]">
                       <tr>
-                        <th className="px-5 py-2.5">{tx("Pattern", "匹配规则", "匹配規則")}</th>
-                        <th className="px-5 py-2.5">{tx("Display Name", "名称", "名稱")}</th>
-                        <th className="px-5 py-2.5">{tx("Category", "类别", "類別")}</th>
-                        <th className="px-5 py-2.5">{tx("Productivity Label", "效率标签", "效率標籤")}</th>
+                        <th className="px-4 sm:px-5 py-2.5">{tx("Pattern", "匹配规则", "匹配規則")}</th>
+                        <th className="px-4 sm:px-5 py-2.5">{tx("Display Name", "名称", "名稱")}</th>
+                        <th className="px-4 sm:px-5 py-2.5">{tx("Category", "类别", "類別")}</th>
+                        <th className="px-4 sm:px-5 py-2.5">{tx("Productivity Label", "效率标签", "效率標籤")}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E5E7EB]">
                       {filteredRules.slice(0, 100).map((r) => (
                         <tr key={r.pattern} className="hover:bg-[#F3F4F6]/60">
-                          <td className="px-5 py-2 font-mono text-zinc-700">{r.pattern}</td>
-                          <td className="px-5 py-2 font-medium text-[#09090B]">{r.displayName}</td>
-                          <td className="px-5 py-2 text-zinc-500">{r.category}</td>
-                          <td className="px-5 py-2">
+                          <td className="px-4 sm:px-5 py-2 font-mono text-zinc-700">{r.pattern}</td>
+                          <td className="px-4 sm:px-5 py-2 font-medium text-[#09090B]">{r.displayName}</td>
+                          <td className="px-4 sm:px-5 py-2 text-zinc-600">{r.category}</td>
+                          <td className="px-4 sm:px-5 py-2">
                             <select
+                              aria-label={`Productivity score for ${r.displayName}`}
                               value={r.productivityScore}
                               onChange={(e) => void updateRuleScore(r, Number(e.target.value) as ProductivityScore)}
-                              className={`px-2 py-1 border border-[#E5E7EB] rounded font-semibold ${
+                              className={`min-h-[44px] sm:min-h-[32px] px-2.5 py-1 border border-[#E5E7EB] rounded-lg sm:rounded font-semibold ${
                                 r.productivityScore > 0
                                   ? "text-emerald-800 bg-[#DCFCE7]"
                                   : r.productivityScore < 0
                                     ? "text-rose-800 bg-[#FEE2E2]"
-                                    : "text-zinc-600 bg-zinc-50"
+                                    : "text-zinc-700 bg-zinc-50"
                               }`}
                             >
                               <option value={1}>Productive (+1)</option>
@@ -670,7 +672,7 @@ export default function SettingsPage() {
                   <label className="block font-semibold text-zinc-700 mb-1">
                     {tx("Agent Mode", "客户端运行模式", "客戶端執行模式")}
                   </label>
-                  <select value={mode} onChange={(e) => setMode(e.target.value as "visible" | "silent")} className="w-full min-h-[40px] px-3 py-2 border border-[#E5E7EB] rounded-lg bg-white">
+                  <select aria-label="Agent Mode" value={mode} onChange={(e) => setMode(e.target.value as "visible" | "silent")} className="w-full min-h-[44px] px-3 py-2 border border-[#E5E7EB] rounded-xl sm:rounded-lg bg-white">
                     <option value="silent">{tx("Silent Background Mode", "静默后台模式", "靜默背景模式")}</option>
                     <option value="visible">{tx("Visible Mode (Tray UI)", "可见托盘模式", "可見系統匣模式")}</option>
                   </select>
@@ -679,7 +681,7 @@ export default function SettingsPage() {
                   <label className="block font-semibold text-zinc-700 mb-1">
                     {tx("Idle Threshold", "键鼠无操作判定时长", "鍵鼠無操作判定時長")}
                   </label>
-                  <select value={idleSec} onChange={(e) => setIdleSec(Number(e.target.value))} className="w-full min-h-[40px] px-3 py-2 border border-[#E5E7EB] rounded-lg bg-white">
+                  <select aria-label="Idle Threshold" value={idleSec} onChange={(e) => setIdleSec(Number(e.target.value))} className="w-full min-h-[44px] px-3 py-2 border border-[#E5E7EB] rounded-xl sm:rounded-lg bg-white">
                     <option value={60}>1 min</option>
                     <option value={300}>5 min ({tx("Recommended", "推荐", "推薦")})</option>
                     <option value={600}>10 min</option>
@@ -690,7 +692,7 @@ export default function SettingsPage() {
                   <label className="block font-semibold text-zinc-700 mb-1">
                     {tx("Screenshot Interval", "截图频率", "截圖頻率")}
                   </label>
-                  <select value={shotSec} onChange={(e) => setShotSec(Number(e.target.value))} className="w-full min-h-[40px] px-3 py-2 border border-[#E5E7EB] rounded-lg bg-white">
+                  <select aria-label="Screenshot Interval" value={shotSec} onChange={(e) => setShotSec(Number(e.target.value))} className="w-full min-h-[44px] px-3 py-2 border border-[#E5E7EB] rounded-xl sm:rounded-lg bg-white">
                     <option value={0}>{tx("Off", "关闭", "關閉")}</option>
                     <option value={300}>Every 5m (Random)</option>
                     <option value={600}>Every 10m (Random)</option>
@@ -702,15 +704,15 @@ export default function SettingsPage() {
                   <label className="block font-semibold text-zinc-700 mb-1">
                     {tx("Local PC Retention", "电脑端保留天数", "電腦端保留天數")}
                   </label>
-                  <select value={retentionDays} onChange={(e) => setRetentionDays(Number(e.target.value))} className="w-full min-h-[40px] px-3 py-2 border border-[#E5E7EB] rounded-lg bg-white">
+                  <select aria-label="Local PC Retention" value={retentionDays} onChange={(e) => setRetentionDays(Number(e.target.value))} className="w-full min-h-[44px] px-3 py-2 border border-[#E5E7EB] rounded-xl sm:rounded-lg bg-white">
                     <option value={30}>30 Days</option>
                     <option value={60}>60 Days</option>
                     <option value={90}>90 Days</option>
                   </select>
                 </div>
               </div>
-              <label className="flex items-center gap-2 text-xs font-medium text-zinc-700">
-                <input type="checkbox" checked={blurEnabled} onChange={(e) => setBlurEnabled(e.target.checked)} />
+              <label className="min-h-[44px] flex items-center gap-2.5 text-xs font-medium text-zinc-700 cursor-pointer">
+                <input type="checkbox" className="w-4 h-4 accent-[#FF6600]" checked={blurEnabled} onChange={(e) => setBlurEnabled(e.target.checked)} />
                 {tx(
                   "Optional: apply 6px privacy blur locally before saving screenshots",
                   "可选：截图保存前在本地进行 6px 隐私模糊处理（默认关闭）",
@@ -721,7 +723,7 @@ export default function SettingsPage() {
                 type="button"
                 data-testid="save-policy-btn"
                 onClick={() => void savePolicy()}
-                className="min-h-[42px] px-5 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+                className="min-h-[44px] px-5 py-2 rounded-xl sm:rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
               >
                 {tx("Save & Push Policy", "保存并下发策略", "儲存並下發策略")}
               </button>
@@ -848,10 +850,11 @@ export default function SettingsPage() {
                         <td className="px-5 py-2.5 font-mono text-zinc-500">{m.teamId}</td>
                         <td className="px-5 py-2.5">
                           <select
+                            aria-label={`Role for ${m.displayName}`}
                             disabled={m.id === session?.currentUser.id}
                             value={m.role}
                             onChange={(e) => void updateMemberRole(m, e.target.value as Role)}
-                            className="px-2 py-1 border border-[#E5E7EB] rounded bg-white"
+                            className="min-h-[44px] sm:min-h-[32px] px-2.5 py-1 border border-[#E5E7EB] rounded-lg sm:rounded bg-white"
                           >
                             <option value="owner">owner</option>
                             <option value="admin">admin</option>

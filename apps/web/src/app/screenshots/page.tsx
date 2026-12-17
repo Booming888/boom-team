@@ -97,30 +97,31 @@ export default function ScreenshotsPage() {
                 )}
               </p>
             </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="relative w-52">
-                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
+            <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+              <div className="relative w-full sm:w-56 min-w-0">
+                <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
-                  type="text"
+                  type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={tx("Filter app, domain, staff...", "筛选员工、软件或网站...", "篩選員工、軟體或網站...")}
-                  className="w-full pl-8 pr-3 py-1.5 border border-[#E5E7EB] rounded-lg text-xs bg-white"
+                  className="w-full min-h-[44px] sm:min-h-[36px] pl-9 pr-3 py-1.5 border border-[#E5E7EB] rounded-xl sm:rounded-lg text-base sm:text-xs bg-white"
                 />
               </div>
               <button
                 type="button"
+                aria-pressed={onlyAlerts}
                 onClick={() => setOnlyAlerts((v) => !v)}
-                className={`inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-lg border text-xs font-bold transition-colors ${
+                className={`inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl sm:rounded-lg border text-xs font-bold transition-colors ${
                   onlyAlerts
                     ? "bg-[#FEE2E2] text-rose-800 border-rose-300"
-                    : "bg-white text-zinc-600 border-[#E5E7EB] hover:border-[#FF6600]"
+                    : "bg-white text-zinc-700 border-[#E5E7EB] hover:border-[#FF6600]"
                 }`}
               >
                 <AlertTriangle className="w-3.5 h-3.5" />
                 {tx("Distraction Proofs Only", "仅看分心截图", "僅看分心截圖")}
               </button>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#E5E7EB] text-xs font-medium text-zinc-600">
+              <span className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl sm:rounded-lg bg-white border border-[#E5E7EB] text-xs font-medium text-zinc-700">
                 <ShieldCheck className="w-4 h-4 text-[#22C55E]" />
                 {tx("Cached:", "本地缓存：", "本地快取：")} <strong className="tabular-nums">{opfsCount}</strong>
               </span>

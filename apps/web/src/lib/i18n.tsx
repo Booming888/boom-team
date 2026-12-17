@@ -61,18 +61,18 @@ export function useI18n(): LanguageContextValue {
 
 export function LanguageSwitcher({ dark = false }: { dark?: boolean }) {
   const { lang, setLang } = useI18n();
-  const opts: Array<{ id: AppLang; label: string }> = [
-    { id: "en", label: "EN" },
-    { id: "zh-CN", label: "简中" },
-    { id: "zh-TW", label: "繁中" },
+  const opts: Array<{ id: AppLang; label: string; aria: string }> = [
+    { id: "en", label: "EN", aria: "Switch language to English" },
+    { id: "zh-CN", label: "简中", aria: "切换语言为简体中文" },
+    { id: "zh-TW", label: "繁中", aria: "切換語言為繁體中文" },
   ];
 
   return (
     <div
-      className={`inline-flex items-center rounded-lg p-0.5 text-[11px] font-bold border ${
+      className={`inline-flex items-center gap-2 sm:gap-1 rounded-xl p-1 text-[11px] font-bold border ${
         dark
-          ? "bg-zinc-900 border-zinc-700 text-zinc-300"
-          : "bg-[#FAFAFA] border-[#E4E4E7] text-zinc-600"
+          ? "bg-zinc-900 border-zinc-700 text-zinc-200"
+          : "bg-[#FAFAFA] border-[#E4E4E7] text-zinc-700"
       }`}
       role="group"
       aria-label="Language Switcher"
@@ -84,8 +84,10 @@ export function LanguageSwitcher({ dark = false }: { dark?: boolean }) {
             key={o.id}
             type="button"
             data-testid={`lang-${o.id}`}
+            aria-label={o.aria}
+            aria-pressed={active}
             onClick={() => setLang(o.id)}
-            className={`px-2 py-1 rounded-md transition-colors whitespace-nowrap ${
+            className={`min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-0 px-2.5 sm:px-2 py-1 rounded-lg transition-colors whitespace-nowrap ${
               active
                 ? "bg-[#FF6600] text-white"
                 : dark

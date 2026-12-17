@@ -181,7 +181,7 @@ export function CommandPalette() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#09090B]/60 backdrop-blur-[2px] flex items-start justify-center pt-[12vh] px-4 no-print"
+      className="fixed inset-0 z-50 bg-[#09090B]/60 backdrop-blur-[2px] flex items-start justify-center pt-4 sm:pt-[12vh] px-3 sm:px-4 no-print"
       onClick={() => setCommandPaletteOpen(false)}
       data-testid="command-palette-backdrop"
     >
@@ -192,13 +192,14 @@ export function CommandPalette() {
         data-testid="command-palette-modal"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={onKeyDown}
-        className="w-full max-w-lg bg-white border border-[#E5E7EB] rounded-2xl shadow-2xl overflow-hidden"
+        className="w-full max-w-lg max-h-modal-safe flex flex-col bg-white border border-[#E5E7EB] rounded-2xl shadow-2xl overflow-hidden"
       >
-        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-[#E5E7EB]">
+        <div className="flex items-center gap-2.5 pl-4 pr-2 py-2 border-b border-[#E5E7EB]">
           <Search className="w-4 h-4 text-[#FF6600] shrink-0" />
           <input
             ref={inputRef}
-            type="text"
+            type="search"
+            enterKeyHint="go"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             data-testid="command-palette-input"
@@ -207,19 +208,19 @@ export function CommandPalette() {
               "快速搜索员工、报表页面、设置或快捷操作...",
               "快速搜尋員工、報表頁面、設定或快捷操作..."
             )}
-            className="flex-1 bg-transparent text-sm text-[#09090B] placeholder:text-zinc-400 focus:outline-none"
+            className="flex-1 min-w-0 min-h-[44px] bg-transparent text-base sm:text-sm text-[#09090B] placeholder:text-zinc-500 focus:outline-none"
           />
           <button
             type="button"
             onClick={() => setCommandPaletteOpen(false)}
-            className="p-1 rounded-lg text-zinc-400 hover:text-[#09090B]"
+            className="w-11 h-11 grid place-items-center rounded-xl text-zinc-500 hover:text-[#09090B] hover:bg-zinc-100 shrink-0"
             aria-label="Close search"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="max-h-[360px] overflow-y-auto p-2 space-y-1">
+        <div className="flex-1 max-h-[52dvh] sm:max-h-[360px] overflow-y-auto overscroll-contain p-2 space-y-1">
           {filtered.map((item, idx) => {
             const Icon = item.icon;
             const active = idx === selectedIdx;
@@ -229,24 +230,24 @@ export function CommandPalette() {
                 type="button"
                 onMouseEnter={() => setSelectedIdx(idx)}
                 onClick={item.onSelect}
-                className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left transition-colors ${
+                className={`w-full min-h-[48px] flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left transition-colors ${
                   active ? "bg-[#FFF3EB] text-[#09090B]" : "hover:bg-[#F3F4F6] text-zinc-700"
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Icon
-                    className={`w-4 h-4 shrink-0 ${active ? "text-[#FF6600]" : "text-zinc-400"}`}
+                    className={`w-4 h-4 shrink-0 ${active ? "text-[#FF6600]" : "text-zinc-500"}`}
                   />
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-[#09090B] truncate">{item.label}</div>
                     {item.sublabel && (
-                      <div className="text-[11px] text-zinc-500 font-mono truncate">
+                      <div className="text-[11px] text-zinc-600 font-mono truncate">
                         {item.sublabel}
                       </div>
                     )}
                   </div>
                 </div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 shrink-0">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 shrink-0">
                   {item.group}
                 </span>
               </button>
@@ -254,7 +255,7 @@ export function CommandPalette() {
           })}
 
           {filtered.length === 0 && (
-            <div className="py-8 text-center text-xs text-zinc-400">
+            <div className="py-8 text-center text-xs text-zinc-500">
               {tx("No matching pages or employees.", "没有找到匹配的页面或员工。", "沒有找到符合的頁面或員工。")}
             </div>
           )}

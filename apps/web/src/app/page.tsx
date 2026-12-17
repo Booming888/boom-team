@@ -35,30 +35,30 @@ export default function LandingPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FFFFFF] text-[#09090B]">
+    <div className="min-h-dvh-safe bg-[#FFFFFF] text-[#09090B]">
       {/* Dynamically Responsive Sticky Header */}
-      <header className="sticky top-0 z-30 bg-[#09090B] text-white border-b-2 border-[#FF6600]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <Link href="/" className="flex items-center gap-2.5 shrink-0">
-            <div className="w-8 h-8 rounded-lg bg-[#FF6600] text-white grid place-items-center font-black text-xs tracking-tighter">
+      <header className="sticky top-0 z-30 pt-safe bg-[#09090B] text-white border-b-2 border-[#FF6600]">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 min-h-[64px] py-1.5 flex items-center justify-between gap-2 sm:gap-3">
+          <Link href="/" className="min-h-[44px] inline-flex items-center gap-2 sm:gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-[#FF6600] text-white grid place-items-center font-black text-xs tracking-tighter shrink-0">
               BT
             </div>
-            <span className="font-extrabold text-base tracking-tight whitespace-nowrap">
+            <span className="font-extrabold text-sm sm:text-base tracking-tight truncate">
               BOOM TEAM
             </span>
           </Link>
 
           <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-zinc-300">
-            <a href="#story" className="hover:text-white whitespace-nowrap">
+            <a href="#story" className="min-h-[44px] inline-flex items-center hover:text-white whitespace-nowrap">
               {tx("Why BOOM TEAM", "为什么选择我们", "為什麼選擇我們")}
             </a>
-            <a href="#roles" className="hover:text-white whitespace-nowrap">
+            <a href="#roles" className="min-h-[44px] inline-flex items-center hover:text-white whitespace-nowrap">
               {tx("How Setup Works", "使用流程", "使用流程")}
             </a>
-            <a href="#features" className="hover:text-white whitespace-nowrap">
+            <a href="#features" className="min-h-[44px] inline-flex items-center hover:text-white whitespace-nowrap">
               {tx("Features", "核心功能", "核心功能")}
             </a>
-            <Link href="/glossary" className="hover:text-white whitespace-nowrap">
+            <Link href="/glossary" className="min-h-[44px] inline-flex items-center hover:text-white whitespace-nowrap">
               {tx("Glossary", "名词与图表说明", "名詞與圖表說明")}
             </Link>
           </nav>
@@ -70,7 +70,7 @@ export default function LandingPage() {
               {session ? (
                 <Link
                   href={analyticsUnlocked ? "/dashboard" : "/onboarding"}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00] whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00] whitespace-nowrap"
                 >
                   {tx(`Open ${session.orgName}`, `进入 ${session.orgName}`, `進入 ${session.orgName}`)}{" "}
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -79,14 +79,14 @@ export default function LandingPage() {
                 <>
                   <Link
                     href="/login?mode=login"
-                    className="px-3 py-2 rounded-lg text-xs font-semibold text-zinc-200 hover:bg-zinc-800 whitespace-nowrap"
+                    className="inline-flex items-center min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold text-zinc-200 hover:bg-zinc-800 whitespace-nowrap"
                   >
                     {tx("Sign In", "登录", "登入")}
                   </Link>
                   <Link
                     href="/login?mode=create"
                     data-testid="hero-start-btn"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00] whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00] whitespace-nowrap"
                   >
                     {tx("Start Free Account", "免费创建公司账号", "免費建立公司帳號")}{" "}
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -98,10 +98,11 @@ export default function LandingPage() {
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
-              className="lg:hidden p-2 rounded-lg border border-zinc-700 text-zinc-200 hover:bg-zinc-800"
-              aria-label="Toggle Menu"
+              className="lg:hidden w-11 h-11 rounded-xl border border-zinc-700 bg-zinc-900 grid place-items-center text-zinc-200 hover:bg-zinc-800 shrink-0"
+              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={mobileMenuOpen}
             >
-              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
@@ -109,25 +110,25 @@ export default function LandingPage() {
         {/* Dynamic Mobile/Tablet Dropdown Drawer */}
         {mobileMenuOpen && (
           <div className="lg:hidden bg-zinc-950 border-t border-zinc-800 px-4 py-4 space-y-3 text-sm">
-            <div className="grid grid-cols-2 gap-2 text-zinc-300 font-medium">
-              <a href="#story" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 rounded-lg hover:bg-zinc-900">
+            <div className="grid grid-cols-2 gap-2 text-zinc-200 font-medium">
+              <a href="#story" onClick={() => setMobileMenuOpen(false)} className="min-h-[44px] flex items-center px-3 py-2 rounded-xl hover:bg-zinc-900">
                 {tx("Why BOOM TEAM", "为什么选择我们", "為什麼選擇我們")}
               </a>
-              <a href="#roles" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 rounded-lg hover:bg-zinc-900">
+              <a href="#roles" onClick={() => setMobileMenuOpen(false)} className="min-h-[44px] flex items-center px-3 py-2 rounded-xl hover:bg-zinc-900">
                 {tx("How Setup Works", "使用流程", "使用流程")}
               </a>
-              <a href="#features" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 rounded-lg hover:bg-zinc-900">
+              <a href="#features" onClick={() => setMobileMenuOpen(false)} className="min-h-[44px] flex items-center px-3 py-2 rounded-xl hover:bg-zinc-900">
                 {tx("Features", "核心功能", "核心功能")}
               </a>
-              <Link href="/glossary" onClick={() => setMobileMenuOpen(false)} className="px-3 py-2 rounded-lg hover:bg-zinc-900">
+              <Link href="/glossary" onClick={() => setMobileMenuOpen(false)} className="min-h-[44px] flex items-center px-3 py-2 rounded-xl hover:bg-zinc-900">
                 {tx("Glossary", "名词说明", "名詞說明")}
               </Link>
             </div>
-            <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-zinc-800">
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-2 border-t border-zinc-800">
               {session ? (
                 <Link
                   href={analyticsUnlocked ? "/dashboard" : "/onboarding"}
-                  className="w-full text-center px-4 py-2.5 rounded-lg bg-[#FF6600] text-white text-xs font-bold"
+                  className="w-full min-h-[44px] inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-[#FF6600] text-white text-xs font-bold"
                 >
                   {tx(`Open ${session.orgName}`, `进入 ${session.orgName}`, `進入 ${session.orgName}`)}
                 </Link>
@@ -135,13 +136,13 @@ export default function LandingPage() {
                 <>
                   <Link
                     href="/login?mode=create"
-                    className="w-full text-center px-4 py-2.5 rounded-lg bg-[#FF6600] text-white text-xs font-bold"
+                    className="w-full min-h-[44px] inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-[#FF6600] text-white text-xs font-bold"
                   >
                     {tx("Start Free Company Account", "免费创建公司账号", "免費建立公司帳號")}
                   </Link>
                   <Link
                     href="/login?mode=login"
-                    className="w-full text-center px-4 py-2.5 rounded-lg border border-zinc-700 text-zinc-200 text-xs font-semibold"
+                    className="w-full min-h-[44px] inline-flex items-center justify-center px-4 py-2.5 rounded-xl border border-zinc-700 text-zinc-200 text-xs font-semibold"
                   >
                     {tx("Sign In", "登录已有账号", "登入已有帳號")}
                   </Link>
@@ -181,21 +182,21 @@ export default function LandingPage() {
               )}
             </p>
 
-            <div className="flex items-center gap-3 flex-wrap pt-1">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
               <Link
                 href="/login?mode=create"
-                className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-[#FF6600] text-white text-sm font-bold shadow-lg hover:bg-[#E55A00] transition-colors"
+                className="min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#FF6600] text-white text-sm font-bold shadow-lg hover:bg-[#E55A00] transition-colors"
               >
                 {tx("Start Free Company Account", "免费创建公司账号", "免費建立公司帳號")}{" "}
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-4 h-4 shrink-0" />
               </Link>
               <button
                 type="button"
                 onClick={() => void handlePreviewDemo()}
                 data-testid="landing-try-demo"
-                className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl bg-zinc-900 border border-zinc-700 text-white text-sm font-semibold hover:border-[#FF6600] transition-colors"
+                className="min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-zinc-900 border border-zinc-700 text-white text-sm font-semibold hover:border-[#FF6600] transition-colors"
               >
-                <Play className="w-4 h-4 text-[#FF6600]" />
+                <Play className="w-4 h-4 text-[#FF6600] shrink-0" />
                 {tx("View Sample Demo", "查看演示示例", "檢視範例展示")}
               </button>
             </div>

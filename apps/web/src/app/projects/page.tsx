@@ -165,18 +165,20 @@ export default function ProjectsPage() {
                 className="w-full min-h-[44px] px-3 py-2 border border-[#E5E7EB] rounded-lg text-base sm:text-sm"
                 required
               />
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <input
                   type="number"
+                  inputMode="decimal"
                   min={0}
                   step="0.01"
+                  aria-label="Hourly Rate"
                   value={hourlyRate}
                   onChange={(e) => setHourlyRate(e.target.value)}
                   placeholder={tx("Hourly Rate ($)", "时薪费率 ($)", "時薪費率 ($)")}
-                  className="w-full min-h-[44px] px-3 py-2 border border-[#E5E7EB] rounded-lg text-base sm:text-sm font-mono tabular-nums"
+                  className="w-full min-h-[44px] px-3 py-2 border border-[#E5E7EB] rounded-xl sm:rounded-lg text-base sm:text-sm font-mono tabular-nums"
                 />
-                <label className="flex items-center gap-2 text-xs font-medium text-zinc-700 px-3 py-2 border border-[#E5E7EB] rounded-lg min-h-[44px]">
-                  <input type="checkbox" checked={billable} onChange={(e) => setBillable(e.target.checked)} />
+                <label className="flex items-center gap-2 text-xs font-medium text-zinc-700 px-3 py-2 border border-[#E5E7EB] rounded-xl sm:rounded-lg min-h-[44px] cursor-pointer">
+                  <input type="checkbox" className="w-4 h-4 accent-[#FF6600]" checked={billable} onChange={(e) => setBillable(e.target.checked)} />
                   {tx("Billable Project", "可计费项目", "可計費專案")}
                 </label>
               </div>
@@ -277,7 +279,7 @@ export default function ProjectsPage() {
                             type="button"
                             onClick={() => void deleteProject(p.id)}
                             aria-label={`Delete ${p.name}`}
-                            className="p-1 text-zinc-400 hover:text-rose-600"
+                            className="w-11 h-11 sm:w-8 sm:h-8 inline-grid place-items-center rounded-xl sm:rounded-lg text-zinc-500 hover:text-rose-600 hover:bg-rose-50"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>

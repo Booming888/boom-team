@@ -21,41 +21,54 @@ export function HelpTip({ entryId, align = "left" }: { entryId: string; align?: 
           setOpen((v) => !v);
         }}
         data-testid={`helptip-${entryId}`}
-        className="p-0.5 rounded-full text-zinc-400 hover:text-[#FF6600] hover:bg-[#FFF3EB] transition-colors"
+        className="w-11 h-11 -m-3 sm:w-7 sm:h-7 sm:m-0 grid place-items-center rounded-full text-zinc-500 hover:text-[#FF6600] hover:bg-[#FFF3EB] transition-colors"
         aria-label={entry.title[lang]}
+        aria-expanded={open}
       >
-        <HelpCircle className="w-3.5 h-3.5" />
+        <HelpCircle className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
       </button>
 
       {open && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className={`fixed inset-x-4 top-20 sm:inset-x-auto sm:absolute sm:top-6 z-40 sm:w-72 bg-[#09090B] text-white rounded-xl p-3.5 shadow-xl border border-zinc-700 text-left space-y-2 ${
-            align === "right" ? "sm:right-0" : "sm:left-0"
-          }`}
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="text-xs font-bold text-[#FF6600]">{entry.title[lang]}</div>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="text-zinc-400 hover:text-white"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <p className="text-[11px] text-zinc-200 leading-relaxed">{entry.summary[lang]}</p>
-          <p className="text-[11px] text-zinc-400 leading-relaxed border-t border-zinc-800 pt-1.5">
-            {entry.howItWorks[lang]}
-          </p>
-          <Link
-            href="/glossary"
-            onClick={() => setOpen(false)}
-            className="inline-block text-[11px] font-bold text-[#FF6600] hover:underline"
+        <>
+          <div
+            className="fixed inset-0 z-40 sm:bg-transparent bg-black/25"
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen(false);
+            }}
+          />
+          <div
+            role="dialog"
+            aria-label={entry.title[lang]}
+            onClick={(e) => e.stopPropagation()}
+            className={`fixed inset-x-4 top-24 sm:inset-x-auto sm:absolute sm:top-8 z-50 sm:w-72 bg-[#09090B] text-white rounded-2xl p-4 shadow-2xl border border-zinc-700 text-left space-y-2.5 ${
+              align === "right" ? "sm:right-0" : "sm:left-0"
+            }`}
           >
-            {tx("Open Full Glossary & Guide ->", "查看完整名词解释与图表指南 ->", "查看完整名詞解釋與圖表指南 ->")}
-          </Link>
-        </div>
+            <div className="flex items-start justify-between gap-2">
+              <div className="text-xs font-bold text-[#FF6600] pt-1">{entry.title[lang]}</div>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label={tx("Close glossary explanation", "关闭说明", "關閉說明")}
+                className="w-11 h-11 -mr-2 -mt-2 sm:w-7 sm:h-7 sm:m-0 grid place-items-center rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800"
+              >
+                <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              </button>
+            </div>
+            <p className="text-xs sm:text-[11px] text-zinc-200 leading-relaxed">{entry.summary[lang]}</p>
+            <p className="text-xs sm:text-[11px] text-zinc-300 leading-relaxed border-t border-zinc-800 pt-2">
+              {entry.howItWorks[lang]}
+            </p>
+            <Link
+              href="/glossary"
+              onClick={() => setOpen(false)}
+              className="inline-flex items-center min-h-[44px] sm:min-h-0 text-xs sm:text-[11px] font-bold text-[#FF6600] hover:underline"
+            >
+              {tx("Open Full Glossary & Guide →", "查看完整名词解释与图表指南 →", "查看完整名詞解釋與圖表指南 →")}
+            </Link>
+          </div>
+        </>
       )}
     </span>
   );

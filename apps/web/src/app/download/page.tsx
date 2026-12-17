@@ -103,7 +103,7 @@ export default function DownloadPage() {
           </div>
           <Link
             href="/onboarding"
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl bg-[#FF6600] text-white text-xs font-bold hover:bg-[#e55b00]"
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl bg-[#FF6600] text-white text-xs font-bold hover:bg-[#e55b00]"
           >
             {tx("Open All-in-One Guided Setup →", "打开一站式引导设置与安装 →", "開啟一站式引導設定與安裝 →")}
           </Link>
@@ -134,9 +134,9 @@ export default function DownloadPage() {
                 <a
                   href={info.url}
                   download={info.dlName}
-                  className="mt-4 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+                  className="mt-4 min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl sm:rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
                 >
-                  <Download className="w-3.5 h-3.5" /> {tx("Download Installer", "立即下载安装包", "立即下載安裝包")}
+                  <Download className="w-4 h-4 sm:w-3.5 sm:h-3.5" /> {tx("Download Installer", "立即下载安装包", "立即下載安裝包")}
                 </a>
               </div>
             );

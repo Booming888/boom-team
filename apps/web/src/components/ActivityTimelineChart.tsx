@@ -84,75 +84,91 @@ export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
       return `${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
     };
 
-    chart.setOption({
-      tooltip: {
-        trigger: "item",
-        formatter: (params: unknown) => {
-          const p = params as {
-            value: [number, number, number, string, string, string, string, string, number];
-          };
-          const [, s, e, proc, dom, label, dur, title, idleS] = p.value;
-          return `<div style="font-size:12px;max-width:340px;white-space:normal;">
-            <strong>${escHtml(proc)}</strong>${dom ? ` · ${escHtml(dom)}` : ""}<br/>
-            ${title ? `<span style="color:#52525B;">${escHtml(title)}</span><br/>` : ""}
-            <span style="font-variant-numeric:tabular-nums;">${fmtHm(s)} – ${fmtHm(e)} (${dur})</span> · <span style="font-weight:600;">${escHtml(label)}</span>
-            ${idleS >= 60 ? `<br/><span style="color:#D97706;">Mouse Idle: ${Math.floor(idleS / 60)}m ${idleS % 60}s</span>` : ""}
-          </div>`;
-        },
-      },
-      grid: { left: 130, right: 24, top: 20, bottom: 32 },
-      xAxis: {
-        type: "time",
-        min: dayStart * 1000,
-        max: dayEnd * 1000,
-        axisLabel: {
-          color: "#64748B",
-          fontSize: 11,
-          formatter: (val: number) => fmtHm(val),
-        },
-        splitLine: { lineStyle: { color: "#F3F4F6" } },
-      },
-      yAxis: {
-        type: "category",
-        data: members.map((emp) => emp.displayName),
-        axisLabel: { color: "#09090B", fontSize: 12, fontWeight: 600 },
-        splitLine: { show: true, lineStyle: { color: "#F3F4F6" } },
-      },
-      series: [
-        {
-          type: "custom",
-          renderItem: (
-            _params: unknown,
-            api: {
-              value: (idx: number) => number;
-              coord: (pt: [number, number]) => [number, number];
-              size: (sz: [number, number]) => [number, number];
-              style: () => Record<string, unknown>;
-            }
-          ) => {
-            const catIdx = api.value(0);
-            const start = api.coord([api.value(1), catIdx]);
-            const end = api.coord([api.value(2), catIdx]);
-            const h = Math.min(24, api.size([0, 1])[1] * 0.62);
-            return {
-              type: "rect",
-              shape: {
-                x: start[0],
-                y: start[1] - h / 2,
-                width: Math.max(2, end[0] - start[0]),
-                height: h,
-                r: 2,
-              },
-              style: api.style(),
+    const applyChartOptions = () => {
+      const compact = el.clientWidth < 480;
+      chart.setOption({
+        tooltip: {
+          trigger: "item",
+          confine: true,
+          formatter: (params: unknown) => {
+            const p = params as {
+              value: [number, number, number, string, string, string, string, string, number];
             };
+            const [, s, e, proc, dom, label, dur, title, idleS] = p.value;
+            return `<div style="font-size:12px;max-width:260px;white-space:normal;">
+              <strong>${escHtml(proc)}</strong>${dom ? ` · ${escHtml(dom)}` : ""}<br/>
+              ${title ? `<span style="color:#52525B;">${escHtml(title)}</span><br/>` : ""}
+              <span style="font-variant-numeric:tabular-nums;">${fmtHm(s)} – ${fmtHm(e)} (${dur})</span> · <span style="font-weight:600;">${escHtml(label)}</span>
+              ${idleS >= 60 ? `<br/><span style="color:#D97706;">Mouse Idle: ${Math.floor(idleS / 60)}m ${idleS % 60}s</span>` : ""}
+            </div>`;
           },
-          encode: { x: [1, 2], y: 0 },
-          data: dataPoints,
         },
-      ],
-    });
+        grid: { left: compact ? 74 : 130, right: compact ? 12 : 24, top: 18, bottom: 30 },
+        xAxis: {
+          type: "time",
+          min: dayStart * 1000,
+          max: dayEnd * 1000,
+          splitNumber: compact ? 4 : 6,
+          axisLabel: {
+            color: "#52525B",
+            fontSize: compact ? 10 : 11,
+            formatter: (val: number) => fmtHm(val),
+          },
+          splitLine: { lineStyle: { color: "#F3F4F6" } },
+        },
+        yAxis: {
+          type: "category",
+          data: members.map((emp) => emp.displayName),
+          axisLabel: {
+            color: "#09090B",
+            fontSize: compact ? 11 : 12,
+            fontWeight: 600,
+            width: compact ? 64 : 118,
+            overflow: "truncate",
+          },
+          splitLine: { show: true, lineStyle: { color: "#F3F4F6" } },
+        },
+        series: [
+          {
+            type: "custom",
+            renderItem: (
+              _params: unknown,
+              api: {
+                value: (idx: number) => number;
+                coord: (pt: [number, number]) => [number, number];
+                size: (sz: [number, number]) => [number, number];
+                style: () => Record<string, unknown>;
+              }
+            ) => {
+              const catIdx = api.value(0);
+              const start = api.coord([api.value(1), catIdx]);
+              const end = api.coord([api.value(2), catIdx]);
+              const h = Math.min(24, api.size([0, 1])[1] * 0.62);
+              return {
+                type: "rect",
+                shape: {
+                  x: start[0],
+                  y: start[1] - h / 2,
+                  width: Math.max(2, end[0] - start[0]),
+                  height: h,
+                  r: 2,
+                },
+                style: api.style(),
+              };
+            },
+            encode: { x: [1, 2], y: 0 },
+            data: dataPoints,
+          },
+        ],
+      });
+    };
 
-    const handleResize = () => chart.resize();
+    applyChartOptions();
+
+    const handleResize = () => {
+      chart.resize();
+      applyChartOptions();
+    };
     window.addEventListener("resize", handleResize);
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(handleResize) : null;
     ro?.observe(el);

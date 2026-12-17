@@ -78,20 +78,21 @@ export function ScreenshotLightbox({ screenshot, peerId, onClose }: Props) {
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 bg-slate-900/75 flex items-center justify-center p-4"
+      aria-label={screenshot.activeApp || "Screenshot preview"}
+      className="fixed inset-0 z-50 bg-slate-900/80 flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-xl border border-[#E2E8F0] max-w-4xl w-full overflow-hidden shadow-2xl"
+        className="bg-white rounded-t-2xl sm:rounded-2xl border border-[#E2E8F0] max-w-4xl w-full max-h-modal-safe overflow-y-auto overscroll-contain pb-safe sm:pb-0 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-3.5 border-b border-[#E2E8F0] flex items-center justify-between">
-          <div>
-            <div className="font-semibold text-sm text-slate-900">
+        <div className="px-4 sm:px-5 py-3 border-b border-[#E2E8F0] flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="font-semibold text-sm text-slate-900 truncate">
               {screenshot.activeApp || "Desktop"}{" "}
               {screenshot.activeDomain ? `· ${screenshot.activeDomain}` : ""}
             </div>
-            <div className="text-xs text-slate-500 tabular-nums">
+            <div className="text-xs text-slate-600 tabular-nums truncate">
               {tx("Captured", "截图时间", "截圖時間")} {new Date(screenshot.capturedAt * 1000).toLocaleString()}
               {screenshot.isBlurred ? tx(" · Privacy Blur Enabled", " · 已启用隐私模糊", " · 已啟用隱私模糊") : ""}
             </div>
@@ -100,9 +101,9 @@ export function ScreenshotLightbox({ screenshot, peerId, onClose }: Props) {
             type="button"
             onClick={onClose}
             aria-label="Close screenshot preview"
-            className="p-1.5 rounded-lg hover:bg-[#F1F5F9] text-slate-500"
+            className="w-11 h-11 -mr-1 rounded-xl grid place-items-center hover:bg-[#F1F5F9] text-slate-600 shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 

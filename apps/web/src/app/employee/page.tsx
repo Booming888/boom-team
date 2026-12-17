@@ -471,12 +471,12 @@ ${JSON.stringify(payload, null, 2)}`;
     <div className="space-y-6" data-testid="employee-profile-page">
       {/* Top Breadcrumb & Quick Employee Switcher */}
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 flex-wrap">
           <Link
             href="/dashboard"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#E4E4E7] text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
+            className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl sm:rounded-lg bg-white border border-[#E4E4E7] text-xs font-semibold text-zinc-700 hover:bg-zinc-50"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
             {tx("Dashboard", "总览面板", "總覽面板")}
           </Link>
           <span className="text-xs text-zinc-400">/</span>
@@ -485,14 +485,14 @@ ${JSON.stringify(payload, null, 2)}`;
           </span>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
           <select
             aria-label="Switch Employee"
             value={member.id}
             onChange={(e) =>
               router.push(`/employee?id=${encodeURIComponent(e.target.value)}`)
             }
-            className="px-3 py-1.5 rounded-lg border border-[#E4E4E7] bg-white text-xs font-semibold text-[#09090B]"
+            className="flex-1 sm:flex-initial min-w-0 min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl sm:rounded-lg border border-[#E4E4E7] bg-white text-base sm:text-xs font-semibold text-[#09090B]"
           >
             {scopedMembers.map((m) => (
               <option key={m.id} value={m.id}>
@@ -505,7 +505,7 @@ ${JSON.stringify(payload, null, 2)}`;
             type="button"
             data-testid="copy-emp-ai-audit"
             onClick={handleCopyAiAudit}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFF3EB] border border-[#FF6600]/30 text-[#FF6600] text-xs font-bold hover:bg-orange-100"
+            className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl sm:rounded-lg bg-[#FFF3EB] border border-[#FF6600]/30 text-[#FF6600] text-xs font-bold hover:bg-orange-100"
           >
             {copiedPrompt ? <Check className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
             {copiedPrompt
@@ -517,7 +517,7 @@ ${JSON.stringify(payload, null, 2)}`;
             type="button"
             data-testid="export-evidence-csv"
             onClick={handleExportEvidenceCsv}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800"
+            className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl sm:rounded-lg bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800"
           >
             <Download className="w-3.5 h-3.5 text-[#FF6600]" />
             {tx("Export CSV", "导出 CSV", "匯出 CSV")}
@@ -527,23 +527,23 @@ ${JSON.stringify(payload, null, 2)}`;
             type="button"
             data-testid="export-evidence-json"
             onClick={handleExportEvidenceJson}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-[#09090B] text-xs font-bold hover:border-[#FF6600]"
+            className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl sm:rounded-lg border border-[#E5E7EB] bg-white text-[#09090B] text-xs font-bold hover:border-[#FF6600]"
           >
-            <Download className="w-3.5 h-3.5 text-zinc-500" />
+            <Download className="w-3.5 h-3.5 text-zinc-600" />
             JSON
           </button>
         </div>
       </div>
 
       {/* Employee Header & Live Computer Context Card */}
-      <div className="bg-white border border-[#E4E4E7] rounded-2xl p-5 shadow-sm">
+      <div className="bg-white border border-[#E4E4E7] rounded-2xl p-4 sm:p-5 shadow-sm">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
+          <div className="flex items-start sm:items-center gap-3.5 sm:gap-4 min-w-0">
             <div className="w-12 h-12 rounded-2xl bg-[#09090B] text-[#FF6600] font-extrabold text-base grid place-items-center shrink-0">
               {member.displayName.slice(0, 2).toUpperCase()}
             </div>
-            <div>
-              <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-lg font-extrabold text-[#09090B]">
                   {member.displayName}
                 </h1>
@@ -555,9 +555,9 @@ ${JSON.stringify(payload, null, 2)}`;
                     type="button"
                     data-testid="edit-profile-btn"
                     onClick={openEditProfile}
-                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border border-[#E4E4E7] bg-white text-xs font-semibold text-zinc-700 hover:border-[#09090B]"
+                    className="min-h-[44px] sm:min-h-[30px] inline-flex items-center gap-1 px-3 sm:px-2.5 py-1 rounded-xl sm:rounded-lg border border-[#E4E4E7] bg-white text-xs font-semibold text-zinc-700 hover:border-[#09090B]"
                   >
-                    <Pencil className="w-3 h-3" />
+                    <Pencil className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                     {tx("Edit Details", "编辑资料", "編輯資料")}
                   </button>
                 )}
@@ -586,7 +586,7 @@ ${JSON.stringify(payload, null, 2)}`;
                   {liveState.toUpperCase()}
                 </span>
               </div>
-              <div className="text-xs text-zinc-500 mt-1">
+              <div className="text-xs text-zinc-600 mt-1 break-words">
                 {member.email && (
                   <>
                     <strong className="font-mono text-zinc-700">{member.email}</strong> ·{" "}
@@ -604,8 +604,8 @@ ${JSON.stringify(payload, null, 2)}`;
           </div>
 
           {/* Real-Time Active Window / File / URL / Mouse Status */}
-          <div className="bg-[#FAFAFA] border border-[#E4E4E7] rounded-xl px-4 py-3 min-w-[280px] max-w-xl">
-            <div className="flex items-center justify-between gap-3 text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
+          <div className="bg-[#FAFAFA] border border-[#E4E4E7] rounded-xl px-4 py-3 w-full lg:w-auto lg:min-w-[280px] max-w-full lg:max-w-xl min-w-0">
+            <div className="flex items-center justify-between gap-3 text-[11px] font-bold uppercase tracking-wider text-zinc-600 mb-1">
               <span>{tx("Live Computer Screen Context", "当前电脑实时窗口与鼠标状态", "目前電腦即時視窗與滑鼠狀態")}</span>
               {typeof livePeer?.idleSec === "number" && (
                 <span
@@ -829,16 +829,16 @@ ${JSON.stringify(payload, null, 2)}`;
             </p>
           </div>
           {dailyBreakdown.length > 1 && (
-            <div className="flex items-center gap-1 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap">
               {dailyBreakdown.slice(0, 7).map((d) => (
                 <button
                   key={d.date}
                   type="button"
                   onClick={() => setTimelineDay(d.date)}
-                  className={`px-2 py-0.5 rounded text-[11px] font-mono font-semibold ${
+                  className={`min-h-[44px] min-w-[48px] sm:min-h-[30px] sm:min-w-0 px-3 sm:px-2 py-1 rounded-lg sm:rounded text-xs sm:text-[11px] font-mono font-semibold ${
                     timelineDay === d.date
                       ? "bg-[#09090B] text-white"
-                      : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
+                      : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200"
                   }`}
                 >
                   {d.date.slice(5)}
@@ -930,10 +930,11 @@ ${JSON.stringify(payload, null, 2)}`;
                           href={u.sampleUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-[#FF6600] hover:underline shrink-0"
+                          aria-label={`Open ${u.sampleUrl}`}
+                          className="w-11 h-11 -m-3 sm:w-6 sm:h-6 sm:m-0 grid place-items-center text-[#FF6600] hover:underline shrink-0"
                           title={u.sampleUrl}
                         >
-                          <ExternalLink className="w-3 h-3" />
+                          <ExternalLink className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                         </a>
                       )}
                     </div>
@@ -993,42 +994,44 @@ ${JSON.stringify(payload, null, 2)}`;
             </p>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <div className="flex items-center gap-2 flex-wrap w-full md:w-auto">
+            <div className="relative w-full sm:w-56 min-w-0">
+              <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
-                type="text"
+                type="search"
                 data-testid="evidence-search-input"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={tx("Search Excel, YouTube, URL, app...", "搜索文件名、标题、网址、软件...", "搜尋檔名、標題、網址、軟體...")}
-                className="pl-8 pr-3 py-1.5 border border-[#E4E4E7] rounded-lg text-xs bg-[#FAFAFA] w-56 focus:outline-none focus:border-[#09090B]"
+                className="w-full min-h-[44px] sm:min-h-[36px] pl-9 pr-3 py-1.5 border border-[#E4E4E7] rounded-xl sm:rounded-lg text-base sm:text-xs bg-[#FAFAFA] focus:outline-none focus:border-[#09090B]"
               />
             </div>
 
-            {(
-              [
-                ["all", tx("All", "全部", "全部")],
-                ["files", tx("Files & Titles", "文档/窗口", "文件/視窗")],
-                ["urls", tx("Web & URLs", "网页/URL", "網頁/URL")],
-                ["productive", tx("Productive", "高效", "高效")],
-                ["unproductive", tx("Unproductive", "摸鱼/分心", "摸魚/分心")],
-                ["idle", tx("Mouse Idle", "鼠标静止", "滑鼠靜止")],
-              ] as [EvidenceFilter, string][]
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setEvidenceFilter(key)}
-                className={`px-2.5 py-1 rounded-md text-xs font-semibold ${
-                  evidenceFilter === key
-                    ? "bg-[#09090B] text-white"
-                    : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar sm:flex-wrap w-full sm:w-auto">
+              {(
+                [
+                  ["all", tx("All", "全部", "全部")],
+                  ["files", tx("Files & Titles", "文档/窗口", "文件/視窗")],
+                  ["urls", tx("Web & URLs", "网页/URL", "網頁/URL")],
+                  ["productive", tx("Productive", "高效", "高效")],
+                  ["unproductive", tx("Unproductive", "摸鱼/分心", "摸魚/分心")],
+                  ["idle", tx("Mouse Idle", "鼠标静止", "滑鼠靜止")],
+                ] as [EvidenceFilter, string][]
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setEvidenceFilter(key)}
+                  className={`min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-0 px-3 py-1 rounded-xl sm:rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
+                    evidenceFilter === key
+                      ? "bg-[#09090B] text-white"
+                      : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -1115,9 +1118,10 @@ ${JSON.stringify(payload, null, 2)}`;
                               href={iv.fullUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-[#FF6600] hover:underline shrink-0"
+                              aria-label={`Open ${iv.fullUrl}`}
+                              className="w-7 h-7 grid place-items-center text-[#FF6600] hover:underline shrink-0"
                             >
-                              <ExternalLink className="w-3 h-3" />
+                              <ExternalLink className="w-3.5 h-3.5" />
                             </a>
                           )}
                         </div>
@@ -1205,21 +1209,29 @@ ${JSON.stringify(payload, null, 2)}`;
       />
 
       {editOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 grid place-items-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={tx("Edit Employee Details", "编辑员工资料", "編輯員工資料")}
+          className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setEditOpen(false)}
+        >
           <form
             onSubmit={(e) => void handleSaveProfile(e)}
-            className="w-full max-w-md bg-white rounded-2xl border border-[#E4E4E7] shadow-2xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-modal-safe overflow-y-auto overscroll-contain bg-white rounded-t-2xl sm:rounded-2xl border border-[#E4E4E7] shadow-2xl p-5 sm:p-6 pb-safe-sheet sm:pb-6 space-y-4"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-bold text-[#09090B]">
                 {tx("Edit Employee Details", "编辑员工资料", "編輯員工資料")}
               </h3>
               <button
                 type="button"
                 onClick={() => setEditOpen(false)}
-                className="p-1 text-zinc-400 hover:text-[#09090B]"
+                aria-label={tx("Close modal", "关闭弹窗", "關閉視窗")}
+                className="w-11 h-11 -mr-2 grid place-items-center rounded-xl text-zinc-500 hover:text-[#09090B] hover:bg-zinc-100 shrink-0"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
             <div className="space-y-3 text-xs">
@@ -1230,9 +1242,10 @@ ${JSON.stringify(payload, null, 2)}`;
                 <input
                   type="text"
                   required
+                  autoComplete="name"
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg bg-white text-sm"
+                  className="w-full min-h-[44px] px-3 py-2 border border-[#E4E4E7] rounded-xl bg-white text-base sm:text-sm"
                 />
               </div>
               <div>
@@ -1241,22 +1254,25 @@ ${JSON.stringify(payload, null, 2)}`;
                 </label>
                 <input
                   type="email"
+                  inputMode="email"
+                  autoComplete="email"
                   value={editEmail}
                   onChange={(e) => setEditEmail(e.target.value)}
                   placeholder="name@company.com"
-                  className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg bg-white text-sm"
+                  className="w-full min-h-[44px] px-3 py-2 border border-[#E4E4E7] rounded-xl bg-white text-base sm:text-sm"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-zinc-700 mb-1">
                     {tx("Employee ID", "员工编号", "員工編號")}
                   </label>
                   <input
                     type="text"
+                    autoCapitalize="characters"
                     value={editCode}
                     onChange={(e) => setEditCode(e.target.value)}
-                    className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg bg-white text-sm font-mono uppercase"
+                    className="w-full min-h-[44px] px-3 py-2 border border-[#E4E4E7] rounded-xl bg-white text-base sm:text-sm font-mono uppercase"
                   />
                 </div>
                 <div>
@@ -1266,7 +1282,7 @@ ${JSON.stringify(payload, null, 2)}`;
                   <select
                     value={editTeamId}
                     onChange={(e) => setEditTeamId(e.target.value)}
-                    className="w-full px-3 py-2 border border-[#E4E4E7] rounded-lg bg-white text-sm"
+                    className="w-full min-h-[44px] px-3 py-2 border border-[#E4E4E7] rounded-xl bg-white text-base sm:text-sm"
                   >
                     {teams.map((t) => (
                       <option key={t.id} value={t.id}>
@@ -1277,18 +1293,18 @@ ${JSON.stringify(payload, null, 2)}`;
                 </div>
               </div>
             </div>
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2.5 pt-2">
               <button
                 type="button"
                 onClick={() => setEditOpen(false)}
-                className="px-4 py-2 rounded-lg border border-[#E4E4E7] text-xs font-semibold text-zinc-600 hover:bg-zinc-50"
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-[#E4E4E7] text-xs sm:text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
               >
                 {tx("Cancel", "取消", "取消")}
               </button>
               <button
                 type="submit"
                 disabled={savingEdit}
-                className="px-4 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#e55b00] disabled:opacity-60"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#FF6600] text-white text-xs sm:text-sm font-bold hover:bg-[#e55b00] disabled:opacity-60"
               >
                 {savingEdit ? "..." : tx("Save Changes", "保存修改", "儲存變更")}
               </button>

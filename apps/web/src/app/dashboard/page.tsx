@@ -468,7 +468,7 @@ export default function DashboardPage() {
                 type="button"
                 onClick={() => handleExportRoster("csv")}
                 data-testid="dashboard-export-csv"
-                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-2 rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold text-zinc-700 hover:border-[#FF6600]"
+                className="inline-flex items-center gap-1.5 min-h-[44px] min-w-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl sm:rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold text-zinc-700 hover:border-[#FF6600]"
               >
                 <Download className="w-3.5 h-3.5 text-[#FF6600]" />
                 CSV
@@ -477,16 +477,16 @@ export default function DashboardPage() {
                 type="button"
                 onClick={() => handleExportRoster("json")}
                 data-testid="dashboard-export-json"
-                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-2 rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold text-zinc-700 hover:border-[#FF6600]"
+                className="inline-flex items-center gap-1.5 min-h-[44px] min-w-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl sm:rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold text-zinc-700 hover:border-[#FF6600]"
               >
-                <FileJson className="w-3.5 h-3.5 text-zinc-500" />
+                <FileJson className="w-3.5 h-3.5 text-zinc-600" />
                 JSON
               </button>
               <button
                 type="button"
                 onClick={() => setLayoutOpen((v) => !v)}
                 data-testid="customize-layout-btn"
-                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-2 rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold text-zinc-700 hover:border-[#FF6600]"
+                className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl sm:rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold text-zinc-700 hover:border-[#FF6600]"
               >
                 <LayoutGrid className="w-3.5 h-3.5 text-[#FF6600]" />
                 {tx("Customize Layout", "自定义看板布局", "自訂看板佈局")}
@@ -496,7 +496,7 @@ export default function DashboardPage() {
                   type="button"
                   onClick={() => setAddEmpOpen(true)}
                   data-testid="open-add-employee-btn"
-                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+                  className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl sm:rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                   {tx("Add Employee", "添加员工", "新增員工")}
@@ -544,24 +544,24 @@ export default function DashboardPage() {
                       />
                       <span>{widgetLabels[w.id]}</span>
                     </label>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => moveWidget(idx, -1)}
                         disabled={idx === 0}
-                        className="p-1 rounded hover:bg-zinc-200 disabled:opacity-30"
+                        className="w-11 h-11 sm:w-7 sm:h-7 grid place-items-center rounded-lg hover:bg-zinc-200 disabled:opacity-30"
                         aria-label={`Move ${w.id} up`}
                       >
-                        <ArrowUp className="w-3 h-3" />
+                        <ArrowUp className="w-4 h-4 sm:w-3 sm:h-3" />
                       </button>
                       <button
                         type="button"
                         onClick={() => moveWidget(idx, 1)}
                         disabled={idx === layout.length - 1}
-                        className="p-1 rounded hover:bg-zinc-200 disabled:opacity-30"
+                        className="w-11 h-11 sm:w-7 sm:h-7 grid place-items-center rounded-lg hover:bg-zinc-200 disabled:opacity-30"
                         aria-label={`Move ${w.id} down`}
                       >
-                        <ArrowDown className="w-3 h-3" />
+                        <ArrowDown className="w-4 h-4 sm:w-3 sm:h-3" />
                       </button>
                     </div>
                   </div>
@@ -848,15 +848,15 @@ export default function DashboardPage() {
                         </span>
                       </div>
                       <div className="flex items-center gap-2 flex-wrap w-full lg:w-auto">
-                        <div className="relative flex-1 sm:flex-initial sm:w-56">
-                          <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-2.5" />
+                        <div className="relative w-full sm:w-56 min-w-0">
+                          <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
                           <input
-                            type="text"
+                            type="search"
                             value={rosterSearch}
                             onChange={(e) => setRosterSearch(e.target.value)}
                             data-testid="roster-search-input"
                             placeholder={tx("Filter employee, app, file...", "搜索员工、软件或文档...", "搜尋員工、軟件或文件...")}
-                            className="w-full pl-8 pr-3 py-1.5 border border-[#E5E7EB] rounded-lg text-xs bg-[#F8F9FC] focus:bg-white"
+                            className="w-full min-h-[44px] sm:min-h-[36px] pl-9 pr-3 py-1.5 border border-[#E5E7EB] rounded-xl sm:rounded-lg text-base sm:text-xs bg-[#F8F9FC] focus:bg-white"
                           />
                         </div>
 
@@ -870,7 +870,7 @@ export default function DashboardPage() {
                             setSortCol(col);
                             setSortDir(dir);
                           }}
-                          className="px-2.5 py-1.5 border border-[#E5E7EB] rounded-lg text-xs font-semibold bg-[#F8F9FC] text-zinc-700 hover:border-[#FF6600]"
+                          className="flex-1 sm:flex-initial min-w-0 min-h-[44px] sm:min-h-[36px] px-3 py-1.5 border border-[#E5E7EB] rounded-xl sm:rounded-lg text-base sm:text-xs font-semibold bg-[#F8F9FC] text-zinc-700 hover:border-[#FF6600]"
                         >
                           <option value="tracked:desc">{tx("Sort: Most Tracked", "排序：工时最高", "排序：工時最高")}</option>
                           <option value="productivePct:desc">{tx("Sort: Highest Focus %", "排序：高效比最高", "排序：高效比最高")}</option>
@@ -887,66 +887,73 @@ export default function DashboardPage() {
                               <button
                                 type="button"
                                 data-testid="card-properties-btn"
+                                aria-expanded={cardPropsOpen}
                                 onClick={() => setCardPropsOpen((v) => !v)}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-colors ${
+                                className={`min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl sm:rounded-lg border text-xs font-bold transition-colors ${
                                   cardPropsOpen
                                     ? "bg-[#09090B] text-white border-[#09090B]"
                                     : "bg-white text-zinc-700 border-[#E5E7EB] hover:border-[#FF6600]"
                                 }`}
                               >
-                                <SlidersHorizontal className="w-3.5 h-3.5 text-[#FF6600]" />
+                                <SlidersHorizontal className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[#FF6600]" />
                                 {tx("Card Elements", "卡片元素", "卡片元素")}
                               </button>
 
                               {cardPropsOpen && (
-                                <div
-                                  data-testid="card-properties-popover"
-                                  className="absolute right-0 mt-2 w-60 rounded-xl bg-white border border-[#E5E7EB] shadow-xl p-3 space-y-2 z-30"
-                                >
-                                  <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500 uppercase px-1">
-                                    <span>{tx("Show on Each Card", "每张员工卡片显示", "每張員工卡片顯示")}</span>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setCardProperties(DEFAULT_CARD_PROPERTIES);
-                                        try {
-                                          localStorage.setItem(
-                                            CARD_PROPS_STORAGE_KEY,
-                                            JSON.stringify(DEFAULT_CARD_PROPERTIES)
-                                          );
-                                        } catch {
-                                          // ignore
-                                        }
-                                      }}
-                                      className="text-[#FF6600] hover:underline normal-case"
-                                    >
-                                      {tx("Reset", "重置", "重設")}
-                                    </button>
+                                <>
+                                  <div
+                                    className="fixed inset-0 z-30 bg-black/20 sm:bg-transparent"
+                                    onClick={() => setCardPropsOpen(false)}
+                                  />
+                                  <div
+                                    data-testid="card-properties-popover"
+                                    className="fixed inset-x-4 top-32 sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 sm:w-64 rounded-2xl bg-white border border-[#E5E7EB] shadow-2xl p-3.5 space-y-2 z-40"
+                                  >
+                                    <div className="flex items-center justify-between text-[11px] font-bold text-zinc-600 uppercase px-1">
+                                      <span>{tx("Show on Each Card", "每张员工卡片显示", "每張員工卡片顯示")}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setCardProperties(DEFAULT_CARD_PROPERTIES);
+                                          try {
+                                            localStorage.setItem(
+                                              CARD_PROPS_STORAGE_KEY,
+                                              JSON.stringify(DEFAULT_CARD_PROPERTIES)
+                                            );
+                                          } catch {
+                                            // ignore
+                                          }
+                                        }}
+                                        className="min-h-[44px] sm:min-h-0 px-2 text-[#FF6600] hover:underline normal-case"
+                                      >
+                                        {tx("Reset", "重置", "重設")}
+                                      </button>
+                                    </div>
+                                    {(
+                                      [
+                                        { key: "showCover", label: tx("Latest Screen Cover", "最新屏幕预览封面", "最新螢幕預覽封面") },
+                                        { key: "showKpis", label: tx("4-Metric KPI Grid", "四维工时效率指标", "四維工時效率指標") },
+                                        { key: "showTimeline24h", label: tx("24h Activity Strip", "24 小时工作轨迹条", "24 小時工作軌跡條") },
+                                        { key: "showSparkline", label: tx("7-Day Mon–Sun Chart", "本周 7 天趋势图", "本週 7 天趨勢圖") },
+                                        { key: "showTopApps", label: tx("Top 3 Apps & Files", "主要软件与文档清单", "主要軟件與文件清單") },
+                                      ] as Array<{ key: keyof CardPropertiesConfig; label: string }>
+                                    ).map((item) => (
+                                      <label
+                                        key={item.key}
+                                        className="min-h-[44px] sm:min-h-[34px] flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-[#F8F9FC] text-xs font-semibold text-zinc-700 cursor-pointer"
+                                      >
+                                        <span>{item.label}</span>
+                                        <input
+                                          type="checkbox"
+                                          data-testid={`card-prop-${item.key}`}
+                                          checked={cardProperties[item.key]}
+                                          onChange={() => toggleCardProperty(item.key)}
+                                          className="w-4 h-4 accent-[#FF6600]"
+                                        />
+                                      </label>
+                                    ))}
                                   </div>
-                                  {(
-                                    [
-                                      { key: "showCover", label: tx("Latest Screen Cover", "最新屏幕预览封面", "最新螢幕預覽封面") },
-                                      { key: "showKpis", label: tx("4-Metric KPI Grid", "四维工时效率指标", "四維工時效率指標") },
-                                      { key: "showTimeline24h", label: tx("24h Activity Strip", "24 小时工作轨迹条", "24 小時工作軌跡條") },
-                                      { key: "showSparkline", label: tx("7-Day Mon–Sun Chart", "本周 7 天趋势图", "本週 7 天趨勢圖") },
-                                      { key: "showTopApps", label: tx("Top 3 Apps & Files", "主要软件与文档清单", "主要軟件與文件清單") },
-                                    ] as Array<{ key: keyof CardPropertiesConfig; label: string }>
-                                  ).map((item) => (
-                                    <label
-                                      key={item.key}
-                                      className="flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-[#F8F9FC] text-xs font-semibold text-zinc-700 cursor-pointer"
-                                    >
-                                      <span>{item.label}</span>
-                                      <input
-                                        type="checkbox"
-                                        data-testid={`card-prop-${item.key}`}
-                                        checked={cardProperties[item.key]}
-                                        onChange={() => toggleCardProperty(item.key)}
-                                        className="accent-[#FF6600]"
-                                      />
-                                    </label>
-                                  ))}
-                                </div>
+                                </>
                               )}
                             </div>
 
@@ -958,12 +965,13 @@ export default function DashboardPage() {
                               <button
                                 type="button"
                                 data-testid="card-density-wide"
+                                aria-label={tx("2-Column Holistic Cards", "双列全景大卡片", "雙欄全景大卡片")}
                                 onClick={() => updateCardDensity("wide")}
                                 title={tx("2-Column Holistic Cards", "双列全景大卡片", "雙欄全景大卡片")}
                                 className={`p-1.5 rounded-md ${
                                   cardDensity === "wide"
                                     ? "bg-[#09090B] text-white"
-                                    : "text-zinc-500 hover:text-[#09090B]"
+                                    : "text-zinc-600 hover:text-[#09090B]"
                                 }`}
                               >
                                 <Columns2 className="w-3.5 h-3.5" />
@@ -971,12 +979,13 @@ export default function DashboardPage() {
                               <button
                                 type="button"
                                 data-testid="card-density-compact"
+                                aria-label={tx("3-Column Grid Cards", "三列紧凑卡片", "三欄緊湊卡片")}
                                 onClick={() => updateCardDensity("compact")}
                                 title={tx("3-Column Grid Cards", "三列紧凑卡片", "三欄緊湊卡片")}
                                 className={`p-1.5 rounded-md ${
                                   cardDensity === "compact"
                                     ? "bg-[#09090B] text-white"
-                                    : "text-zinc-500 hover:text-[#09090B]"
+                                    : "text-zinc-600 hover:text-[#09090B]"
                                 }`}
                               >
                                 <Columns3 className="w-3.5 h-3.5" />
@@ -987,7 +996,7 @@ export default function DashboardPage() {
 
                         {/* Persistent View Switcher: Cards [Default] | Table */}
                         <div
-                          className="inline-flex items-center rounded-lg border border-[#E5E7EB] bg-[#F8F9FC] p-0.5 text-xs font-bold shrink-0"
+                          className="inline-flex items-center gap-1 rounded-xl sm:rounded-lg border border-[#E5E7EB] bg-[#F8F9FC] p-1 sm:p-0.5 text-xs font-bold shrink-0"
                           role="group"
                           aria-label={tx("Switch employee view", "切换展示视图", "切換檢視模式")}
                         >
@@ -996,10 +1005,10 @@ export default function DashboardPage() {
                             data-testid="roster-view-cards-btn"
                             aria-pressed={rosterView === "cards"}
                             onClick={() => updateRosterView("cards")}
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md transition-colors ${
+                            className={`min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1.5 px-3 sm:px-2.5 py-1.5 rounded-lg sm:rounded-md transition-colors ${
                               rosterView === "cards"
                                 ? "bg-[#09090B] text-white shadow-xs"
-                                : "text-zinc-600 hover:text-[#09090B]"
+                                : "text-zinc-700 hover:text-[#09090B]"
                             }`}
                           >
                             <LayoutGrid className="w-3.5 h-3.5" />
@@ -1010,10 +1019,10 @@ export default function DashboardPage() {
                             data-testid="roster-view-table-btn"
                             aria-pressed={rosterView === "table"}
                             onClick={() => updateRosterView("table")}
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md transition-colors ${
+                            className={`min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1.5 px-3 sm:px-2.5 py-1.5 rounded-lg sm:rounded-md transition-colors ${
                               rosterView === "table"
                                 ? "bg-[#09090B] text-white shadow-xs"
-                                : "text-zinc-600 hover:text-[#09090B]"
+                                : "text-zinc-700 hover:text-[#09090B]"
                             }`}
                           >
                             <Table2 className="w-3.5 h-3.5" />
@@ -1024,7 +1033,7 @@ export default function DashboardPage() {
                     </div>
 
                     {/* Status Filter Pills */}
-                    <div className="flex items-center gap-1.5 flex-wrap text-[11px] font-bold">
+                    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar sm:flex-wrap text-[11px] font-bold">
                       {(
                         [
                           { id: "all", label: tx("All", "全部", "全部") },
@@ -1039,10 +1048,10 @@ export default function DashboardPage() {
                           key={f.id}
                           type="button"
                           onClick={() => setStatusFilter(f.id)}
-                          className={`px-2.5 py-1 rounded-full border transition-colors ${
+                          className={`min-h-[44px] min-w-[44px] sm:min-h-[30px] sm:min-w-0 px-3 py-1 rounded-full border whitespace-nowrap shrink-0 transition-colors ${
                             statusFilter === f.id
                               ? "bg-[#09090B] text-white border-[#09090B]"
-                              : "bg-[#F8F9FC] text-zinc-600 border-[#E5E7EB] hover:border-[#FF6600]"
+                              : "bg-[#F8F9FC] text-zinc-700 border-[#E5E7EB] hover:border-[#FF6600]"
                           }`}
                         >
                           {f.label}

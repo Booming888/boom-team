@@ -46,6 +46,17 @@ export function AddEmployeeModal({
     });
   }, [open, addedMember]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   async function handleSubmit(e: React.FormEvent) {
@@ -133,24 +144,32 @@ export function AddEmployeeModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={tx("Add Employee to Company", "添加员工至公司", "新增員工至公司")}
+      className="fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={resetAndClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-xl border border-[#E4E4E7] max-w-lg w-full p-6 space-y-4 shadow-xl"
+        className="bg-white rounded-t-2xl sm:rounded-2xl border border-[#E4E4E7] max-w-lg w-full max-h-modal-safe overflow-y-auto overscroll-contain p-5 sm:p-6 pb-safe-sheet sm:pb-6 space-y-4 shadow-2xl"
       >
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <UserPlus className="w-4 h-4 text-[#FF6600]" />
-            <h3 className="font-bold text-base text-[#09090B]">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <UserPlus className="w-4 h-4 text-[#FF6600] shrink-0" />
+            <h3 className="font-bold text-base text-[#09090B] truncate">
               {addedMember
                 ? tx("Employee Added — Send Pairing Info", "员工已添加 — 发送配对信息", "員工已新增 — 發送配對資訊")
                 : tx("Add Employee to Company", "添加员工至公司", "新增員工至公司")}
             </h3>
           </div>
-          <button type="button" onClick={resetAndClose} className="p-1 text-zinc-400 hover:text-zinc-700">
-            <X className="w-4 h-4" />
+          <button
+            type="button"
+            onClick={resetAndClose}
+            aria-label={tx("Close modal", "关闭弹窗", "關閉視窗")}
+            className="w-11 h-11 -mr-2 grid place-items-center rounded-xl text-zinc-500 hover:text-zinc-800 hover:bg-zinc-100 shrink-0"
+          >
+            <X className="w-5 h-5" />
           </button>
         </div>
 
@@ -163,11 +182,14 @@ export function AddEmployeeModal({
                 </label>
                 <input
                   type="text"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  enterKeyHint="next"
                   value={employeeCode}
                   onChange={(e) => setEmployeeCode(e.target.value.toUpperCase())}
                   placeholder="EMP-001"
                   maxLength={32}
-                  className="w-full min-h-[44px] px-3 py-2 border border-[#E4E4E7] rounded-lg text-base sm:text-sm font-mono uppercase focus:border-[#FF6600] focus:outline-none"
+                  className="w-full min-h-[44px] px-3 py-2 border border-[#E4E4E7] rounded-xl text-base sm:text-sm font-mono uppercase focus:border-[#FF6600] focus:outline-none"
                   required
                 />
               </div>
@@ -178,10 +200,12 @@ export function AddEmployeeModal({
                 </label>
                 <input
                   type="text"
+                  autoComplete="name"
+                  enterKeyHint="next"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder={tx("e.g. Sarah Lin", "例如：林小雨", "例如：林小雨")}
-                  className="w-full min-h-[44px] px-3 py-2 border border-[#E4E4E7] rounded-lg text-base sm:text-sm focus:border-[#FF6600] focus:outline-none"
+                  className="w-full min-h-[44px] px-3 py-2 border border-[#E4E4E7] rounded-xl text-base sm:text-sm focus:border-[#FF6600] focus:outline-none"
                   required
                 />
               </div>
@@ -190,20 +214,23 @@ export function AddEmployeeModal({
             <div>
               <label className="block text-xs font-semibold text-zinc-700 mb-1">
                 {tx("Work Email", "工作邮箱", "工作信箱")}{" "}
-                <span className="text-zinc-400 font-normal">
+                <span className="text-zinc-500 font-normal">
                   ({tx("Optional — not needed to pair", "选填 — 配对时无需邮箱", "選填 — 配對時無需信箱")})
                 </span>
               </label>
               <input
                 type="email"
+                inputMode="email"
+                autoComplete="email"
+                enterKeyHint="done"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="sarah@company.com"
-                className="w-full min-h-[44px] px-3 py-2 border border-[#E4E4E7] rounded-lg text-base sm:text-sm focus:border-[#FF6600] focus:outline-none"
+                className="w-full min-h-[44px] px-3 py-2 border border-[#E4E4E7] rounded-xl text-base sm:text-sm focus:border-[#FF6600] focus:outline-none"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-zinc-700 mb-1">
                   {tx("Team / Department", "所属部门", "所屬部門")}
@@ -211,7 +238,7 @@ export function AddEmployeeModal({
                 <select
                   value={teamId}
                   onChange={(e) => setTeamId(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 border border-[#E4E4E7] rounded-lg text-base sm:text-sm"
+                  className="w-full min-h-[44px] px-3 py-2 border border-[#E4E4E7] rounded-xl text-base sm:text-sm bg-white"
                 >
                   {(teams.length ? teams : [{ id: "default", name: "Core Team" }]).map((t) => (
                     <option key={t.id} value={t.id}>{t.name}</option>
@@ -225,7 +252,7 @@ export function AddEmployeeModal({
                 <select
                   value={role}
                   onChange={(e) => setRole(e.target.value as Role)}
-                  className="w-full min-h-[44px] px-3 py-2 border border-[#E4E4E7] rounded-lg text-base sm:text-sm"
+                  className="w-full min-h-[44px] px-3 py-2 border border-[#E4E4E7] rounded-xl text-base sm:text-sm bg-white"
                 >
                   <option value="employee">{tx("Employee", "普通员工", "一般員工")}</option>
                   <option value="team_manager">{tx("Team Manager", "部门主管", "部門主管")}</option>
@@ -234,32 +261,32 @@ export function AddEmployeeModal({
             </div>
 
             {error && (
-              <div className="text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded-lg p-2.5">
+              <div role="alert" className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-3">
                 {error}
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2">
               <button
                 type="button"
                 onClick={resetAndClose}
-                className="px-4 py-2 text-xs font-semibold rounded-lg border border-[#E4E4E7] hover:bg-zinc-50"
+                className="min-h-[44px] px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-[#E4E4E7] hover:bg-zinc-50"
               >
-                Cancel
+                {tx("Cancel", "取消", "取消")}
               </button>
               <button
                 type="submit"
                 disabled={saving}
                 data-testid="submit-add-employee"
-                className="px-4 py-2 text-xs font-bold rounded-lg bg-[#FF6600] text-white hover:bg-[#E55A00]"
+                className="min-h-[44px] px-4 py-2 text-xs sm:text-sm font-bold rounded-xl bg-[#FF6600] text-white hover:bg-[#E55A00] disabled:opacity-60"
               >
-                {saving ? "Saving..." : "Add Employee & Get Pairing ID"}
+                {saving ? tx("Saving...", "保存中...", "儲存中...") : tx("Add Employee & Get Pairing ID", "添加员工并生成配对编号", "新增員工並產生配對編號")}
               </button>
             </div>
           </form>
         ) : (
           <div className="space-y-4">
-            <div className="flex items-start gap-2.5 bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-xs text-emerald-800">
+            <div className="flex items-start gap-2.5 bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-800">
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
               <div>
                 <strong>{addedMember.displayName}</strong> (ID:{" "}
@@ -271,34 +298,34 @@ export function AddEmployeeModal({
 
             <textarea
               readOnly
-              rows={7}
+              rows={6}
               value={setupMsg}
-              className="w-full p-3 border border-[#E4E4E7] rounded-lg bg-[#FAFAFA] font-mono text-[11px] text-zinc-700"
+              className="w-full p-3 border border-[#E4E4E7] rounded-xl bg-[#FAFAFA] font-mono text-base sm:text-[11px] text-zinc-700"
             />
 
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex gap-2.5 flex-wrap">
                 <button
                   type="button"
                   onClick={copyInstructions}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+                  className="flex-1 sm:flex-initial min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
                 >
-                  <Copy className="w-3.5 h-3.5" />
-                  {copied ? "Copied!" : "Copy Setup Message"}
+                  <Copy className="w-4 h-4" />
+                  {copied ? tx("Copied!", "已复制！", "已複製！") : tx("Copy Setup Message", "复制安装消息", "複製安裝訊息")}
                 </button>
                 <a
                   href={deepLink}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E4E4E7] text-xs font-semibold hover:bg-zinc-50"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E4E4E7] text-xs font-semibold hover:bg-zinc-50"
                 >
-                  <Link2 className="w-3.5 h-3.5" /> 1-Click Link
+                  <Link2 className="w-4 h-4" /> 1-Click Link
                 </a>
               </div>
               <button
                 type="button"
                 onClick={resetAndClose}
-                className="px-4 py-2 rounded-lg bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#09090B] text-white text-xs font-semibold hover:bg-zinc-800"
               >
-                Done
+                {tx("Done", "完成", "完成")}
               </button>
             </div>
           </div>

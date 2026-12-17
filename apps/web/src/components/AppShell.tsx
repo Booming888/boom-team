@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -43,6 +43,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { tx } = useI18n();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  // Close mobile drawer on route change or Escape key, and lock background scroll while open
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [mobileOpen]);
   const {
     session,
     realSession,
@@ -119,8 +138,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           key={item.href}
           href={item.href}
           title={sidebarCollapsed ? item.label : undefined}
+          aria-current={active ? "page" : undefined}
           onClick={() => setMobileOpen(false)}
-          className={`flex items-center ${
+          className={`flex items-center min-h-[44px] lg:min-h-[40px] ${
             sidebarCollapsed ? "lg:justify-center lg:px-2" : "px-3.5"
           } gap-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all ${
             active
@@ -138,12 +158,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const showTopBanner = simulatorActive || Boolean(session && !trial.isPaid);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8F9FC] text-[#09090B]">
-      {/* Conditional 36px Top Status Banner (Isolated Demo Mode OR Trial Status) */}
+    <div className="min-h-dvh-safe flex flex-col bg-[#F8F9FC] text-[#09090B]">
+      {/* Conditional Top Status Banner (Isolated Demo Mode OR Trial Status) */}
       {showTopBanner && (
         <div
           data-testid="top-status-banner"
-          className={`min-h-[36px] px-4 py-1.5 text-xs font-semibold flex items-center justify-between gap-3 flex-wrap no-print border-b ${
+          className={`pt-safe min-h-[40px] px-4 py-2 text-xs font-semibold flex items-center justify-between gap-2.5 flex-wrap no-print border-b ${
             simulatorActive
               ? "bg-[#FEF3C7] text-[#92400E] border-amber-200"
               : trial.trialExpired
@@ -151,9 +171,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 : "bg-[#FEF3C7] text-[#92400E] border-amber-200"
           }`}
         >
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <Sparkles className="w-3.5 h-3.5 shrink-0 text-[#FF6600]" />
-            <span className="truncate">
+            <span className="line-clamp-2 sm:truncate">
               {simulatorActive
                 ? realSession
                   ? tx(
@@ -181,18 +201,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {simulatorActive ? (
-              <>
-                <button
-                  type="button"
-                  data-testid="banner-exit-demo-btn"
-                  onClick={() => void exitDemoMode().then(() => { if (!realSession) router.push("/login?mode=create"); })}
-                  className="px-2.5 py-0.5 rounded-md bg-[#09090B] text-white text-[11px] font-bold hover:bg-zinc-800"
-                >
-                  {realSession
-                    ? tx("Return to Real Workspace", "返回真实公司看板", "返回真實公司看板")
-                    : tx("Exit Demo & Create Company", "退出演示并创建公司", "退出展示並建立公司")}
-                </button>
-              </>
+              <button
+                type="button"
+                data-testid="banner-exit-demo-btn"
+                onClick={() => void exitDemoMode().then(() => { if (!realSession) router.push("/login?mode=create"); })}
+                className="min-h-[44px] sm:min-h-[30px] inline-flex items-center px-3 py-1.5 sm:py-1 rounded-lg bg-[#09090B] text-white text-xs sm:text-[11px] font-bold hover:bg-zinc-800"
+              >
+                {realSession
+                  ? tx("Return to Real Workspace", "返回真实公司看板", "返回真實公司看板")
+                  : tx("Exit Demo & Create Company", "退出演示并创建公司", "退出展示並建立公司")}
+              </button>
             ) : (
               <>
                 <a
@@ -200,13 +218,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   target="_blank"
                   rel="noopener noreferrer"
                   data-testid="banner-gumroad-cta"
-                  className="px-2.5 py-0.5 rounded-md bg-[#09090B] text-white text-[11px] font-bold hover:bg-zinc-800"
+                  className="min-h-[44px] sm:min-h-[30px] inline-flex items-center px-3 py-1.5 sm:py-1 rounded-lg bg-[#09090B] text-white text-xs sm:text-[11px] font-bold hover:bg-zinc-800"
                 >
                   {tx(`Upgrade (${bannerSeatCount} Seats)`, `升级订阅 (${bannerSeatCount}席位)`, `升級訂閱 (${bannerSeatCount}席位)`)}
                 </a>
                 <Link
                   href="/billing"
-                  className="px-2.5 py-0.5 rounded-md bg-[#FF6600] text-white text-[11px] font-bold hover:bg-[#E55A00]"
+                  className="min-h-[44px] sm:min-h-[30px] inline-flex items-center px-3 py-1.5 sm:py-1 rounded-lg bg-[#FF6600] text-white text-xs sm:text-[11px] font-bold hover:bg-[#E55A00]"
                 >
                   {tx("Manage Billing →", "管理订阅 →", "管理訂閱 →")}
                 </Link>
@@ -217,21 +235,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       <div className="flex-1 flex flex-col lg:flex-row min-w-0">
-        {/* Mobile Sticky Top Header */}
-        <header className="lg:hidden sticky top-0 z-40 h-14 px-4 bg-[#09090B] text-white border-b border-zinc-800 flex items-center justify-between gap-2 no-print">
-          <Link href="/" className="flex items-center gap-2 min-w-0">
+        {/* Mobile Sticky Top Header (Safe-Area Aware + >=44pt Hit Targets) */}
+        <header
+          className={`lg:hidden sticky top-0 z-30 ${
+            showTopBanner ? "" : "pt-safe"
+          } min-h-[56px] px-3 sm:px-4 py-1.5 bg-[#09090B] text-white border-b border-zinc-800 flex items-center justify-between gap-2 no-print`}
+        >
+          <Link href="/" className="min-h-[44px] inline-flex items-center gap-2 min-w-0 pr-1">
             <div className="w-8 h-8 rounded-lg bg-[#FF6600] text-white grid place-items-center font-black text-xs shrink-0">
               BT
             </div>
-            <span className="font-extrabold text-sm tracking-tight truncate">BOOM TEAM</span>
+            <span className="font-extrabold text-[13px] sm:text-sm tracking-tight truncate">
+              BOOM TEAM
+            </span>
           </Link>
           <div className="flex items-center gap-2 shrink-0">
             <LanguageSwitcher dark />
             <button
               type="button"
               onClick={() => setMobileOpen(!mobileOpen)}
-              className="w-10 h-10 rounded-lg bg-zinc-900 border border-zinc-700 grid place-items-center text-white"
-              aria-label="Toggle Navigation"
+              className="w-11 h-11 rounded-xl bg-zinc-900 border border-zinc-700 grid place-items-center text-white shrink-0"
+              aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
+              aria-expanded={mobileOpen}
             >
               {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -241,25 +266,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Mobile Drawer Backdrop */}
         {mobileOpen && (
           <div
-            className="lg:hidden fixed inset-0 z-20 bg-black/50"
+            className="lg:hidden fixed inset-0 z-40 bg-black/60 backdrop-blur-[1px]"
             onClick={() => setMobileOpen(false)}
           />
         )}
 
-        {/* Collapsible Left Navigation Rail (244px expanded / 72px compact icon rail) */}
+        {/* Collapsible Left Navigation Rail (244px expanded / 72px compact icon rail; Safe-Area Full-Height Mobile Drawer) */}
         <aside
           data-testid="app-sidebar"
           className={`${
             sidebarCollapsed ? "lg:w-[72px]" : "lg:w-[244px]"
-          } w-[244px] shrink-0 bg-[#09090B] text-white border-r border-zinc-800/90 flex flex-col justify-between fixed lg:sticky top-0 h-screen z-30 transition-all duration-200 overflow-y-auto no-print ${
+          } w-[272px] max-w-[84vw] shrink-0 bg-[#09090B] text-white border-r border-zinc-800/90 flex flex-col justify-between fixed lg:sticky top-0 h-dvh-safe pt-safe pb-safe z-50 lg:z-30 transition-transform duration-200 overflow-y-auto overscroll-contain no-print ${
             mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
           }`}
         >
           <div>
-            <div className="h-16 px-4 flex items-center justify-between gap-2 border-b border-zinc-800/80">
+            <div className="min-h-[64px] px-4 flex items-center justify-between gap-2 border-b border-zinc-800/80">
               <Link
                 href="/"
-                className="flex items-center gap-2.5 min-w-0 hover:opacity-90 transition-opacity"
+                onClick={() => setMobileOpen(false)}
+                className="min-h-[44px] flex items-center gap-2.5 min-w-0 hover:opacity-90 transition-opacity"
               >
                 <div className="w-8 h-8 rounded-xl bg-[#FF6600] text-white grid place-items-center font-black text-xs shrink-0">
                   BT
@@ -275,20 +301,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </Link>
               <button
                 type="button"
+                onClick={() => setMobileOpen(false)}
+                aria-label="Close navigation drawer"
+                className="lg:hidden w-11 h-11 rounded-xl bg-zinc-900 border border-zinc-800 grid place-items-center text-zinc-300 hover:text-white shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
                 data-testid="sidebar-collapse-btn"
                 onClick={toggleSidebarCollapsed}
-                className="hidden lg:grid w-7 h-7 rounded-lg bg-zinc-900 border border-zinc-800 place-items-center text-zinc-400 hover:text-white hover:border-zinc-700 shrink-0"
+                className="hidden lg:grid w-9 h-9 rounded-lg bg-zinc-900 border border-zinc-800 place-items-center text-zinc-300 hover:text-white hover:border-zinc-700 shrink-0"
                 title={sidebarCollapsed ? tx("Expand sidebar", "展开侧边栏", "展開側邊欄") : tx("Collapse sidebar", "折叠侧边栏", "摺疊側邊欄")}
                 aria-label="Toggle Sidebar Width"
               >
-                {sidebarCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
+                {sidebarCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
               </button>
             </div>
 
             <nav className="p-3 space-y-4">
               {!session && !simulatorActive ? (
-                <div className="space-y-1.5">
-                  <div className={`px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500 ${sidebarCollapsed ? "lg:hidden" : ""}`}>
+                <div className="space-y-2">
+                  <div className={`px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400 ${sidebarCollapsed ? "lg:hidden" : ""}`}>
                     {tx("Get Started", "开始使用", "開始使用")}
                   </div>
                   {renderLinks([
@@ -304,7 +338,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       void enterDemoMode().then(() => router.push("/dashboard"));
                     }}
                     title={sidebarCollapsed ? tx("View Sample Demo", "查看演示示例", "檢視範例展示") : undefined}
-                    className={`w-full flex items-center ${
+                    className={`w-full min-h-[44px] lg:min-h-[40px] flex items-center ${
                       sidebarCollapsed ? "lg:justify-center lg:px-2" : "px-3.5"
                     } gap-3 py-2.5 rounded-xl text-[13px] font-semibold text-[#FF6600] hover:bg-zinc-900 transition-colors`}
                   >
@@ -316,7 +350,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </div>
               ) : !analyticsUnlocked ? (
                 <>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <div className={`px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#FF6600] ${sidebarCollapsed ? "lg:hidden" : ""}`}>
                       {tx("Quick Setup", "快速引导设置", "快速引導設定")}
                     </div>
@@ -328,11 +362,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
                   {!sidebarCollapsed && (
                     <div className="px-3.5 py-3 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-1.5">
-                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-zinc-300">
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-zinc-200">
                         <Lock className="w-3.5 h-3.5 text-[#FF6600]" />
                         {tx("Analytics Locked", "看板数据暂未开启", "看板資料暫未開啟")}
                       </div>
-                      <p className="text-[11px] text-zinc-500 leading-relaxed">
+                      <p className="text-[11px] text-zinc-400 leading-relaxed">
                         {tx(
                           "Finish setup steps above to unlock real-time dashboards, timelines, and reports.",
                           "请先完成上方设置步骤，完成后即可解锁实时看板、时间轴和报表。",
@@ -343,13 +377,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   )}
                 </>
               ) : (
-                <div className="space-y-1.5">
-                  <div className={`px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500 ${sidebarCollapsed ? "lg:hidden" : ""}`}>
+                <div className="space-y-2">
+                  <div className={`px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400 ${sidebarCollapsed ? "lg:hidden" : ""}`}>
                     {tx("Workspace", "管理工作台", "管理工作台")}
                   </div>
                   {renderLinks(coreItems)}
 
-                  <div className="pt-3 mt-3 border-t border-zinc-800/80 space-y-1.5">
+                  <div className="pt-3 mt-3 border-t border-zinc-800/80 space-y-2">
                     {renderLinks([
                       { href: "/glossary", label: tx("Glossary & Help", "名词与帮助文档", "名詞與幫助文件"), icon: BookOpen },
                       ...(session?.currentUser?.isSuperAdmin
@@ -365,11 +399,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           setMobileOpen(false);
                           void enterDemoMode().then(() => router.push("/dashboard"));
                         }}
-                        className={`w-full flex items-center ${
+                        className={`w-full min-h-[44px] lg:min-h-[40px] flex items-center ${
                           sidebarCollapsed ? "lg:justify-center lg:px-2" : "px-3.5"
                         } gap-3 py-2 rounded-xl text-[12px] font-semibold text-amber-300 hover:bg-zinc-900 transition-colors`}
                       >
-                        <Play className="w-3.5 h-3.5 shrink-0" />
+                        <Play className="w-4 h-4 shrink-0" />
                         <span className={`truncate ${sidebarCollapsed ? "lg:hidden" : ""}`}>
                           {tx("Live Sales Demo", "安全体验演示数据", "安全體驗展示資料")}
                         </span>
@@ -385,7 +419,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {session && !sidebarCollapsed && (
               <Link
                 href="/billing"
-                className={`block px-4 py-2.5 text-[11px] font-bold border-b border-zinc-800/80 tabular-nums ${
+                onClick={() => setMobileOpen(false)}
+                className={`flex items-center min-h-[44px] px-4 py-2.5 text-[11px] font-bold border-b border-zinc-800/80 tabular-nums ${
                   trial.trialExpired
                     ? "bg-rose-950/70 text-rose-300"
                     : trial.isPaid
@@ -407,8 +442,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className={`p-3.5 text-xs text-zinc-400 space-y-2.5 ${sidebarCollapsed ? "lg:flex lg:flex-col lg:items-center" : ""}`}>
               <Link
                 href={session ? "/team" : "/login"}
+                onClick={() => setMobileOpen(false)}
                 title={session ? `${session.currentUser.displayName} (${session.orgName})` : "Sign In"}
-                className="block hover:text-white min-w-0"
+                className="flex flex-col justify-center min-h-[44px] hover:text-white min-w-0"
               >
                 <div className={`flex items-center gap-1.5 font-semibold text-white mb-0.5 ${sidebarCollapsed ? "lg:justify-center" : ""}`}>
                   <Shield className="w-3.5 h-3.5 text-[#FF6600] shrink-0" />
@@ -426,14 +462,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <button
                   type="button"
                   onClick={() => {
+                    setMobileOpen(false);
                     void exitDemoMode().then(() => {
                       if (!realSession) router.push("/login?mode=create");
                     });
                   }}
                   title={tx("Exit Demo", "退出演示", "退出展示")}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-amber-500/40 text-xs font-semibold text-amber-200 hover:border-[#FF6600] hover:text-white transition-colors"
+                  className="w-full min-h-[44px] lg:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-amber-500/40 text-xs font-semibold text-amber-200 hover:border-[#FF6600] hover:text-white transition-colors"
                 >
-                  <LogOut className="w-3.5 h-3.5 text-[#FF6600] shrink-0" />
+                  <LogOut className="w-4 h-4 text-[#FF6600] shrink-0" />
                   <span className={sidebarCollapsed ? "lg:hidden" : ""}>
                     {realSession ? tx("Exit Demo", "返回真实工作区", "返回真實工作區") : tx("Exit Demo", "退出演示", "退出展示")}
                   </span>
@@ -442,21 +479,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <button
                   type="button"
                   onClick={() => {
+                    setMobileOpen(false);
                     void signOutWorkspace().then(() => router.push("/login?mode=login"));
                   }}
                   title={tx("Sign Out", "退出登录", "登出")}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-semibold text-zinc-200 hover:border-[#FF6600] hover:text-white transition-colors"
+                  className="w-full min-h-[44px] lg:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-semibold text-zinc-200 hover:border-[#FF6600] hover:text-white transition-colors"
                 >
-                  <LogOut className="w-3.5 h-3.5 text-[#FF6600] shrink-0" />
+                  <LogOut className="w-4 h-4 text-[#FF6600] shrink-0" />
                   <span className={sidebarCollapsed ? "lg:hidden" : ""}>{tx("Sign Out", "退出登录", "登出")}</span>
                 </button>
               ) : (
                 <Link
                   href="/login?mode=login"
+                  onClick={() => setMobileOpen(false)}
                   title={tx("Sign In", "登录账号", "登入帳號")}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#FF6600] text-white text-xs font-bold hover:bg-[#e55b00]"
+                  className="w-full min-h-[44px] lg:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#FF6600] text-white text-xs font-bold hover:bg-[#e55b00]"
                 >
-                  <LogIn className="w-3.5 h-3.5 shrink-0" />
+                  <LogIn className="w-4 h-4 shrink-0" />
                   <span className={sidebarCollapsed ? "lg:hidden" : ""}>{tx("Sign In", "登录账号", "登入帳號")}</span>
                 </Link>
               )}
@@ -467,35 +506,42 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Main Content Area */}
         <div className="flex-1 min-w-0 flex flex-col">
           <TopFilterBar />
-          <main className="flex-1 p-3 sm:p-6 pb-20 lg:pb-6 max-w-[1440px] w-full mx-auto">
+          <main className="flex-1 p-3 sm:p-6 pb-safe-main max-w-[1440px] w-full mx-auto min-w-0">
             {children}
           </main>
         </div>
 
-        {/* Mobile Bottom Quick Nav (iPhone-friendly 44px+ tap targets) */}
+        {/* Mobile Bottom Thumb-Zone Navigation (5 Core Destinations <= 5 HIG/MD3 Limit + Safe-Area Inset) */}
         {(session || simulatorActive) && (
-          <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-[#E5E7EB] grid grid-cols-4 h-16 px-1 no-print">
-            {[
-              { href: "/dashboard", label: tx("Overview", "总览", "總覽"), icon: Activity, matches: ["/dashboard", "/employee"] },
-              { href: "/timeline", label: tx("Reports", "报表", "報表"), icon: Clock, matches: ["/timeline", "/timesheets", "/screenshots"] },
-              { href: "/team", label: tx("Team", "团队", "團隊"), icon: Users, matches: ["/team", "/projects", "/onboarding", "/download"] },
-              { href: "/billing", label: tx("Billing", "订阅", "訂閱"), icon: CreditCard, matches: ["/billing", "/settings"] },
-            ].map((item) => {
-              const Icon = item.icon;
-              const active = item.matches.includes(pathname);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${
-                    active ? "text-[#FF6600]" : "text-zinc-500"
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
+          <nav
+            aria-label="Mobile Primary Navigation"
+            className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#E5E7EB] pb-safe no-print"
+          >
+            <div className="grid grid-cols-5 gap-1 min-h-[60px] px-1.5 py-1">
+              {[
+                { href: "/dashboard", label: tx("Overview", "总览", "總覽"), icon: Activity, matches: ["/dashboard", "/employee"] },
+                { href: "/timeline", label: tx("Reports", "报表", "報表"), icon: Clock, matches: ["/timeline", "/timesheets", "/screenshots"] },
+                { href: "/team", label: tx("Team", "团队", "團隊"), icon: Users, matches: ["/team", "/projects", "/onboarding", "/download"] },
+                { href: "/settings", label: tx("Rules", "规则", "規則"), icon: Settings, matches: ["/settings"] },
+                { href: "/billing", label: tx("Billing", "订阅", "訂閱"), icon: CreditCard, matches: ["/billing"] },
+              ].map((item) => {
+                const Icon = item.icon;
+                const active = item.matches.includes(pathname);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={active ? "page" : undefined}
+                    className={`min-h-[48px] min-w-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors ${
+                      active ? "text-[#FF6600] bg-[#FFF3EB]/70" : "text-zinc-600 hover:text-[#09090B]"
+                    }`}
+                  >
+                    <Icon className="w-5 h-5 shrink-0" />
+                    <span className="truncate max-w-full px-0.5">{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
           </nav>
         )}
       </div>
