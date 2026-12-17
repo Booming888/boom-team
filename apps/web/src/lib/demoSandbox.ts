@@ -12,6 +12,24 @@ import {
 import { StoredInterval, SyncWatermark, WorkspaceSession } from "./db";
 
 export const DEMO_MODE_KEY = "boomteam_isolated_demo_v2";
+export const DEMO_LOCK_HASH_KEY = "boomteam_demo_agent_lock_hash";
+
+export function persistDemoLockHash(hash: string | null | undefined): void {
+  if (typeof localStorage === "undefined") return;
+  const clean = typeof hash === "string" ? hash.trim() : "";
+  if (clean) localStorage.setItem(DEMO_LOCK_HASH_KEY, clean);
+  else localStorage.removeItem(DEMO_LOCK_HASH_KEY);
+}
+
+export function readDemoLockHash(): string | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const v = localStorage.getItem(DEMO_LOCK_HASH_KEY)?.trim();
+    return v || null;
+  } catch {
+    return null;
+  }
+}
 
 export interface DemoSandboxData {
   session: WorkspaceSession;
@@ -116,6 +134,7 @@ export function buildDemoSandbox(): DemoSandboxData {
   if (cachedSandbox) return cachedSandbox;
 
   const nowSec = Math.floor(Date.now() / 1000);
+  const persistedLockHash = readDemoLockHash();
   const policy = TrackingPolicySchema.parse({
     mode: "silent",
     idleThresholdSec: 300,
@@ -124,6 +143,8 @@ export function buildDemoSandbox(): DemoSandboxData {
     retentionDays: 90,
     workStart: "09:00",
     workEnd: "18:00",
+    agentLockPasswordHash: persistedLockHash,
+    hasAgentLockPassword: Boolean(persistedLockHash),
   });
 
   const session: WorkspaceSession = {
@@ -383,4 +404,5 @@ export function getDemoFullScreenshot(screenshotId: string): string | null {
 
 export function resetDemoSandbox(): void {
   cachedSandbox = null;
+  persistDemoLockHash(null);
 }

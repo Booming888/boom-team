@@ -111,6 +111,13 @@ export const DcPushOrgConfigSchema = z.object({
     .default([]),
 });
 
+export const DcPushOrgConfigAckSchema = z.object({
+  reqId: z.string().min(1),
+  action: z.literal("PUSH_ORG_CONFIG_ACK"),
+  ok: z.boolean(),
+  error: z.string().optional(),
+});
+
 export const DataChannelMessageSchema = z.discriminatedUnion("action", [
   DcSyncDeltasReqSchema,
   DcSyncDeltasResSchema,
@@ -118,6 +125,7 @@ export const DataChannelMessageSchema = z.discriminatedUnion("action", [
   DcFetchFullScreenshotReqSchema,
   DcFetchFullScreenshotResSchema,
   DcPushOrgConfigSchema,
+  DcPushOrgConfigAckSchema,
 ]);
 export type DataChannelMessage = z.infer<typeof DataChannelMessageSchema>;
 

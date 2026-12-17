@@ -58,6 +58,12 @@ export const OrgConfigPutSchema = z.object({
   onboardingCompletedAt: z.number().int().nullable().optional(),
   rulesVersion: z.number().int().min(1).max(1_000_000).optional(),
   policy: TrackingPolicySchema.optional(),
+  /**
+   * Optional plaintext manager lock password. Accepted on PUT only, hashed server-side,
+   * never persisted or returned. Prefer sending this OR policy.agentLockPasswordHash.
+   */
+  agentLockPassword: z.string().min(1).max(256).optional(),
+  clearAgentLockPassword: z.boolean().optional(),
   teams: z.array(TeamSchema).min(1).max(200).optional(),
   members: z.array(OrgMemberSchema).min(1).max(5000).optional(),
   projects: z.array(ProjectSchema).max(2000).optional(),

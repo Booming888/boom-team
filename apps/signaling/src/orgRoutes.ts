@@ -16,7 +16,10 @@ import {
   PairDeviceReqSchema,
   SendOtpReqSchema,
   SubscriptionStatus,
+  TrackingPolicy,
   TrackingPolicySchema,
+  hashAgentLockPassword,
+  normalizeTrackingPolicy,
 } from "@pulselite/protocol";
 import {
   authenticateRequest,
@@ -88,6 +91,39 @@ function formatZodError(err: { issues: Array<{ path: Array<string | number>; mes
   if (!first) return "Invalid request payload.";
   const path = first.path.length ? `${first.path.join(".")}: ` : "";
   return `${path}${first.message}`;
+}
+
+async function resolvePolicyForPut(
+  current: TrackingPolicy,
+  body: {
+    policy?: TrackingPolicy;
+    agentLockPassword?: string;
+    clearAgentLockPassword?: boolean;
+  }
+): Promise<TrackingPolicy> {
+  let next = normalizeTrackingPolicy(body.policy ?? current);
+  if (body.clearAgentLockPassword) {
+    next = normalizeTrackingPolicy({
+      ...next,
+      agentLockPasswordHash: null,
+      hasAgentLockPassword: false,
+    });
+  } else if (body.agentLockPassword && body.agentLockPassword.trim()) {
+    const hash = await hashAgentLockPassword(body.agentLockPassword.trim());
+    next = normalizeTrackingPolicy({
+      ...next,
+      agentLockPasswordHash: hash || null,
+      hasAgentLockPassword: Boolean(hash),
+    });
+  }
+  return TrackingPolicySchema.parse(next);
+}
+
+function withNormalizedPolicy(config: OrgConfig): OrgConfig {
+  return {
+    ...config,
+    policy: normalizeTrackingPolicy(TrackingPolicySchema.parse(config.policy ?? {})),
+  };
 }
 
 interface StoredAuthRecord {
@@ -324,7 +360,7 @@ async function getCachedOrgConfig(env: Env, orgId: string): Promise<OrgConfig | 
   }
   const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(orgId));
   if (!rawOrg) return null;
-  const parsed = OrgConfigSchema.parse(JSON.parse(rawOrg));
+  const parsed = withNormalizedPolicy(OrgConfigSchema.parse(JSON.parse(rawOrg)));
   setCachedOrgConfig(env, parsed);
   return parsed;
 }
@@ -819,7 +855,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
 
     const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(claims.orgId));
     if (!rawOrg) return respond({ ok: false, error: "Organization not found" }, 404);
-    const config = OrgConfigSchema.parse(JSON.parse(rawOrg));
+    const config = withNormalizedPolicy(OrgConfigSchema.parse(JSON.parse(rawOrg)));
 
     // Scope returned members strictly according to RBAC
     const scopedConfig: OrgConfig = {
@@ -844,7 +880,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
 
     const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(claims.orgId));
     if (!rawOrg) return respond({ ok: false, error: "Organization not found" }, 404);
-    const current = OrgConfigSchema.parse(JSON.parse(rawOrg));
+    const current = withNormalizedPolicy(OrgConfigSchema.parse(JSON.parse(rawOrg)));
 
     const parsedBody = OrgConfigPutSchema.safeParse(await req.json().catch(() => null));
     if (!parsedBody.success) {
@@ -855,6 +891,8 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     if (body.members && !body.members.some((m) => m.role === "owner")) {
       return respond({ ok: false, error: "Workspace must retain at least one owner." }, 400);
     }
+
+    const nextPolicy = await resolvePolicyForPut(current.policy, body);
 
     const validated = OrgConfigSchema.safeParse({
       ...current,
@@ -867,18 +905,19 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
           ? body.onboardingCompletedAt
           : current.onboardingCompletedAt,
       rulesVersion: body.rulesVersion ?? current.rulesVersion ?? 1,
-      policy: body.policy ?? current.policy,
+      policy: nextPolicy,
       teams: body.teams ?? current.teams,
       members: body.members ?? current.members,
       projects: body.projects ?? current.projects,
       tasks: body.tasks ?? current.tasks,
       appRules: body.appRules ?? current.appRules,
-      updatedAt: Math.floor(Date.now() / 1000),
+      // Agent sync uses updatedAt as a strict version cursor; never reuse a timestamp.
+      updatedAt: Math.max(Math.floor(Date.now() / 1000), current.updatedAt + 1),
     });
     if (!validated.success) {
       return respond({ ok: false, error: formatZodError(validated.error) }, 400);
     }
-    const nextConfig = validated.data;
+    const nextConfig = withNormalizedPolicy(validated.data);
 
     await env.ORG_CONFIG_KV.put(orgKvKey(claims.orgId), JSON.stringify(nextConfig));
     setCachedOrgConfig(env, nextConfig);

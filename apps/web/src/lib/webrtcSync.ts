@@ -16,6 +16,12 @@ type Listeners = {
   onDataCommitted?: () => void;
 };
 
+export interface OrgConfigBroadcastResult {
+  sent: number;
+  applied: number;
+  failed: number;
+}
+
 const ICE_CONFIG: RTCConfiguration = {
   iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
 };
@@ -70,6 +76,10 @@ export class WebRTCSyncManager {
   private chunkBuffers = new Map<
     string,
     { total: number; parts: string[]; resolve: (b64: string) => void }
+  >();
+  private orgConfigAcks = new Map<
+    string,
+    { resolve: (ok: boolean) => void; timer: ReturnType<typeof setTimeout> }
   >();
   private listeners: Listeners = {};
   private edgePollTimer: ReturnType<typeof setInterval> | null = null;
@@ -371,6 +381,16 @@ export class WebRTCSyncManager {
     if (!parsed.success) return;
     const msg = parsed.data;
 
+    if (msg.action === "PUSH_ORG_CONFIG_ACK") {
+      const pending = this.orgConfigAcks.get(msg.reqId);
+      if (pending) {
+        clearTimeout(pending.timer);
+        this.orgConfigAcks.delete(msg.reqId);
+        pending.resolve(msg.ok);
+      }
+      return;
+    }
+
     if (msg.action === "SYNC_DELTAS_RES") {
       const intervals = msg.intervals.map((t) => fromIntervalTuple(msg.employeeId, t));
       const { maxIntervalAt } = await commitDeltaSync(
@@ -436,7 +456,7 @@ export class WebRTCSyncManager {
     });
   }
 
-  async broadcastOrgConfig(): Promise<void> {
+  async broadcastOrgConfig(awaitAcks = false): Promise<OrgConfigBroadcastResult> {
     const [session, projects, tasks, appRules, decisions] = await Promise.all([
       db.sessions.get("active"),
       db.projects.toArray(),
@@ -444,27 +464,46 @@ export class WebRTCSyncManager {
       db.appRules.toArray(),
       db.manualRequests.where("status").anyOf(["approved", "rejected"]).toArray(),
     ]);
-    if (!session) return;
+    if (!session) return { sent: 0, applied: 0, failed: 0 };
 
-    const payload = JSON.stringify({
-      reqId: crypto.randomUUID(),
-      action: "PUSH_ORG_CONFIG",
-      policy: session.policy,
-      projects,
-      tasks,
-      appRules,
-      manualDecisions: decisions.map((d) => ({
-        id: d.id,
-        status: d.status as "approved" | "rejected",
-        reviewedBy: d.reviewedBy ?? session.currentUser.displayName,
-      })),
+    const activeChannels = [...this.channels.values()].filter((dc) => dc.readyState === "open");
+    const pending = activeChannels.map((dc) => {
+      const reqId = crypto.randomUUID();
+      const payload = JSON.stringify({
+        reqId,
+        action: "PUSH_ORG_CONFIG",
+        policy: session.policy,
+        projects,
+        tasks,
+        appRules,
+        manualDecisions: decisions.map((d) => ({
+          id: d.id,
+          status: d.status as "approved" | "rejected",
+          reviewedBy: d.reviewedBy ?? session.currentUser.displayName,
+        })),
+      });
+      return new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => {
+          this.orgConfigAcks.delete(reqId);
+          resolve(false);
+        }, 8_000);
+        this.orgConfigAcks.set(reqId, { resolve, timer });
+        try {
+          dc.send(payload);
+        } catch {
+          clearTimeout(timer);
+          this.orgConfigAcks.delete(reqId);
+          resolve(false);
+        }
+      });
     });
-
-    for (const dc of this.channels.values()) {
-      if (dc.readyState === "open") {
-        dc.send(payload);
-      }
+    if (!awaitAcks) {
+      void Promise.all(pending);
+      return { sent: pending.length, applied: 0, failed: 0 };
     }
+    const results = await Promise.all(pending);
+    const applied = results.filter(Boolean).length;
+    return { sent: results.length, applied, failed: results.length - applied };
   }
 }
 

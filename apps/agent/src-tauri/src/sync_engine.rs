@@ -151,14 +151,21 @@ pub fn spawn_sync_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTrackerSta
             let _ = vault.set_kv("last_sync_at", &now_ts.to_string()).await;
 
             if let Some(cfg) = body.get("orgConfig").filter(|v| !v.is_null()) {
-                let (ack, _rx) = oneshot::channel();
-                let _ = vault
+                let (ack, rx) = oneshot::channel();
+                if vault
                     .tx
                     .send(DbWriteCmd::ApplyOrgConfig {
                         payload: cfg.clone(),
                         ack,
                     })
-                    .await;
+                    .await
+                    .is_err()
+                {
+                    continue;
+                }
+                if !matches!(rx.await, Ok(Ok(()))) {
+                    continue;
+                }
                 if let Some(upd) = cfg["updatedAt"].as_i64() {
                     let _ = vault.set_kv("org_cfg_updated_at", &upd.to_string()).await;
                 }

@@ -509,3 +509,54 @@ test("POST /api/agent/sync serves OrgConfig from isolate RAM cache and invalidat
   assert.equal(syncAfterPut.json.orgConfig?.name, "Cache Test Co Renamed");
   assert.equal(orgKvGetCount, kvReadsAfterPut, "Expected 0 extra KV reads after PUT updated isolate cache");
 });
+
+test("org lock password is hashed, returned as configured, clearable, and delivered on same-second sync", async () => {
+  const env = createMemoryEnv();
+  const otp = await callApi(env, "POST", "/api/auth/send-otp", { email: "lock@acme.com", lang: "en" });
+  const created = await callApi(env, "POST", "/api/org/create", {
+    orgName: "Lock Test Co",
+    companyId: "LOCK01",
+    email: "lock@acme.com",
+    password: "password123",
+    otpCode: otp.json.previewCode,
+  });
+  const token = created.json.token;
+  const headers = { Authorization: `Bearer ${token}` };
+
+  const oversized = await callApi(
+    env,
+    "PUT",
+    "/api/org/config",
+    { agentLockPassword: "x".repeat(257) },
+    headers
+  );
+  assert.equal(oversized.res.status, 400);
+
+  const set = await callApi(env, "PUT", "/api/org/config", { agentLockPassword: "secret phrase" }, headers);
+  assert.equal(set.res.status, 200);
+  assert.equal(set.json.config.policy.hasAgentLockPassword, true);
+  assert.match(set.json.config.policy.agentLockPasswordHash, /^[a-f0-9]{64}$/);
+  assert.ok(!JSON.stringify(set.json.config).includes("secret phrase"));
+  assert.ok(set.json.config.updatedAt > created.json.config.updatedAt);
+
+  const get = await callApi(env, "GET", "/api/org/config", undefined, headers);
+  assert.equal(get.res.status, 200);
+  assert.equal(get.json.config.policy.hasAgentLockPassword, true);
+  assert.equal(get.json.config.policy.agentLockPasswordHash, set.json.config.policy.agentLockPasswordHash);
+
+  const sync = await callApi(
+    env,
+    "POST",
+    "/api/agent/sync",
+    { knownConfigUpdatedAt: created.json.config.updatedAt, presence: { state: "active" } },
+    headers
+  );
+  assert.equal(sync.res.status, 200);
+  assert.equal(sync.json.orgConfig.policy.hasAgentLockPassword, true);
+  assert.equal(sync.json.orgConfig.policy.agentLockPasswordHash, set.json.config.policy.agentLockPasswordHash);
+
+  const clear = await callApi(env, "PUT", "/api/org/config", { clearAgentLockPassword: true }, headers);
+  assert.equal(clear.res.status, 200);
+  assert.equal(clear.json.config.policy.hasAgentLockPassword, false);
+  assert.equal(clear.json.config.policy.agentLockPasswordHash, null);
+});

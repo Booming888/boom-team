@@ -28,9 +28,36 @@ export const TrackingPolicySchema = z.object({
   retentionDays: z.number().int().min(7).max(365).default(90),
   workStart: z.string().default("09:00"),
   workEnd: z.string().default("18:00"),
+  /** SHA-256 hex of `${AGENT_LOCK_HASH_PREFIX}${password}` — never store plaintext */
   agentLockPasswordHash: z.string().nullable().optional().default(null),
+  /** Dashboard flag: true when a lock hash is configured */
+  hasAgentLockPassword: z.boolean().optional().default(false),
 });
 export type TrackingPolicy = z.infer<typeof TrackingPolicySchema>;
+
+/** Keep hash + boolean flag in sync (hash is source of truth). */
+export function normalizeTrackingPolicy(policy: TrackingPolicy): TrackingPolicy {
+  const hash =
+    typeof policy.agentLockPasswordHash === "string" && policy.agentLockPasswordHash.trim()
+      ? policy.agentLockPasswordHash.trim()
+      : null;
+  return {
+    ...policy,
+    agentLockPasswordHash: hash,
+    hasAgentLockPassword: Boolean(hash),
+  };
+}
+
+/** Browser/Workers-compatible SHA-256 hex helper for the agent lock password. */
+export async function hashAgentLockPassword(plain: string): Promise<string> {
+  const trimmed = plain.trim();
+  if (!trimmed) return "";
+  const data = new TextEncoder().encode(`${AGENT_LOCK_HASH_PREFIX}${trimmed}`);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
 
 export const AppRuleSchema = z.object({
   pattern: z.string().min(1),

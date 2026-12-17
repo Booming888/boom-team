@@ -75,16 +75,16 @@ fn main() {
     let live = Arc::new(RwLock::new(LiveTrackerState::default()));
 
     let is_paired = !vault.get_kv("device_token").unwrap_or_default().is_empty();
-    let policy_mode = vault.get_policy().mode;
-
     updater::ensure_windows_autostart();
-    db::sync_windows_lock_hash(vault.effective_lock_hash().as_deref());
+    if let Err(error) = db::sync_windows_lock_hash(vault.effective_lock_hash().as_deref()) {
+        eprintln!("Could not mirror the admin password hash for Windows uninstall: {error}");
+    }
     tracker::spawn_tracker_loop(vault.clone(), live.clone());
     capture::spawn_capture_loop(vault.clone(), live.clone());
     sync_engine::spawn_sync_loop(vault.clone(), live.clone());
     backfill::spawn_historical_backfill(vault.clone());
     spawn_retention_pruner(vault.clone());
-    updater::spawn_auto_updater_loop();
+    updater::spawn_auto_updater_loop(vault.clone());
 
     let app_state = AppState { vault, live };
 
@@ -107,39 +107,59 @@ fn main() {
                 }
             }
 
-            if !is_paired || policy_mode == "visible" {
-                let show_item = MenuItem::with_id(app, "show", "Open BOOM TEAM", true, None::<&str>)?;
-                let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-                let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+            // Keep a tray available even when a lock arrives after startup. The menu handler
+            // checks the current policy hash before honoring Quit.
+            let lock_active = app.state::<AppState>().vault.effective_lock_hash().is_some();
+            let show_item = MenuItem::with_id(app, "show", "Open BOOM TEAM", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
 
-                let mut tray_builder = TrayIconBuilder::with_id("main")
-                    .menu(&menu)
-                    .on_menu_event(|app, event| match event.id.as_ref() {
-                        "show" => {
+            let mut tray_builder = TrayIconBuilder::with_id("main")
+                .menu(&menu)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => {
+                        if let Some(w) = app.get_webview_window("tray") {
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                    }
+                    "quit" => {
+                        let state = app.state::<AppState>();
+                        if state.vault.effective_lock_hash().is_some() {
                             if let Some(w) = app.get_webview_window("tray") {
                                 let _ = w.show();
                                 let _ = w.set_focus();
+                                let _ = w.emit("boomteam://unlock-quit", ());
                             }
+                        } else {
+                            app.exit(0);
                         }
-                        "quit" => {
-                            let state = app.state::<AppState>();
-                            if state.vault.effective_lock_hash().is_some() {
-                                if let Some(w) = app.get_webview_window("tray") {
-                                    let _ = w.show();
-                                    let _ = w.set_focus();
-                                    let _ = w.emit("boomteam://unlock-quit", ());
-                                }
-                            } else {
-                                app.exit(0);
-                            }
-                        }
-                        _ => {}
-                    });
-                if let Some(ic) = app.default_window_icon().cloned() {
-                    tray_builder = tray_builder.icon(ic);
-                }
-                let _tray = tray_builder.build(app)?;
+                    }
+                    _ => {}
+                });
+            if let Some(ic) = app.default_window_icon().cloned() {
+                tray_builder = tray_builder.icon(ic);
             }
+            if lock_active {
+                tray_builder = tray_builder.tooltip("BOOM TEAM (protected)");
+            }
+            let _tray = tray_builder.build(app)?;
+
+            let tray_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    let state = tray_handle.state::<AppState>();
+                    let visible =
+                        state.vault.effective_lock_hash().is_some()
+                            || state.vault.get_policy().mode == "visible"
+                            || state.vault.get_kv("device_token").unwrap_or_default().is_empty();
+                    drop(state);
+                    if let Some(tray) = tray_handle.tray_by_id("main") {
+                        let _ = tray.set_visible(visible);
+                    }
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            });
 
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
@@ -153,8 +173,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::get_agent_snapshot,
             commands::get_sync_credentials,
+            commands::verify_admin_password,
             commands::toggle_pause,
-            commands::set_local_lock_password,
             commands::quit_with_password,
             commands::select_project_task,
             commands::submit_manual_time,

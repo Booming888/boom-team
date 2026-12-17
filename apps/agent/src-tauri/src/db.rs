@@ -18,44 +18,56 @@ pub fn hash_lock_password(plain: &str) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-pub fn sync_windows_lock_hash(hash: Option<&str>) {
+#[cfg(test)]
+mod tests {
+    use super::hash_lock_password;
+
+    #[test]
+    fn lock_hash_matches_dashboard_vector_and_trims_input() {
+        assert_eq!(
+            hash_lock_password("  secret phrase  "),
+            "4cd8fdf78493fc240d8cee5425abbf5efdbeb4166186f61b2ebcc698c39dd79a"
+        );
+        assert!(hash_lock_password("  ").is_empty());
+    }
+}
+
+/// Persist the lock hash in the same per-user registry view used by the NSIS uninstaller.
+pub fn sync_windows_lock_hash(hash: Option<&str>) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let clean = hash.map(str::trim).filter(|s| !s.is_empty());
-        if let Some(h) = clean {
-            let _ = std::process::Command::new("reg")
-                .args([
-                    "add",
-                    r"HKCU\Software\BOOMTECH\BOOMTEAM",
-                    "/v",
-                    "LockHash",
-                    "/t",
-                    "REG_SZ",
-                    "/d",
-                    h,
-                    "/f",
-                ])
-                .creation_flags(CREATE_NO_WINDOW)
-                .output();
-        } else {
-            let _ = std::process::Command::new("reg")
-                .args([
-                    "delete",
-                    r"HKCU\Software\BOOMTECH\BOOMTEAM",
-                    "/v",
-                    "LockHash",
-                    "/f",
-                ])
-                .creation_flags(CREATE_NO_WINDOW)
-                .output();
+        for (key, value) in [
+            (r"HKCU\Software\BOOMTEAM", "AdminPasswordHash"),
+            (r"HKCU\Software\BOOMTECH\BOOMTEAM", "LockHash"),
+        ] {
+            let mut command = std::process::Command::new("reg.exe");
+            command.creation_flags(CREATE_NO_WINDOW);
+            if let Some(h) = clean {
+                command.args(["add", key, "/v", value, "/t", "REG_SZ", "/d", h, "/f"]);
+            } else {
+                command.args(["delete", key, "/v", value, "/f"]);
+            }
+            let output = command.output().map_err(|e| e.to_string())?;
+            if !output.status.success() {
+                let error = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                let already_absent = clean.is_none()
+                    && (error.contains("unable to find")
+                        || error.contains("cannot find")
+                        || error.contains("not found"));
+                if !already_absent {
+                    return Err(error);
+                }
+            }
         }
     }
     #[cfg(not(windows))]
     {
         let _ = hash;
     }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -68,6 +80,8 @@ pub struct PolicyConfig {
     pub retention_days: i64,
     #[serde(default)]
     pub agent_lock_password_hash: Option<String>,
+    #[serde(default)]
+    pub has_agent_lock_password: bool,
 }
 
 impl Default for PolicyConfig {
@@ -79,6 +93,7 @@ impl Default for PolicyConfig {
             blur_enabled: false,
             retention_days: 90,
             agent_lock_password_hash: None,
+            has_agent_lock_password: false,
         }
     }
 }
@@ -456,7 +471,10 @@ pub fn spawn_vault() -> Result<VaultHandle, String> {
 
 fn apply_config_tx(conn: &mut Connection, payload: &serde_json::Value) -> Result<(), String> {
     let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let mut update_windows_lock_mirror = false;
+    let mut lock_hash_to_mirror = None;
     if let Some(policy) = payload.get("policy") {
+        update_windows_lock_mirror = true;
         tx.execute(
             "INSERT INTO kv_config(key, value) VALUES ('policy_json', ?1)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -469,16 +487,17 @@ fn apply_config_tx(conn: &mut Connection, payload: &serde_json::Value) -> Result
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
-        let local_hash: Option<String> = tx
-            .query_row(
-                "SELECT value FROM kv_config WHERE key = 'local_lock_hash'",
-                [],
-                |r| r.get::<_, String>(0),
+        if let Some(ref h) = policy_hash {
+            tx.execute(
+                "INSERT INTO kv_config(key, value) VALUES ('policy_lock_hash', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![h],
             )
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        sync_windows_lock_hash(policy_hash.as_deref().or(local_hash.as_deref()));
+            .map_err(|e| e.to_string())?;
+        } else {
+            let _ = tx.execute("DELETE FROM kv_config WHERE key = 'policy_lock_hash'", []);
+        }
+        lock_hash_to_mirror = policy_hash;
     }
     if let Some(projects) = payload.get("projects").and_then(|v| v.as_array()) {
         tx.execute("DELETE FROM projects", []).map_err(|e| e.to_string())?;
@@ -541,7 +560,11 @@ fn apply_config_tx(conn: &mut Connection, payload: &serde_json::Value) -> Result
             .map_err(|e| e.to_string())?;
         }
     }
-    tx.commit().map_err(|e| e.to_string())
+    tx.commit().map_err(|e| e.to_string())?;
+    if update_windows_lock_mirror {
+        sync_windows_lock_hash(lock_hash_to_mirror.as_deref())?;
+    }
+    Ok(())
 }
 
 fn prune_old_records(conn: &Connection, cutoff_ts: i64) -> Result<usize, String> {
@@ -601,9 +624,22 @@ impl VaultHandle {
         {
             return Some(h);
         }
-        self.get_kv("local_lock_hash")
+        if let Some(h) = self
+            .get_kv("policy_lock_hash")
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
+        {
+            return Some(h);
+        }
+        None
+    }
+
+    pub fn verify_admin_password(&self, password: &str) -> bool {
+        let Some(expected) = self.effective_lock_hash() else {
+            return true; // no lock configured
+        };
+        let candidate = password.trim();
+        !candidate.is_empty() && hash_lock_password(candidate) == expected
     }
 
     pub fn classify_activity(&self, process_name: Option<&str>, domain: Option<&str>) -> (i64, Option<String>) {

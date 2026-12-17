@@ -6,10 +6,7 @@ use tauri::{Manager, State};
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
-use crate::db::{
-    hash_lock_password, sync_windows_lock_hash, DbWriteCmd, ManualRequestRow, SyncDeltasPayload,
-    VaultHandle,
-};
+use crate::db::{DbWriteCmd, ManualRequestRow, SyncDeltasPayload, VaultHandle};
 use crate::tracker::LiveTrackerState;
 
 #[derive(Clone)]
@@ -124,17 +121,27 @@ pub fn get_sync_credentials(state: State<'_, AppState>) -> Result<SyncCredential
 }
 
 #[tauri::command]
+pub fn verify_admin_password(state: State<'_, AppState>, password: String) -> Result<bool, String> {
+    if state.vault.effective_lock_hash().is_none() {
+        return Ok(true);
+    }
+    if state.vault.verify_admin_password(&password) {
+        Ok(true)
+    } else {
+        Err("Incorrect manager password".into())
+    }
+}
+
+#[tauri::command]
 pub fn toggle_pause(state: State<'_, AppState>, password: Option<String>) -> Result<bool, String> {
     let currently_paused = {
         let st = state.live.read().unwrap();
         st.paused
     };
-    if !currently_paused {
-        if let Some(expected_hash) = state.vault.effective_lock_hash() {
-            let candidate = password.as_deref().unwrap_or("").trim();
-            if candidate.is_empty() || hash_lock_password(candidate) != expected_hash {
-                return Err("LOCKED_PASSWORD_REQUIRED".into());
-            }
+    if !currently_paused && state.vault.effective_lock_hash().is_some() {
+        let candidate = password.as_deref().unwrap_or("");
+        if !state.vault.verify_admin_password(candidate) {
+            return Err("LOCKED_PASSWORD_REQUIRED".into());
         }
     }
     let mut st = state.live.write().unwrap();
@@ -144,26 +151,14 @@ pub fn toggle_pause(state: State<'_, AppState>, password: Option<String>) -> Res
 }
 
 #[tauri::command]
-pub async fn set_local_lock_password(state: State<'_, AppState>, password: String) -> Result<(), String> {
-    let trimmed = password.trim();
-    if trimmed.is_empty() {
-        return Ok(());
-    }
-    let hashed = hash_lock_password(trimmed);
-    state.vault.set_kv("local_lock_hash", &hashed).await?;
-    sync_windows_lock_hash(Some(&hashed));
-    Ok(())
-}
-
-#[tauri::command]
 pub fn quit_with_password(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     password: Option<String>,
 ) -> Result<(), String> {
-    if let Some(expected_hash) = state.vault.effective_lock_hash() {
-        let candidate = password.as_deref().unwrap_or("").trim();
-        if candidate.is_empty() || hash_lock_password(candidate) != expected_hash {
+    if state.vault.effective_lock_hash().is_some() {
+        let candidate = password.as_deref().unwrap_or("");
+        if !state.vault.verify_admin_password(candidate) {
             return Err("Incorrect manager password".into());
         }
     }
@@ -257,9 +252,6 @@ async fn persist_pair_response(
     vault.set_kv("org_name", config["name"].as_str().unwrap_or("BOOM TEAM")).await?;
     vault.set_kv("employee_id", member["id"].as_str().unwrap_or_default()).await?;
     vault.set_kv("employee_name", member["displayName"].as_str().unwrap_or("Employee")).await?;
-    if let Some(upd) = config["updatedAt"].as_i64() {
-        vault.set_kv("org_cfg_updated_at", &upd.to_string()).await?;
-    }
     register_windows_autostart();
 
     let (ack, rx) = oneshot::channel();
@@ -272,6 +264,9 @@ async fn persist_pair_response(
         .await
         .map_err(|e| e.to_string())?;
     rx.await.map_err(|e| e.to_string())??;
+    if let Some(upd) = config["updatedAt"].as_i64() {
+        vault.set_kv("org_cfg_updated_at", &upd.to_string()).await?;
+    }
     Ok(())
 }
 
@@ -410,7 +405,9 @@ pub fn hide_setup_window(app: tauri::AppHandle, state: State<'_, AppState>) {
         let _ = w.hide();
     }
     let mode = state.vault.get_policy().mode;
-    if mode != "visible" {
+    // Keep tray visible when a manager lock is active so Quit stays password-gated
+    let lock_active = state.vault.effective_lock_hash().is_some();
+    if mode != "visible" && !lock_active {
         if let Some(tray) = app.tray_by_id("main") {
             let _ = tray.set_visible(false);
         }

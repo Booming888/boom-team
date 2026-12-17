@@ -1,4 +1,5 @@
 use std::time::Duration;
+use crate::db::VaultHandle;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -67,7 +68,7 @@ fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
 }
 
 /// Silently checks GitHub Releases every 6 hours and installs newer Windows releases automatically.
-pub fn spawn_auto_updater_loop() {
+pub fn spawn_auto_updater_loop(vault: VaultHandle) {
     tokio::spawn(async move {
         // Initial delay so startup & pairing complete smoothly first
         tokio::time::sleep(Duration::from_secs(45)).await;
@@ -75,6 +76,12 @@ pub fn spawn_auto_updater_loop() {
 
         loop {
             ensure_windows_autostart();
+            // The updater replaces the process without an interactive password prompt.
+            // Defer automatic updates while manager protection is active.
+            if vault.effective_lock_hash().is_some() {
+                tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+                continue;
+            }
             #[cfg(windows)]
             {
                 let client = crate::commands::build_http_client();

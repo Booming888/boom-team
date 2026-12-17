@@ -58,6 +58,6 @@ jobs:
           projectPath: apps/agent
           tagName: ${{ github.ref_name }}
           releaseName: "BOOM TEAM Agent ${{ github.ref_name }}"
-          releaseBody: "Cross-platform BOOM TEAM (by BOOM TECH) installers (Windows .exe/.msi, macOS .dmg, Linux .deb/.AppImage)."
+          releaseBody: "Cross-platform BOOM TEAM (by BOOM TECH) installers (Windows NSIS .exe, macOS .dmg, Linux .deb/.AppImage)."
           releaseDraft: false
-          args: ${{ matrix.os == 'macos-latest' && '--target universal-apple-darwin' || '' }}
+          args: ${{ matrix.os == 'windows-latest' && '--bundles nsis' || matrix.os == 'macos-latest' && '--target universal-apple-darwin' || '' }}

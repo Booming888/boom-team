@@ -1,6 +1,6 @@
-import { OrgConfig } from "@pulselite/protocol";
+import { normalizeTrackingPolicy, OrgConfig } from "@pulselite/protocol";
 import { applyOrgConfigToVault, db } from "./db";
-import { webrtcSync } from "./webrtcSync";
+import { OrgConfigBroadcastResult, webrtcSync } from "./webrtcSync";
 
 export const DEFAULT_API_BASE_URL =
   process.env.NEXT_PUBLIC_SIGNALING_URL || "https://pulselite-web.pages.dev";
@@ -15,7 +15,7 @@ export function resolveApiBaseUrl(signalingUrl?: string | null): string {
 
 export async function pullRemoteOrgConfig(): Promise<OrgConfig | null> {
   const session = await db.sessions.get("active");
-  if (!session?.signalingUrl || !session?.token || session.token === "sim-jwt-token") {
+  if (!session?.token || session.token === "sim-jwt-token") {
     return null;
   }
   const baseUrl = resolveApiBaseUrl(session.signalingUrl);
@@ -31,9 +31,14 @@ export async function pullRemoteOrgConfig(): Promise<OrgConfig | null> {
   return json.config;
 }
 
-export async function pushCurrentVaultConfigToRemote(): Promise<{
+export async function pushCurrentVaultConfigToRemote(options?: {
+  agentLockPassword?: string | null;
+  clearAgentLockPassword?: boolean;
+}): Promise<{
   ok: boolean;
   error?: string;
+  config?: OrgConfig;
+  agentPush?: OrgConfigBroadcastResult;
 }> {
   const [session, members, projects, tasks, appRules] = await Promise.all([
     db.sessions.get("active"),
@@ -44,11 +49,18 @@ export async function pushCurrentVaultConfigToRemote(): Promise<{
   ]);
   if (!session) return { ok: false, error: "No active session" };
 
-  // Also notify any currently connected WebRTC agents
-  await webrtcSync.broadcastOrgConfig();
+  const normalizedPolicy = normalizeTrackingPolicy(session.policy);
 
-  if (!session.signalingUrl || !session.token || session.token === "sim-jwt-token") {
-    return { ok: true };
+  // Also notify any currently connected WebRTC agents (include latest policy hash)
+  if (
+    !session.policy.agentLockPasswordHash ||
+    session.policy.hasAgentLockPassword !== normalizedPolicy.hasAgentLockPassword
+  ) {
+    await db.sessions.update("active", { policy: normalizedPolicy });
+  }
+
+  if (!session.token || session.token === "sim-jwt-token") {
+    return { ok: false, error: "No authenticated cloud session is available" };
   }
 
   try {
@@ -66,7 +78,9 @@ export async function pushCurrentVaultConfigToRemote(): Promise<{
         onboardingStep: session.onboardingStep ?? (session.setupCompleted ? 4 : 1),
         onboardingCompletedAt: session.onboardingCompletedAt ?? null,
         rulesVersion: session.rulesVersion ?? 1,
-        policy: session.policy,
+        policy: normalizedPolicy,
+        ...(options?.clearAgentLockPassword ? { clearAgentLockPassword: true } : {}),
+        ...(options?.agentLockPassword ? { agentLockPassword: options.agentLockPassword } : {}),
         teams: session.teams ?? [{ id: "default", name: "Core Team" }],
         members,
         projects,
@@ -74,11 +88,23 @@ export async function pushCurrentVaultConfigToRemote(): Promise<{
         appRules,
       }),
     });
-    const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      error?: string;
+      config?: OrgConfig;
+    };
     if (!res.ok || !json.ok) {
       return { ok: false, error: json.error || `HTTP ${res.status}` };
     }
-    return { ok: true };
+    if (json.config) {
+      const latestSelf =
+        json.config.members.find((m) => m.id === session.currentUser.id) ?? session.currentUser;
+      await applyOrgConfigToVault(json.config, session.token, latestSelf, baseUrl);
+    }
+    const agentPush = await webrtcSync.broadcastOrgConfig(
+      Boolean(options?.agentLockPassword || options?.clearAgentLockPassword)
+    );
+    return { ok: true, config: json.config, agentPush };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "Network error" };
   }

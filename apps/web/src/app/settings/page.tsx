@@ -26,6 +26,7 @@ import {
   formatHms,
   hashAgentLockPassword,
   matchAppRule,
+  normalizeTrackingPolicy,
   reclassifyAllStoredIntervals,
   UnclassifiedItem,
 } from "@/lib/db";
@@ -37,9 +38,9 @@ import {
   saveDriveByosConfig,
 } from "@/lib/driveByos";
 import { useI18n } from "@/lib/i18n";
-import { pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
+import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
+import { persistDemoLockHash } from "@/lib/demoSandbox";
 import { useTelemetryData } from "@/lib/useTelemetryData";
-import { webrtcSync } from "@/lib/webrtcSync";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 type SettingsTab = "rules" | "policy" | "backup" | "roles";
@@ -98,6 +99,26 @@ export default function SettingsPage() {
     }
   }, [session]);
 
+  // Reconcile durable remote policy (incl. lock flag) after refresh / navigation
+  useEffect(() => {
+    if (simulatorActive || !session?.token || session.token === "sim-jwt-token") return;
+    let cancelled = false;
+    void (async () => {
+      const remote = await pullRemoteOrgConfig();
+      if (!cancelled && remote) await refreshVault();
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // intentionally once on mount / when auth identity changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [simulatorActive, session?.orgId, session?.token]);
+
+  const lockPasswordActive = Boolean(
+    (session?.policy?.hasAgentLockPassword || session?.policy?.agentLockPasswordHash) &&
+      !clearLockPassword
+  );
+
   const appRules = loadedRules;
   const unclassified = useMemo(
     () => findUnclassifiedItems(intervals, appRules),
@@ -131,7 +152,6 @@ export default function SettingsPage() {
     }
     const reclass = await reclassifyAllStoredIntervals(updatedRules);
     await pushCurrentVaultConfigToRemote();
-    await webrtcSync.broadcastOrgConfig();
     await refreshVault();
     const msg = `${actionLabel} (Rules v${nextVer} · Reclassified ${reclass.updatedCount} intervals automatically).`;
     setStatusMsg(msg);
@@ -140,13 +160,24 @@ export default function SettingsPage() {
 
   async function savePolicy() {
     if (!session) return;
+    const plainLock = lockPasswordInput.trim();
+    if (plainLock.length > 256) {
+      const msg = tx(
+        "Manager password must be 256 characters or fewer.",
+        "管理密码不能超过 256 个字符。",
+        "管理密碼不得超過 256 個字元。"
+      );
+      setStatusMsg(msg);
+      pushToast(msg, "warning");
+      return;
+    }
     let nextLockHash = session.policy.agentLockPasswordHash ?? null;
     if (clearLockPassword) {
       nextLockHash = null;
-    } else if (lockPasswordInput.trim()) {
-      nextLockHash = await hashAgentLockPassword(lockPasswordInput.trim());
+    } else if (plainLock) {
+      nextLockHash = await hashAgentLockPassword(plainLock);
     }
-    const nextPolicy = {
+    const nextPolicy = normalizeTrackingPolicy({
       ...session.policy,
       mode,
       idleThresholdSec: idleSec,
@@ -154,9 +185,11 @@ export default function SettingsPage() {
       blurEnabled,
       retentionDays,
       agentLockPasswordHash: nextLockHash,
-    };
+      hasAgentLockPassword: Boolean(nextLockHash),
+    });
     if (simulatorActive && demoSandbox) {
       demoSandbox.session.policy = nextPolicy;
+      persistDemoLockHash(nextLockHash);
       setLockPasswordInput("");
       setClearLockPassword(false);
       bumpDemoVersion();
@@ -165,19 +198,44 @@ export default function SettingsPage() {
       pushToast(msg, "success");
       return;
     }
-    await db.sessions.update("active", { policy: nextPolicy });
+    const shouldClearLock = clearLockPassword;
+    await db.sessions.put({ ...session, policy: nextPolicy });
     setLockPasswordInput("");
     setClearLockPassword(false);
-    await pushCurrentVaultConfigToRemote();
-    await webrtcSync.broadcastOrgConfig();
+    const pushRes = await pushCurrentVaultConfigToRemote({
+      agentLockPassword: plainLock && !shouldClearLock ? plainLock : undefined,
+      clearAgentLockPassword: shouldClearLock || undefined,
+    });
+    if (!pushRes.ok) {
+      const remote = await pullRemoteOrgConfig();
+      if (!remote) {
+        await db.sessions.put({ ...session, policy: session.policy });
+      }
+      await refreshVault();
+      const msg = tx(
+        `Saved locally, but cloud sync failed: ${pushRes.error || "unknown error"}`,
+        `已保存到本地，但云端同步失败：${pushRes.error || "未知错误"}`,
+        `已儲存到本地，但雲端同步失敗：${pushRes.error || "未知錯誤"}`
+      );
+      setStatusMsg(msg);
+      pushToast(msg, "warning");
+      return;
+    }
     await refreshVault();
-    const msg = tx(
-      "Tracking rules saved and pushed to connected computers.",
-      "追踪策略已保存并同步至所有已连接员工电脑。",
-      "追蹤策略已儲存並同步至所有已連線員工電腦。"
-    );
+    const agentsNotConfirmed = (pushRes.agentPush?.failed ?? 0) > 0;
+    const msg = agentsNotConfirmed
+      ? tx(
+          "Policy saved to the cloud, but one or more connected computers did not confirm it. They will retry on the next sync.",
+          "策略已保存到云端，但部分已连接电脑未确认接收，将在下次同步时重试。",
+          "策略已儲存至雲端，但部分已連線電腦未確認接收，將於下次同步時重試。"
+        )
+      : tx(
+          "Tracking rules saved and pushed to connected computers.",
+          "追踪策略已保存并同步至所有已连接员工电脑。",
+          "追蹤策略已儲存並同步至所有已連線員工電腦。"
+        );
     setStatusMsg(msg);
-    pushToast(msg, "success");
+    pushToast(msg, agentsNotConfirmed ? "warning" : "success");
   }
 
   async function updateMemberRole(member: OrgMember, role: Role) {
@@ -745,13 +803,13 @@ export default function SettingsPage() {
                   </span>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                      session?.policy?.agentLockPasswordHash && !clearLockPassword
+                      lockPasswordActive
                         ? "bg-[#DCFCE7] text-emerald-800"
                         : "bg-zinc-200 text-zinc-700"
                     }`}
                   >
-                    {session?.policy?.agentLockPasswordHash && !clearLockPassword
-                      ? tx("Password Lock Active", "密码保护已开启", "密碼保護已開啟")
+                    {lockPasswordActive
+                      ? tx("Password Lock Active", "已设置", "已設定")
                       : tx("Not Set", "未设置", "未設定")}
                   </span>
                 </div>
@@ -766,6 +824,7 @@ export default function SettingsPage() {
                   <input
                     type="password"
                     autoComplete="new-password"
+                    maxLength={256}
                     value={lockPasswordInput}
                     onChange={(e) => {
                       setLockPasswordInput(e.target.value);
@@ -773,13 +832,13 @@ export default function SettingsPage() {
                     }}
                     data-testid="policy-lock-password-input"
                     placeholder={
-                      session?.policy?.agentLockPasswordHash
+                      lockPasswordActive || session?.policy?.agentLockPasswordHash
                         ? tx("Enter new password to change...", "输入新密码以修改...", "輸入新密碼以修改...")
                         : tx("Set manager lock password (e.g. 6+ chars)...", "设置管理密码（建议 6 位以上）...", "設定管理密碼（建議 6 位以上）...")
                     }
                     className="flex-1 min-h-[44px] sm:min-h-[38px] px-3 py-2 border border-[#E5E7EB] rounded-xl sm:rounded-lg bg-white text-base sm:text-xs"
                   />
-                  {session?.policy?.agentLockPasswordHash && (
+                  {(lockPasswordActive || session?.policy?.agentLockPasswordHash) && (
                     <button
                       type="button"
                       onClick={() => {

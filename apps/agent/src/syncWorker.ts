@@ -223,7 +223,19 @@ class AgentSyncWorker {
     }
 
     if (msg.action === "PUSH_ORG_CONFIG") {
-      await invoke("apply_org_config", { configPayload: msg });
+      try {
+        await invoke("apply_org_config", { configPayload: msg });
+        dc.send(JSON.stringify({ reqId: msg.reqId, action: "PUSH_ORG_CONFIG_ACK", ok: true }));
+      } catch (error) {
+        dc.send(
+          JSON.stringify({
+            reqId: msg.reqId,
+            action: "PUSH_ORG_CONFIG_ACK",
+            ok: false,
+            error: String(error),
+          })
+        );
+      }
     }
   }
 }

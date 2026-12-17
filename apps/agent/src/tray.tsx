@@ -45,7 +45,6 @@ function TrayApp() {
   const [snap, setSnap] = useState<AgentSnapshot | null>(null);
   const [pairCode, setPairCode] = useState("");
   const [pairEmpId, setPairEmpId] = useState("");
-  const [installLockPass, setInstallLockPass] = useState("");
   const [pairing, setPairing] = useState(false);
   const [pairSuccessMsg, setPairSuccessMsg] = useState("");
   const signalingUrl = "https://pulselite-web.pages.dev";
@@ -147,9 +146,6 @@ function TrayApp() {
             member: body.member,
             config: body.config,
           });
-          if (installLockPass.trim()) {
-            await invoke("set_local_lock_password", { password: installLockPass.trim() });
-          }
           setPairSuccessMsg(
             tx(
               "Connected! Moving to silent background tracking...",
@@ -172,9 +168,6 @@ function TrayApp() {
         inviteCode: companyCode,
         email: empIdentifier,
       });
-      if (installLockPass.trim()) {
-        await invoke("set_local_lock_password", { password: installLockPass.trim() });
-      }
       setPairSuccessMsg(
         tx(
           "Connected! Moving to silent background tracking...",
@@ -216,6 +209,7 @@ function TrayApp() {
     e.preventDefault();
     setUnlockErr("");
     try {
+      await invoke("verify_admin_password", { password: unlockInput });
       if (unlockAction === "pause") {
         await invoke("toggle_pause", { password: unlockInput });
         setUnlockAction(null);
@@ -370,14 +364,6 @@ function TrayApp() {
             maxLength={64}
             style={{ padding: 8, fontSize: 12, borderRadius: 6, border: "1px solid #E4E4E7", fontFamily: "monospace" }}
             required
-          />
-          <input
-            type="password"
-            value={installLockPass}
-            onChange={(e) => setInstallLockPass(e.target.value)}
-            placeholder={tx("Manager Lock Password (optional, anti-uninstall)", "管理锁定密码（选填，防员工卸载/关闭）", "管理鎖定密碼（選填，防員工解除安裝/關閉）")}
-            maxLength={64}
-            style={{ padding: 8, fontSize: 12, borderRadius: 6, border: "1px solid #E4E4E7" }}
           />
           {pairSuccessMsg && (
             <div style={{ fontSize: 11, color: "#15803D", fontWeight: 700 }}>{pairSuccessMsg}</div>

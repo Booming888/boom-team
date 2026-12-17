@@ -193,6 +193,7 @@ export default function OnboardingPage() {
         screenshotIntervalSec: shotSec,
         blurEnabled,
         agentLockPasswordHash: nextLockHash,
+        hasAgentLockPassword: Boolean(nextLockHash),
       };
       await persistOnboardingState({
         orgName: cleanName,
