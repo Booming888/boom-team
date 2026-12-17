@@ -36,9 +36,9 @@ import { getTrialStatus, GUMROAD_CHECKOUT_URL } from "@/lib/subscription";
 import { useWorkspace } from "@/lib/workspaceContext";
 
 const WINDOWS_EXE_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.5/BOOM-TEAM_1.1.5_x64-setup.exe";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.6/BOOM-TEAM_1.1.6_x64-setup.exe";
 const MAC_DMG_URL =
-  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.5/BOOM-TEAM_1.1.5_universal.dmg";
+  "https://github.com/Booming888/boom-team/releases/download/agent-v1.1.6/BOOM-TEAM_1.1.6_universal.dmg";
 
 const TEAM_SIZE_PRESETS = [3, 5, 10, 25, 50];
 
@@ -407,8 +407,8 @@ export default function OnboardingPage() {
     const deepLink = `boomteam://pair?company=${encodeURIComponent(companyId)}&emp=${encodeURIComponent(empCode)}`;
     const txt = [
       `Hi ${m.displayName} — please install BOOM TEAM Desktop Tracker for ${orgName}:`,
-      `• Windows installer (v1.1.5): ${WINDOWS_EXE_URL}`,
-      `• macOS installer (v1.1.5): ${MAC_DMG_URL}`,
+      `• Windows installer (v1.1.6): ${WINDOWS_EXE_URL}`,
+      `• macOS installer (v1.1.6): ${MAC_DMG_URL}`,
       `• Enter Company Account ID: ${companyId}  |  Employee ID: ${empCode}`,
       `• Or 1-Click Connect after install: ${deepLink}`,
     ].join("\n");
@@ -738,13 +738,13 @@ export default function OnboardingPage() {
               <div className="flex items-start justify-between flex-wrap gap-3">
                 <div>
                   <h2 className="text-base font-black text-[#09090B]">
-                    {tx("Step 2: Add Employees & Install Desktop Tracker (v1.1.5)", "第 2 步：添加员工编号并安装桌面客户端 (v1.1.5)", "第 2 步：新增員工編號並安裝桌面客戶端 (v1.1.5)")}
+                    {tx("Step 2: Add Employees & Install Desktop Tracker (v1.1.6)", "第 2 步：添加员工编号并安装桌面客户端 (v1.1.6)", "第 2 步：新增員工編號並安裝桌面客戶端 (v1.1.6)")}
                   </h2>
                   <p className="text-xs text-zinc-500 mt-1">
                     {tx(
-                      "Assign each employee an Employee ID (work email optional), then download BOOM TEAM v1.1.5 or copy their 1-click invite kit.",
-                      "为每位员工分配编号（邮箱选填），然后下载 v1.1.5 客户端或复制专属一键配对指引发送给员工。",
-                      "為每位員工分配編號（信箱選填），然後下載 v1.1.5 客戶端或複製專屬一鍵配對指引傳送給員工。"
+                      "Assign each employee an Employee ID (work email optional), then download BOOM TEAM v1.1.6 or copy their 1-click invite kit.",
+                      "为每位员工分配编号（邮箱选填），然后下载 v1.1.6 客户端或复制专属一键配对指引发送给员工。",
+                      "為每位員工分配編號（信箱選填），然後下載 v1.1.6 客戶端或複製專屬一鍵配對指引傳送給員工。"
                     )}
                   </p>
                 </div>

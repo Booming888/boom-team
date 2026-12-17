@@ -1302,7 +1302,7 @@ export default function DashboardPage() {
                                         {p?.agentVersion && (
                                           <span
                                             className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${
-                                              compareSemver(p.agentVersion, "1.1.4") >= 0
+                                              compareSemver(p.agentVersion, "1.1.6") >= 0
                                                 ? "bg-[#DCFCE7] text-emerald-800"
                                                 : "bg-[#FEF3C7] text-amber-800"
                                             }`}

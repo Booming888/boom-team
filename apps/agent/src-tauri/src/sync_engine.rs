@@ -12,8 +12,12 @@ pub fn spawn_sync_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTrackerSta
         let mut fast_drain = false;
         let mut last_state_idle = false;
         let mut backoff_ms: u64 = 0;
+        let mut first_run = true;
         loop {
-            let sleep_ms = if backoff_ms > 0 {
+            let sleep_ms = if first_run {
+                first_run = false;
+                3_000 // Immediate boot sync to pull latest org policy & lock password hash
+            } else if backoff_ms > 0 {
                 backoff_ms
             } else if fast_drain {
                 500

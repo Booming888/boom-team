@@ -796,7 +796,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     if (!rawOrg) {
       return respond({ ok: false, error: "Organization missing." }, 404);
     }
-    const config = OrgConfigSchema.parse(JSON.parse(rawOrg));
+    const config = withNormalizedPolicy(OrgConfigSchema.parse(JSON.parse(rawOrg)));
 
     const member = config.members.find(
       (m) =>
@@ -832,6 +832,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     member.deviceId = deviceId;
     config.updatedAt = now;
     await env.ORG_CONFIG_KV.put(orgKvKey(orgId), JSON.stringify(config));
+    setCachedOrgConfig(env, config);
 
     const token = await signJwt(
       {

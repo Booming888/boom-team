@@ -367,7 +367,7 @@ export function buildDemoSandbox(): DemoSandboxData {
       currentTitle: p.liveTitle,
       currentUrl: p.liveDom ? `https://${p.liveDom}/workspace` : null,
       idleSec: p.liveState === "idle" ? 420 : 6,
-      agentVersion: "1.1.4",
+      agentVersion: "1.1.6",
       projectId: p.slots[0]?.proj ?? null,
       todayActiveSec: todayTotal,
       lastSeenAt: nowSec,

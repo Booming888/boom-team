@@ -766,7 +766,7 @@ export function EmployeePulseCard({
           {peer?.agentVersion && (
             <span
               className={`px-1.5 py-0.5 rounded-md font-mono text-[10px] font-bold ${
-                compareSemver(peer.agentVersion, "1.1.4") >= 0
+                compareSemver(peer.agentVersion, "1.1.6") >= 0
                   ? "bg-[#DCFCE7] text-[#15803D]"
                   : "bg-[#FEF3C7] text-[#92400E]"
               }`}

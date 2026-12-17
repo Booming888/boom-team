@@ -110,8 +110,6 @@ export default function SettingsPage() {
     return () => {
       cancelled = true;
     };
-    // intentionally once on mount / when auth identity changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [simulatorActive, session?.orgId, session?.token]);
 
   const lockPasswordActive = Boolean(

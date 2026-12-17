@@ -32,7 +32,7 @@ mod tests {
     }
 }
 
-/// Persist the lock hash in the same per-user registry view used by the NSIS uninstaller.
+/// Persist the lock hash in HKCU registry + local/ProgramData files used by the NSIS uninstaller.
 pub fn sync_windows_lock_hash(hash: Option<&str>) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -60,6 +60,31 @@ pub fn sync_windows_lock_hash(hash: Option<&str>) -> Result<(), String> {
                 if !already_absent {
                     return Err(error);
                 }
+            }
+        }
+
+        // Mirror to file-based stores so deleting HKCU keys or running uninstaller elevated
+        // under a different admin account still enforces the manager password lock.
+        let mut lock_files: Vec<PathBuf> = Vec::new();
+        if let Some(home) = dirs::home_dir() {
+            lock_files.push(home.join(".pulselite").join("admin_lock.hash"));
+        }
+        if let Ok(program_data) = std::env::var("ProgramData") {
+            let trimmed = program_data.trim();
+            if !trimmed.is_empty() {
+                lock_files.push(PathBuf::from(trimmed).join("BOOMTEAM").join("admin_lock.hash"));
+            }
+        }
+        for file_path in lock_files {
+            if let Some(h) = clean {
+                if let Some(parent) = file_path.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                if let Err(err) = fs::write(&file_path, h) {
+                    eprintln!("Could not mirror admin lock hash to {}: {err}", file_path.display());
+                }
+            } else if file_path.exists() {
+                let _ = fs::remove_file(&file_path);
             }
         }
     }
