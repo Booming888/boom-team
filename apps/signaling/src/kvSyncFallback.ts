@@ -9,11 +9,14 @@ import type { Env } from "./env.js";
 
 const KV_FALLBACK_TTL_SEC = 7 * 86400;
 const KV_READ_CACHE_MS = 20_000;
-const PRESENCE_ONLY_WRITE_COOLDOWN_SEC = 90;
-const DO_SNAPSHOT_MIRROR_COOLDOWN_SEC = 900; // Mirror healthy DO snapshots to KV at most once per 15 min (<96 KV writes/day)
+const INTERVAL_KV_WRITE_COOLDOWN_SEC = 360; // At most 1 KV write per 6 min for routine heartbeats (<140 writes/day)
+const SCREENSHOT_KV_WRITE_COOLDOWN_SEC = 120; // Prioritize persisting new screenshots (<120 writes/day)
+const DO_SNAPSHOT_MIRROR_COOLDOWN_SEC = 1800; // Mirror healthy DO presence to KV at most once per 30 min
+const KV_QUOTA_BACKOFF_MS = 180_000;
 const ONLINE_WINDOW_SEC = 360;
 const MAX_FALLBACK_INTERVALS = 3000;
-const MAX_FALLBACK_SHOTS = 60;
+const MAX_FALLBACK_SHOTS = 180;
+const MAX_FALLBACK_SHOTS_PER_EMPLOYEE = 36;
 const MAX_FALLBACK_MANUAL = 100;
 
 interface StoredFallbackPresence {
@@ -63,15 +66,24 @@ interface IsolateFallbackEntry {
 
 const isolateFallbackCache = new Map<string, IsolateFallbackEntry>();
 let doDurationCircuitOpenUntilMs = 0;
+let kvWriteBlockedUntilMs = 0;
 const DO_CIRCUIT_COOLDOWN_MS = 5 * 60 * 1000;
 
 export function isDoCircuitOpen(): boolean {
   return Date.now() < doDurationCircuitOpenUntilMs;
 }
 
+export function resetFallbackCircuitsForTest(clearCache = false): void {
+  doDurationCircuitOpenUntilMs = 0;
+  kvWriteBlockedUntilMs = 0;
+  if (clearCache) {
+    isolateFallbackCache.clear();
+  }
+}
+
 export function tripDoCircuitIfQuotaError(err: unknown): void {
   const msg = err instanceof Error ? err.message : String(err);
-  if (/exceeded allowed|quota|free tier|overloaded/i.test(msg)) {
+  if (/exceeded allowed|quota|free tier|overloaded|rows_written|rows written/i.test(msg)) {
     doDurationCircuitOpenUntilMs = Date.now() + DO_CIRCUIT_COOLDOWN_MS;
   }
 }
@@ -91,6 +103,44 @@ function emptyStore(): OrgFallbackStore {
     screenshots: [],
     manualRequests: [],
   };
+}
+
+/**
+ * Generates a wall-clock-anchored monotonic sequence ID (`<= 1.8e12 << Number.MAX_SAFE_INTEGER`)
+ * so even a cold Worker isolate hydrating an older throttled KV snapshot always assigns a sequence
+ * strictly greater than any cursor a browser received from another edge isolate!
+ */
+function nextFallbackSeq(prevSeq: number): number {
+  return Math.max((Number(prevSeq) || 0) + 1, Date.now());
+}
+
+function pruneScreenshotsFairly(shots: SequencedScreenshot[]): SequencedScreenshot[] {
+  if (shots.length <= MAX_FALLBACK_SHOTS) {
+    const counts = new Map<string, number>();
+    let anyOverPerEmp = false;
+    for (const s of shots) {
+      const c = (counts.get(s.employeeId) ?? 0) + 1;
+      counts.set(s.employeeId, c);
+      if (c > MAX_FALLBACK_SHOTS_PER_EMPLOYEE) {
+        anyOverPerEmp = true;
+        break;
+      }
+    }
+    if (!anyOverPerEmp) return shots;
+  }
+
+  // Keep newest MAX_FALLBACK_SHOTS_PER_EMPLOYEE per employee first so one busy workstation never evicts teammates
+  const newestFirst = [...shots].sort((a, b) => b.capturedAt - a.capturedAt || b.seq - a.seq);
+  const perEmpCount = new Map<string, number>();
+  const kept: SequencedScreenshot[] = [];
+  for (const s of newestFirst) {
+    const used = perEmpCount.get(s.employeeId) ?? 0;
+    if (used >= MAX_FALLBACK_SHOTS_PER_EMPLOYEE) continue;
+    perEmpCount.set(s.employeeId, used + 1);
+    kept.push(s);
+    if (kept.length >= MAX_FALLBACK_SHOTS) break;
+  }
+  return kept.sort((a, b) => a.seq - b.seq);
 }
 
 async function loadFallbackStore(env: Env, orgId: string): Promise<OrgFallbackStore> {
@@ -114,8 +164,19 @@ async function loadFallbackStore(env: Env, orgId: string): Promise<OrgFallbackSt
         screenshots: Array.isArray(parsed.screenshots) ? parsed.screenshots : [],
         manualRequests: Array.isArray(parsed.manualRequests) ? parsed.manualRequests : [],
       };
-      // Merge any newer in-memory presence/sequences if isolate already had fresher state
-      if (cached && cached.store.ivSeq >= hydrated.ivSeq && cached.store.shotSeq >= hydrated.shotSeq) {
+      // Preserve fresher in-memory isolate state if this isolate already ingested newer deltas
+      if (
+        cached &&
+        cached.store.ivSeq >= hydrated.ivSeq &&
+        cached.store.shotSeq >= hydrated.shotSeq &&
+        cached.store.manualSeq >= hydrated.manualSeq
+      ) {
+        for (const [empId, hydPres] of Object.entries(hydrated.presence)) {
+          const curPres = cached.store.presence[empId];
+          if (!curPres || hydPres.lastSeenAt > curPres.lastSeenAt) {
+            cached.store.presence[empId] = hydPres;
+          }
+        }
         cached.loadedAtMs = nowMs;
         return cached.store;
       }
@@ -135,20 +196,34 @@ async function persistFallbackStore(
   env: Env,
   orgId: string,
   store: OrgFallbackStore,
-  forceWrite: boolean
-): Promise<void> {
-  const nowSec = Math.floor(Date.now() / 1000);
-  isolateFallbackCache.set(orgId, { store, loadedAtMs: Date.now() });
-  if (!forceWrite && nowSec - store.lastKvWriteAt < PRESENCE_ONLY_WRITE_COOLDOWN_SEC) {
-    return;
+  writeKind: "presence" | "interval" | "evidence"
+): Promise<{ persisted: boolean; quotaBlocked: boolean }> {
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  isolateFallbackCache.set(orgId, { store, loadedAtMs: nowMs });
+
+  if (nowMs < kvWriteBlockedUntilMs) {
+    return { persisted: false, quotaBlocked: true };
   }
+
+  const cooldownSec =
+    writeKind === "evidence" ? SCREENSHOT_KV_WRITE_COOLDOWN_SEC : INTERVAL_KV_WRITE_COOLDOWN_SEC;
+
+  if (store.lastKvWriteAt > 0 && nowSec - store.lastKvWriteAt < cooldownSec) {
+    return { persisted: true, quotaBlocked: false };
+  }
+
+  const prevWriteAt = store.lastKvWriteAt;
   store.lastKvWriteAt = nowSec;
   try {
     await env.ORG_CONFIG_KV.put(fallbackKvKey(orgId), JSON.stringify(store), {
       expirationTtl: KV_FALLBACK_TTL_SEC,
     });
+    return { persisted: true, quotaBlocked: false };
   } catch {
-    // Keep serving from isolate RAM even if KV write quota is temporarily saturated
+    store.lastKvWriteAt = prevWriteAt;
+    kvWriteBlockedUntilMs = Date.now() + KV_QUOTA_BACKOFF_MS;
+    return { persisted: false, quotaBlocked: true };
   }
 }
 
@@ -200,11 +275,29 @@ export interface AgentSyncFallbackPayload {
   }>;
 }
 
+export type AgentSyncFallbackResult =
+  | {
+      ok: true;
+      status: 200;
+      syncedAt: number;
+      dataVersion: number;
+      relay: "kv_fallback";
+      ackThumbnails: true;
+    }
+  | {
+      ok: false;
+      status: 503;
+      transientQuota: true;
+      ackThumbnails: false;
+      error: string;
+      relay: "kv_fallback_ram";
+    };
+
 export async function handleAgentSyncKvFallback(
   env: Env,
   claims: JwtClaims,
   payload: AgentSyncFallbackPayload
-): Promise<{ ok: true; syncedAt: number; dataVersion: number; relay: "kv_fallback" }> {
+): Promise<AgentSyncFallbackResult> {
   const store = await loadFallbackStore(env, claims.orgId);
   const now = Math.floor(Date.now() / 1000);
   const pres = payload.presence ?? {};
@@ -236,7 +329,8 @@ export async function handleAgentSyncKvFallback(
     lastSeenAt: now,
   };
 
-  let hasTelemetryDelta = !prevPres || prevPres.state !== validState;
+  let writeKind: "presence" | "interval" | "evidence" = "presence";
+  let hasNewThumbnails = false;
 
   if (Array.isArray(payload.intervals) && payload.intervals.length > 0) {
     const byKey = new Map<string, number>();
@@ -254,8 +348,8 @@ export async function handleAgentSyncKvFallback(
           : "active";
       const rawScore = Number(iv[5]);
       const score: 1 | 0 | -1 = rawScore > 0 ? 1 : rawScore < 0 ? -1 : 0;
-      store.ivSeq += 1;
-      hasTelemetryDelta = true;
+      store.ivSeq = nextFallbackSeq(store.ivSeq);
+      writeKind = "interval";
 
       const entry: SequencedInterval = {
         employeeId: claims.sub,
@@ -288,13 +382,16 @@ export async function handleAgentSyncKvFallback(
     }
   }
 
-  if (Array.isArray(payload.thumbnails) && payload.thumbnails.length > 0) {
+  const incomingThumbCount = Array.isArray(payload.thumbnails) ? payload.thumbnails.length : 0;
+  if (incomingThumbCount > 0 && Array.isArray(payload.thumbnails)) {
     const existingIds = new Set(store.screenshots.map((s) => s.id));
     for (const sh of payload.thumbnails) {
-      if (!sh.id || existingIds.has(sh.id)) continue;
+      if (!sh.id) continue;
+      hasNewThumbnails = true;
+      writeKind = "evidence";
+      if (existingIds.has(sh.id)) continue;
       existingIds.add(sh.id);
-      store.shotSeq += 1;
-      hasTelemetryDelta = true;
+      store.shotSeq = nextFallbackSeq(store.shotSeq);
       store.screenshots.push({
         id: sh.id,
         employeeId: claims.sub,
@@ -306,16 +403,14 @@ export async function handleAgentSyncKvFallback(
         seq: store.shotSeq,
       });
     }
-    if (store.screenshots.length > MAX_FALLBACK_SHOTS) {
-      store.screenshots = store.screenshots.slice(-MAX_FALLBACK_SHOTS);
-    }
+    store.screenshots = pruneScreenshotsFairly(store.screenshots);
   }
 
   if (Array.isArray(payload.manualRequests) && payload.manualRequests.length > 0) {
     for (const mr of payload.manualRequests) {
       if (!mr.id) continue;
-      store.manualSeq += 1;
-      hasTelemetryDelta = true;
+      store.manualSeq = nextFallbackSeq(store.manualSeq);
+      writeKind = "evidence";
       const nextReq: SequencedManual = {
         id: mr.id,
         employeeId: claims.sub,
@@ -338,9 +433,88 @@ export async function handleAgentSyncKvFallback(
     }
   }
 
-  await persistFallbackStore(env, claims.orgId, store, hasTelemetryDelta);
+  const persistRes = await persistFallbackStore(env, claims.orgId, store, writeKind);
+
+  // If BOTH DO SQLite and KV durable writes are temporarily blocked by daily quota AND this batch
+  // carried screenshot evidence, keep the screenshot live in isolate RAM for real-time dashboards
+  // while returning 503 so desktop agents (including v1.1.6) do NOT advance edge_shot_ts until durable storage commits.
+  if (hasNewThumbnails && persistRes.quotaBlocked && !persistRes.persisted) {
+    return {
+      ok: false,
+      status: 503,
+      transientQuota: true,
+      ackThumbnails: false,
+      error: "Cloud durable write quota temporarily saturated; live RAM updated, retry durable commit.",
+      relay: "kv_fallback_ram",
+    };
+  }
+
   const dataVersion = store.ivSeq + store.shotSeq + store.manualSeq;
-  return { ok: true, syncedAt: now, dataVersion, relay: "kv_fallback" };
+  return {
+    ok: true,
+    status: 200,
+    syncedAt: now,
+    dataVersion,
+    relay: "kv_fallback",
+    ackThumbnails: true,
+  };
+}
+
+export async function ingestMirroredScreenshotsFallback(
+  env: Env,
+  orgId: string,
+  screenshots: ScreenshotMeta[]
+): Promise<number> {
+  if (screenshots.length === 0) return 0;
+  const store = await loadFallbackStore(env, orgId);
+  const existingIds = new Set(store.screenshots.map((s) => s.id));
+  let added = 0;
+  for (const sh of screenshots) {
+    if (!sh?.id || !sh.employeeId || existingIds.has(sh.id)) continue;
+    existingIds.add(sh.id);
+    store.shotSeq = nextFallbackSeq(store.shotSeq);
+    added += 1;
+    store.screenshots.push({
+      id: sh.id,
+      employeeId: sh.employeeId,
+      capturedAt: Number(sh.capturedAt) || Math.floor(Date.now() / 1000),
+      activeApp: sh.activeApp ?? null,
+      activeDomain: sh.activeDomain ?? null,
+      isBlurred: sh.isBlurred !== false,
+      thumbBase64: sh.thumbBase64 ?? undefined,
+      seq: store.shotSeq,
+    });
+  }
+  if (added > 0) {
+    store.screenshots = pruneScreenshotsFairly(store.screenshots);
+    await persistFallbackStore(env, orgId, store, "evidence");
+  }
+  return added;
+}
+
+function selectFastBootScreenshots(
+  allVisible: ScreenshotMeta[],
+  nowSec: number
+): ScreenshotMeta[] {
+  if (allVisible.length <= 36) return allVisible;
+  const sortedDesc = [...allVisible].sort((a, b) => b.capturedAt - a.capturedAt);
+  const recentCutoff = nowSec - 86400;
+  const chosen = new Map<string, ScreenshotMeta>();
+  const representedEmps = new Set<string>();
+
+  for (const sh of sortedDesc) {
+    if (sh.capturedAt >= recentCutoff && chosen.size < 36) {
+      chosen.set(sh.id, sh);
+      representedEmps.add(sh.employeeId);
+    }
+  }
+  for (const sh of sortedDesc) {
+    if (!representedEmps.has(sh.employeeId)) {
+      representedEmps.add(sh.employeeId);
+      chosen.set(sh.id, sh);
+    }
+  }
+  return Array.from(chosen.values());
 }
 
 export async function handleLiveSyncKvFallback(
@@ -383,22 +557,36 @@ export async function handleLiveSyncKvFallback(
     });
   }
 
-  let reqIvSeq = Math.max(0, Number(searchParams.get("ivSeq") || "0") || 0);
-  let reqShotSeq = Math.max(0, Number(searchParams.get("shotSeq") || "0") || 0);
-  let reqManualSeq = Math.max(0, Number(searchParams.get("manualSeq") || "0") || 0);
+  const hasExplicitFbParams =
+    searchParams.has("fbIvSeq") ||
+    searchParams.has("fbShotSeq") ||
+    searchParams.has("fbManualSeq");
 
-  // Self-heal cursor epoch if client previously held a higher Durable Object sequence number
-  if (reqIvSeq > store.ivSeq) reqIvSeq = 0;
-  if (reqShotSeq > store.shotSeq) reqShotSeq = 0;
-  if (reqManualSeq > store.manualSeq) reqManualSeq = 0;
+  const rawIv = Math.max(0, Number(searchParams.get("ivSeq") || "0") || 0);
+  const rawShot = Math.max(0, Number(searchParams.get("shotSeq") || "0") || 0);
+  const rawManual = Math.max(0, Number(searchParams.get("manualSeq") || "0") || 0);
+
+  let reqFbIvSeq = hasExplicitFbParams
+    ? Math.max(0, Number(searchParams.get("fbIvSeq") || "0") || 0)
+    : rawIv;
+  let reqFbShotSeq = hasExplicitFbParams
+    ? Math.max(0, Number(searchParams.get("fbShotSeq") || "0") || 0)
+    : rawShot;
+  let reqFbManualSeq = hasExplicitFbParams
+    ? Math.max(0, Number(searchParams.get("fbManualSeq") || "0") || 0)
+    : rawManual;
+
+  if (reqFbIvSeq > store.ivSeq) reqFbIvSeq = 0;
+  if (reqFbShotSeq > store.shotSeq) reqFbShotSeq = 0;
+  if (reqFbManualSeq > store.manualSeq) reqFbManualSeq = 0;
 
   const dataVersion = store.ivSeq + store.shotSeq + store.manualSeq;
   const isAllAdmin = claims.role === "owner" || claims.role === "admin";
 
   if (
-    reqIvSeq >= store.ivSeq &&
-    reqShotSeq >= store.shotSeq &&
-    reqManualSeq >= store.manualSeq
+    reqFbIvSeq >= store.ivSeq &&
+    reqFbShotSeq >= store.shotSeq &&
+    reqFbManualSeq >= store.manualSeq
   ) {
     return {
       ok: true,
@@ -410,70 +598,81 @@ export async function handleLiveSyncKvFallback(
       screenshots: [],
       manualRequests: [],
       cursors: {
-        ivSeq: store.ivSeq,
-        shotSeq: store.shotSeq,
-        manualSeq: store.manualSeq,
+        ivSeq: hasExplicitFbParams ? rawIv : store.ivSeq,
+        shotSeq: hasExplicitFbParams ? rawShot : store.shotSeq,
+        manualSeq: hasExplicitFbParams ? rawManual : store.manualSeq,
+        fbIvSeq: store.ivSeq,
+        fbShotSeq: store.shotSeq,
+        fbManualSeq: store.manualSeq,
         dataVersion,
       },
     };
   }
 
   const intervals: ActivityInterval[] = store.intervals
-    .filter((r) => r.seq > reqIvSeq && (isAllAdmin || allowedIds.has(r.employeeId)))
+    .filter((r) => r.seq > reqFbIvSeq && (isAllAdmin || allowedIds.has(r.employeeId)))
     .map(({ seq: _seq, ...rest }) => rest);
 
-  let screenshots: ScreenshotMeta[] = store.screenshots
-    .filter((s) => s.seq > reqShotSeq && (isAllAdmin || allowedIds.has(s.employeeId)))
+  const allMatchingShots: ScreenshotMeta[] = store.screenshots
+    .filter((s) => s.seq > reqFbShotSeq && (isAllAdmin || allowedIds.has(s.employeeId)))
     .map(({ seq: _seq, ...rest }) => rest);
 
-  const isFastBoot = searchParams.get("fast") === "1" && reqIvSeq === 0 && reqShotSeq === 0;
-  if (isFastBoot && screenshots.length > 0) {
-    const latestByEmp = new Map<string, ScreenshotMeta>();
-    for (const sh of screenshots) {
-      const prev = latestByEmp.get(sh.employeeId);
-      if (!prev || sh.capturedAt >= prev.capturedAt) {
-        latestByEmp.set(sh.employeeId, sh);
-      }
-    }
-    screenshots = Array.from(latestByEmp.values());
-  }
+  const isFastBoot =
+    searchParams.get("fast") === "1" && rawIv === 0 && rawShot === 0 && reqFbShotSeq === 0;
+  const screenshots = isFastBoot
+    ? selectFastBootScreenshots(allMatchingShots, now)
+    : allMatchingShots;
+  const truncatedFastShots = isFastBoot && screenshots.length < allMatchingShots.length;
 
   const manualRequests: ManualTimeRequest[] = store.manualRequests
-    .filter((m) => m.seq > reqManualSeq && (isAllAdmin || allowedIds.has(m.employeeId)))
+    .filter((m) => m.seq > reqFbManualSeq && (isAllAdmin || allowedIds.has(m.employeeId)))
     .map(({ seq: _seq, ...rest }) => rest);
 
   return {
     ok: true,
     unchanged: false,
     ...(isFastBoot ? { fastBoot: true } : {}),
-    hasMore: isFastBoot && store.shotSeq > screenshots.length,
+    hasMore: truncatedFastShots,
     relay: "kv_fallback",
     peers,
     intervals,
     screenshots,
     manualRequests,
     cursors: {
-      ivSeq: store.ivSeq,
-      shotSeq: isFastBoot && store.shotSeq > screenshots.length ? 0 : store.shotSeq,
-      manualSeq: store.manualSeq,
+      ivSeq: hasExplicitFbParams ? rawIv : store.ivSeq,
+      shotSeq: hasExplicitFbParams ? rawShot : truncatedFastShots ? 0 : store.shotSeq,
+      manualSeq: hasExplicitFbParams ? rawManual : store.manualSeq,
+      fbIvSeq: store.ivSeq,
+      fbShotSeq: truncatedFastShots ? 0 : store.shotSeq,
+      fbManualSeq: store.manualSeq,
       dataVersion,
     },
   };
 }
 
 /**
- * Mirrors healthy Durable Object live-sync payloads into the isolate + KV failover cache
- * (throttled to once every 15 minutes for KV writes) AND merges any intervals/screenshots
- * captured during a prior KV failover window so zero data is ever hidden across transitions.
+ * Overlays any failover presence, intervals, screenshots, and manual time requests onto
+ * a Durable Object `/do/live-sync` response (including `unchanged === true` and `fast === "1"`!)
+ * so DO read/write split-brains (where DO SQLite SELECTs succeed while DO INSERTs failed over to KV/RAM)
+ * NEVER hide post-quota screenshots, intervals, or live employee status.
  */
-export async function mergeAndMirrorHealthyDoLiveSync(
+export async function overlayFallbackOnDoLiveSync(
   env: Env,
-  orgId: string,
+  claims: JwtClaims,
+  searchParams: URLSearchParams,
   doJson: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
-  const store = await loadFallbackStore(env, orgId);
+  const store = await loadFallbackStore(env, claims.orgId);
   const nowSec = Math.floor(Date.now() / 1000);
 
+  const canSeeEmployee = (empId: string, teamId: string): boolean => {
+    if (claims.role === "owner" || claims.role === "admin") return true;
+    if (claims.role === "team_manager") return teamId === claims.teamId;
+    return empId === claims.sub;
+  };
+  const isAllAdmin = claims.role === "owner" || claims.role === "admin";
+
+  const doPeers = Array.isArray(doJson.peers) ? (doJson.peers as PeerPresence[]) : [];
   const doIntervals = Array.isArray(doJson.intervals)
     ? (doJson.intervals as ActivityInterval[])
     : [];
@@ -483,14 +682,18 @@ export async function mergeAndMirrorHealthyDoLiveSync(
   const doManual = Array.isArray(doJson.manualRequests)
     ? (doJson.manualRequests as ManualTimeRequest[])
     : [];
-  const doPeers = Array.isArray(doJson.peers) ? (doJson.peers as PeerPresence[]) : [];
 
-  let updatedStore = false;
+  // 1. Merge live presence: whichever source (DO vs Fallback) saw the employee more recently wins!
+  const mergedPeersByEmp = new Map<string, PeerPresence>();
+  const allowedIds = new Set<string>();
+  let updatedPresenceMirror = false;
 
   for (const p of doPeers) {
     if (!p?.employeeId) continue;
+    mergedPeersByEmp.set(p.employeeId, p);
+    allowedIds.add(p.employeeId);
     const prev = store.presence[p.employeeId];
-    if (!prev || p.lastSeenAt >= prev.lastSeenAt) {
+    if (!prev || p.lastSeenAt > prev.lastSeenAt) {
       store.presence[p.employeeId] = {
         employeeId: p.employeeId,
         displayName: p.displayName,
@@ -507,83 +710,178 @@ export async function mergeAndMirrorHealthyDoLiveSync(
         todayActiveSec: Number(p.todayActiveSec ?? 0),
         lastSeenAt: Number(p.lastSeenAt ?? nowSec),
       };
+      updatedPresenceMirror = true;
     }
   }
 
-  if (doIntervals.length > 0) {
-    const byKey = new Map<string, number>();
-    store.intervals.forEach((row, idx) => {
-      byKey.set(`${row.employeeId}:${row.startedAt}`, idx);
-    });
-    for (const iv of doIntervals) {
-      if (!iv?.employeeId || !iv.startedAt) continue;
-      const key = `${iv.employeeId}:${iv.startedAt}`;
-      if (!byKey.has(key)) {
-        store.ivSeq += 1;
-        byKey.set(key, store.intervals.length);
-        store.intervals.push({ ...iv, seq: store.ivSeq });
-        updatedStore = true;
-      }
-    }
-    if (store.intervals.length > MAX_FALLBACK_INTERVALS) {
-      store.intervals = store.intervals.slice(-MAX_FALLBACK_INTERVALS);
-    }
-  }
-
-  if (doShots.length > 0) {
-    const seen = new Set(store.screenshots.map((s) => s.id));
-    for (const sh of doShots) {
-      if (!sh?.id || seen.has(sh.id)) continue;
-      seen.add(sh.id);
-      store.shotSeq += 1;
-      store.screenshots.push({ ...sh, seq: store.shotSeq });
-      updatedStore = true;
-    }
-    if (store.screenshots.length > MAX_FALLBACK_SHOTS) {
-      store.screenshots = store.screenshots.slice(-MAX_FALLBACK_SHOTS);
+  for (const p of Object.values(store.presence)) {
+    if (!canSeeEmployee(p.employeeId, p.teamId)) continue;
+    allowedIds.add(p.employeeId);
+    const existing = mergedPeersByEmp.get(p.employeeId);
+    if (!existing || p.lastSeenAt >= existing.lastSeenAt) {
+      const isOnline = nowSec - p.lastSeenAt <= ONLINE_WINDOW_SEC;
+      mergedPeersByEmp.set(p.employeeId, {
+        peerId: existing?.peerId || `edge_${p.employeeId}`,
+        employeeId: p.employeeId,
+        displayName: p.displayName,
+        role: p.role,
+        teamId: p.teamId,
+        clientKind: "agent",
+        state: isOnline ? p.state : "offline",
+        currentApp: isOnline ? p.currentApp : null,
+        currentDomain: isOnline ? p.currentDomain : null,
+        currentTitle: isOnline ? p.currentTitle : null,
+        currentUrl: isOnline ? p.currentUrl : null,
+        idleSec: isOnline ? p.idleSec : 0,
+        agentVersion: p.agentVersion ?? existing?.agentVersion ?? null,
+        projectId: p.projectId,
+        todayActiveSec: Math.max(p.todayActiveSec, existing?.todayActiveSec ?? 0),
+        lastSeenAt: p.lastSeenAt,
+      });
     }
   }
 
-  if (doManual.length > 0) {
-    const seenM = new Set(store.manualRequests.map((m) => m.id));
-    for (const mr of doManual) {
-      if (!mr?.id || seenM.has(mr.id)) continue;
-      seenM.add(mr.id);
-      store.manualSeq += 1;
-      store.manualRequests.push({ ...mr, seq: store.manualSeq });
-      updatedStore = true;
-    }
-    if (store.manualRequests.length > MAX_FALLBACK_MANUAL) {
-      store.manualRequests = store.manualRequests.slice(-MAX_FALLBACK_MANUAL);
-    }
-  }
-
-  isolateFallbackCache.set(orgId, { store, loadedAtMs: Date.now() });
-  if (updatedStore && nowSec - store.lastKvWriteAt >= DO_SNAPSHOT_MIRROR_COOLDOWN_SEC) {
+  isolateFallbackCache.set(claims.orgId, { store, loadedAtMs: Date.now() });
+  if (
+    updatedPresenceMirror &&
+    Date.now() >= kvWriteBlockedUntilMs &&
+    nowSec - store.lastKvWriteAt >= DO_SNAPSHOT_MIRROR_COOLDOWN_SEC
+  ) {
     store.lastKvWriteAt = nowSec;
     try {
-      await env.ORG_CONFIG_KV.put(fallbackKvKey(orgId), JSON.stringify(store), {
+      await env.ORG_CONFIG_KV.put(fallbackKvKey(claims.orgId), JSON.stringify(store), {
         expirationTtl: KV_FALLBACK_TTL_SEC,
       });
     } catch {
-      // Ignore transient KV write limits
+      kvWriteBlockedUntilMs = Date.now() + KV_QUOTA_BACKOFF_MS;
     }
   }
 
-  // When client does an initial sync (unchanged === false or ivSeq=0), include any failover-only intervals
-  // that arrived while DO was paused so zero minutes of activity are missed.
-  if (!doJson.unchanged && store.intervals.length > 0) {
-    const doKeys = new Set(doIntervals.map((iv) => `${iv.employeeId}:${iv.startedAt}`));
-    const extraIntervals = store.intervals
-      .filter((iv) => !doKeys.has(`${iv.employeeId}:${iv.startedAt}`))
-      .map(({ seq: _seq, ...rest }) => rest);
-    if (extraIntervals.length > 0) {
-      return {
-        ...doJson,
-        intervals: [...doIntervals, ...extraIntervals],
-      };
-    }
+  const doCursors =
+    doJson.cursors && typeof doJson.cursors === "object"
+      ? (doJson.cursors as Record<string, unknown>)
+      : {};
+  const doIvSeq = Number(doCursors.ivSeq ?? 0) || 0;
+  const doShotSeq = Number(doCursors.shotSeq ?? 0) || 0;
+  const doManualSeq = Number(doCursors.manualSeq ?? 0) || 0;
+  const doDataVersion = Number(doCursors.dataVersion ?? 0) || 0;
+  const fbDataVersion = store.ivSeq + store.shotSeq + store.manualSeq;
+  const compositeDataVersion = doDataVersion > 0 ? doDataVersion + fbDataVersion : fbDataVersion;
+
+  // 2. Check independent failover sequence cursors (fbIvSeq, fbShotSeq, fbManualSeq)
+  const hasExplicitFbParams =
+    searchParams.has("fbIvSeq") ||
+    searchParams.has("fbShotSeq") ||
+    searchParams.has("fbManualSeq");
+  const clientV = Number(searchParams.get("v") || "0") || 0;
+  const isColdReq =
+    (Number(searchParams.get("ivSeq") || "0") || 0) === 0 &&
+    (Number(searchParams.get("shotSeq") || "0") || 0) === 0;
+
+  let reqFbIvSeq = hasExplicitFbParams
+    ? Math.max(0, Number(searchParams.get("fbIvSeq") || "0") || 0)
+    : isColdReq || clientV !== compositeDataVersion
+      ? 0
+      : store.ivSeq;
+  let reqFbShotSeq = hasExplicitFbParams
+    ? Math.max(0, Number(searchParams.get("fbShotSeq") || "0") || 0)
+    : isColdReq || clientV !== compositeDataVersion
+      ? 0
+      : store.shotSeq;
+  let reqFbManualSeq = hasExplicitFbParams
+    ? Math.max(0, Number(searchParams.get("fbManualSeq") || "0") || 0)
+    : isColdReq || clientV !== compositeDataVersion
+      ? 0
+      : store.manualSeq;
+
+  if (reqFbIvSeq > store.ivSeq) reqFbIvSeq = 0;
+  if (reqFbShotSeq > store.shotSeq) reqFbShotSeq = 0;
+  if (reqFbManualSeq > store.manualSeq) reqFbManualSeq = 0;
+
+  const hasFbDelta =
+    reqFbIvSeq < store.ivSeq ||
+    reqFbShotSeq < store.shotSeq ||
+    reqFbManualSeq < store.manualSeq;
+
+  const mergedPeers = Array.from(mergedPeersByEmp.values());
+
+  if (!hasFbDelta) {
+    return {
+      ...doJson,
+      peers: mergedPeers,
+      cursors: {
+        ...doCursors,
+        ivSeq: doIvSeq,
+        shotSeq: doShotSeq,
+        manualSeq: doManualSeq,
+        fbIvSeq: store.ivSeq,
+        fbShotSeq: store.shotSeq,
+        fbManualSeq: store.manualSeq,
+        dataVersion: compositeDataVersion,
+      },
+    };
   }
 
-  return doJson;
+  const doIvKeys = new Set(doIntervals.map((iv) => `${iv.employeeId}:${iv.startedAt}`));
+  const extraIntervals: ActivityInterval[] = store.intervals
+    .filter(
+      (r) =>
+        r.seq > reqFbIvSeq &&
+        (isAllAdmin || allowedIds.has(r.employeeId)) &&
+        !doIvKeys.has(`${r.employeeId}:${r.startedAt}`)
+    )
+    .map(({ seq: _seq, ...rest }) => rest);
+
+  const doShotIds = new Set(doShots.map((s) => s.id));
+  const allExtraShots: ScreenshotMeta[] = store.screenshots
+    .filter(
+      (s) =>
+        s.seq > reqFbShotSeq &&
+        (isAllAdmin || allowedIds.has(s.employeeId)) &&
+        !doShotIds.has(s.id)
+    )
+    .map(({ seq: _seq, ...rest }) => rest);
+
+  const isFastBoot = searchParams.get("fast") === "1" && isColdReq;
+  const combinedShotsRaw = [...doShots, ...allExtraShots];
+  const mergedShots = isFastBoot
+    ? selectFastBootScreenshots(combinedShotsRaw, nowSec)
+    : combinedShotsRaw;
+  const truncatedFbShots = isFastBoot && mergedShots.length < combinedShotsRaw.length;
+
+  const doManualIds = new Set(doManual.map((m) => m.id));
+  const extraManual: ManualTimeRequest[] = store.manualRequests
+    .filter(
+      (m) =>
+        m.seq > reqFbManualSeq &&
+        (isAllAdmin || allowedIds.has(m.employeeId)) &&
+        !doManualIds.has(m.id)
+    )
+    .map(({ seq: _seq, ...rest }) => rest);
+
+  const hasAnyPayloadRows =
+    !doJson.unchanged ||
+    extraIntervals.length > 0 ||
+    allExtraShots.length > 0 ||
+    extraManual.length > 0;
+
+  return {
+    ...doJson,
+    unchanged: !hasAnyPayloadRows && !hasFbDelta,
+    hasMore: Boolean(doJson.hasMore) || truncatedFbShots,
+    peers: mergedPeers,
+    intervals: [...doIntervals, ...extraIntervals],
+    screenshots: mergedShots,
+    manualRequests: [...doManual, ...extraManual],
+    cursors: {
+      ...doCursors,
+      ivSeq: doIvSeq,
+      shotSeq: doShotSeq,
+      manualSeq: doManualSeq,
+      fbIvSeq: store.ivSeq,
+      fbShotSeq: truncatedFbShots ? 0 : store.shotSeq,
+      fbManualSeq: store.manualSeq,
+      dataVersion: Boolean(doJson.hasMore) || truncatedFbShots ? 0 : compositeDataVersion,
+    },
+  };
 }

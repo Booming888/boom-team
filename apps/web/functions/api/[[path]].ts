@@ -39,13 +39,33 @@ export async function onRequest(context: { request: Request }): Promise<Response
   const incomingUrl = new URL(request.url);
   const targetUrl = `${TARGET_ORIGIN}${incomingUrl.pathname}${incomingUrl.search}`;
 
-  const upstreamReq = new Request(targetUrl, {
-    method: request.method,
-    headers: request.headers,
-    body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
-  });
+  const forwardHeaders = new Headers();
+  const passthroughHeaderNames = [
+    "accept",
+    "accept-language",
+    "authorization",
+    "content-type",
+    "origin",
+    "user-agent",
+    "x-admin-secret",
+  ];
+  for (const name of passthroughHeaderNames) {
+    const val = request.headers.get(name);
+    if (val) forwardHeaders.set(name, val);
+  }
+  const visitorIp = request.headers.get("CF-Connecting-IP");
+  if (visitorIp) {
+    forwardHeaders.set("X-Real-Client-IP", visitorIp);
+  }
 
-  const resp = await fetch(upstreamReq);
+  const hasBody = request.method !== "GET" && request.method !== "HEAD";
+  const bodyBuffer = hasBody ? await request.arrayBuffer() : undefined;
+
+  const resp = await fetch(targetUrl, {
+    method: request.method,
+    headers: forwardHeaders,
+    body: hasBody ? bodyBuffer : undefined,
+  });
   const nextHeaders = new Headers(resp.headers);
   nextHeaders.set("Access-Control-Allow-Origin", allowOrigin);
   nextHeaders.set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Admin-Secret");

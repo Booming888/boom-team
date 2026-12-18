@@ -999,7 +999,7 @@ impl VaultHandle {
             .filter_map(|r| r.ok())
             .collect();
 
-        let has_more = intervals.len() > 200;
+        let mut has_more = intervals.len() > 200;
         if has_more {
             intervals.truncate(200);
         }
@@ -1009,7 +1009,7 @@ impl VaultHandle {
         let mut sstmt = conn
             .prepare(
                 "SELECT id, captured_at, thumb_path, active_app, active_domain, is_blurred
-                 FROM screenshots WHERE captured_at > ?1 ORDER BY captured_at ASC LIMIT 8",
+                 FROM screenshots WHERE captured_at > ?1 ORDER BY captured_at ASC LIMIT 9",
             )
             .map_err(|e| e.to_string())?;
         let rows = sstmt
@@ -1024,7 +1024,15 @@ impl VaultHandle {
                 ))
             })
             .map_err(|e| e.to_string())?;
-        for (id, captured_at, tpath, app, dom, is_blurred) in rows.flatten() {
+        let mut raw_shot_rows = Vec::new();
+        for row in rows.flatten() {
+            raw_shot_rows.push(row);
+        }
+        if raw_shot_rows.len() > 8 {
+            has_more = true;
+            raw_shot_rows.truncate(8);
+        }
+        for (id, captured_at, tpath, app, dom, is_blurred) in raw_shot_rows {
             if let Ok(bytes) = fs::read(&tpath) {
                 thumbnails.push(ScreenshotMeta {
                     id,

@@ -19,6 +19,7 @@ import {
   OrgMember,
   OrgUsageStats,
   PairDeviceReqSchema,
+  ScreenshotMeta,
   SendOtpReqSchema,
   SubscriptionStatus,
   TrackingPolicy,
@@ -39,8 +40,9 @@ import {
   AgentSyncFallbackPayload,
   handleAgentSyncKvFallback,
   handleLiveSyncKvFallback,
+  ingestMirroredScreenshotsFallback,
   isDoCircuitOpen,
-  mergeAndMirrorHealthyDoLiveSync,
+  overlayFallbackOnDoLiveSync,
   tripDoCircuitIfQuotaError,
 } from "./kvSyncFallback.js";
 
@@ -51,7 +53,7 @@ const AUDIT_LOG_KEY = "audit:events";
 const AUDIT_LOG_MAX = 150;
 const FEEDBACK_KV_KEY = "feedback:items";
 const FEEDBACK_MAX = 400;
-const USAGE_FLUSH_COOLDOWN_SEC = 300;
+const USAGE_FLUSH_COOLDOWN_SEC = 1800;
 
 export interface AuditEventRecord {
   id: string;
@@ -336,8 +338,15 @@ async function sha256Hex(input: string): Promise<string> {
 }
 
 function clientIp(req: Request): string {
+  const cfIp = req.headers.get("CF-Connecting-IP")?.trim() || "";
+  // Cloudflare Pages -> Workers subrequests replace CF-Connecting-IP with 2a06:98c0:3600::103;
+  // recover the real mobile/desktop visitor IP forwarded by our Pages Function proxy.
+  if (!cfIp || cfIp.startsWith("2a06:98c0:")) {
+    const forwardedVisitor = req.headers.get("X-Real-Client-IP")?.trim();
+    if (forwardedVisitor) return forwardedVisitor;
+  }
   return (
-    req.headers.get("CF-Connecting-IP") ||
+    cfIp ||
     req.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ||
     "unknown"
   );
@@ -861,18 +870,30 @@ export async function handleOrgRoutes(
   }
 
   if (path === "/api/auth/login" && req.method === "POST") {
-    const allowed = await checkRateLimit(env, "login", ip, 12, 600, ctx);
-    if (!allowed) {
-      return respond({ ok: false, error: "Too many login attempts. Please wait 10 minutes." }, 429);
-    }
     const parsedBody = AuthLoginReqSchema.safeParse(await req.json().catch(() => null));
     if (!parsedBody.success) {
       return respond({ ok: false, error: "Invalid email or password." }, 400);
     }
     const { email, password } = parsedBody.data;
 
+    // Rate-limit failed logins per (IP + email) so shared mobile carrier CGNAT IPs or retries never block valid sign-ins
+    const loginFailScope = `login_fail:${email}`;
+    const failBucketKey = `rl:${loginFailScope}:${ip}`;
+    const rawFailBucket = await env.ORG_CONFIG_KV.get(failBucketKey);
+    if (rawFailBucket) {
+      try {
+        const parsedBucket = JSON.parse(rawFailBucket) as { count: number; resetAt: number };
+        if (parsedBucket.resetAt > Math.floor(Date.now() / 1000) && parsedBucket.count >= 12) {
+          return respond({ ok: false, error: "Too many failed login attempts. Please wait 10 minutes." }, 429);
+        }
+      } catch {
+        // Ignore malformed bucket
+      }
+    }
+
     const rawUser = await env.ORG_CONFIG_KV.get(userKvKey(email));
     if (!rawUser) {
+      await checkRateLimit(env, loginFailScope, ip, 12, 600, ctx);
       return respond({ ok: false, error: "Invalid email or password." }, 401);
     }
     const authRec = JSON.parse(rawUser) as StoredAuthRecord;
@@ -881,7 +902,11 @@ export async function handleOrgRoutes(
       getCachedOrgConfig(env, authRec.orgId),
     ]);
     if (!valid) {
+      await checkRateLimit(env, loginFailScope, ip, 12, 600, ctx);
       return respond({ ok: false, error: "Invalid email or password." }, 401);
+    }
+    if (rawFailBucket && ctx) {
+      ctx.waitUntil(env.ORG_CONFIG_KV.delete(failBucketKey));
     }
 
     if (!config) {
@@ -1115,8 +1140,11 @@ export async function handleOrgRoutes(
       }
     }
 
+    let responseStatus = 200;
     if (!doJson) {
-      doJson = await handleAgentSyncKvFallback(env, claims, payload);
+      const fbResult = await handleAgentSyncKvFallback(env, claims, payload);
+      responseStatus = fbResult.status;
+      doJson = fbResult;
     }
 
     recordOrgUsageActivity(env, claims.orgId, "agent_sync", ctx);
@@ -1126,7 +1154,89 @@ export async function handleOrgRoutes(
       orgConfig = cachedOrg;
     }
 
-    return respond({ ...doJson, ok: Boolean(doJson.ok), orgConfig });
+    return respond({ ...doJson, ok: Boolean(doJson.ok), orgConfig }, responseStatus);
+  }
+
+  if (path === "/api/org/p2p-mirror" && req.method === "POST") {
+    const claims = await authenticateRequest(req, env);
+    if (!claims) return respond({ ok: false, error: "Unauthorized" }, 401);
+
+    const cachedOrg = await getCachedOrgConfig(env, claims.orgId);
+    const allowedEmpIds = new Set<string>();
+    if (cachedOrg) {
+      for (const m of cachedOrg.members) {
+        if (
+          claims.role === "owner" ||
+          claims.role === "admin" ||
+          (claims.role === "team_manager" && m.teamId === claims.teamId) ||
+          m.id === claims.sub
+        ) {
+          allowedEmpIds.add(m.id);
+        }
+      }
+    } else {
+      allowedEmpIds.add(claims.sub);
+    }
+
+    const body = (await req.json().catch(() => ({}))) as { screenshots?: unknown[] };
+    const rawList = Array.isArray(body.screenshots) ? body.screenshots.slice(0, 40) : [];
+    const validShots: ScreenshotMeta[] = [];
+    for (const item of rawList) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Record<string, unknown>;
+      const id = typeof rec.id === "string" ? rec.id.trim() : "";
+      const employeeId = typeof rec.employeeId === "string" ? rec.employeeId.trim() : "";
+      const capturedAt = Number(rec.capturedAt ?? 0);
+      if (!id || !employeeId || !Number.isFinite(capturedAt) || capturedAt <= 0) continue;
+      if (
+        claims.role !== "owner" &&
+        claims.role !== "admin" &&
+        !allowedEmpIds.has(employeeId)
+      ) {
+        continue;
+      }
+      validShots.push({
+        id,
+        employeeId,
+        capturedAt: Math.floor(capturedAt),
+        activeApp: typeof rec.activeApp === "string" ? rec.activeApp : null,
+        activeDomain: typeof rec.activeDomain === "string" ? rec.activeDomain : null,
+        isBlurred: rec.isBlurred !== false,
+        thumbBase64: typeof rec.thumbBase64 === "string" ? rec.thumbBase64 : undefined,
+      });
+    }
+
+    if (validShots.length === 0) {
+      return respond({ ok: true, mirrored: 0 });
+    }
+
+    let wroteToDo = false;
+    if (!isDoCircuitOpen()) {
+      try {
+        const roomId = env.SIGNALING_ROOM.idFromName(claims.orgId);
+        const stub = env.SIGNALING_ROOM.get(roomId);
+        const doResp = await stub.fetch("https://do/do/p2p-mirror", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ screenshots: validShots }),
+        });
+        if (doResp.ok) {
+          wroteToDo = true;
+        }
+      } catch (doErr) {
+        tripDoCircuitIfQuotaError(doErr);
+      }
+    }
+
+    const fbAdded = wroteToDo
+      ? 0
+      : await ingestMirroredScreenshotsFallback(env, claims.orgId, validShots);
+    return respond({
+      ok: true,
+      mirrored: validShots.length,
+      relay: wroteToDo ? "do" : "kv_fallback",
+      fbAdded,
+    });
   }
 
   if (path === "/api/org/live-sync" && req.method === "GET") {
@@ -1154,10 +1264,14 @@ export async function handleOrgRoutes(
         if (doResp.ok) {
           const doJson = (await doResp.json().catch(() => null)) as Record<string, unknown> | null;
           if (doJson && doJson.ok) {
-            if (doJson.unchanged === true || url.searchParams.get("fast") === "1") {
-              return respond(doJson);
-            }
-            const merged = await mergeAndMirrorHealthyDoLiveSync(env, claims.orgId, doJson);
+            // ALWAYS overlay failover RAM/KV deltas (even when DO reports unchanged: true or fast=1)
+            // so post-quota screenshots, intervals, and live presence are never hidden by DO read/write split-brain.
+            const merged = await overlayFallbackOnDoLiveSync(
+              env,
+              claims,
+              url.searchParams,
+              doJson
+            );
             return respond(merged);
           }
         }

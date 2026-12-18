@@ -37,22 +37,51 @@ function resolvePagesProxyOrigin(): string {
   return FALLBACK_PAGES_API_URL;
 }
 
+export function isHostedOnPagesOrigin(): boolean {
+  if (typeof window === "undefined" || !window.location?.origin) return false;
+  const origin = window.location.origin;
+  return (
+    origin === BOOMTEAM_PAGES_API_URL ||
+    origin === FALLBACK_PAGES_API_URL ||
+    /^https:\/\/[a-z0-9-]+\.(?:pulselite-web|boomteam-web)\.pages\.dev$/i.test(origin)
+  );
+}
+
 export function resolveApiBaseUrl(signalingUrl?: string | null): string {
   const raw = (signalingUrl || "").trim().replace(/\/$/, "");
   if (raw && (raw.startsWith("http://localhost:") || raw.startsWith("http://127.0.0.1:"))) {
     return raw;
   }
-  if (stickyFallbackToPages) {
+  // When running on pulselite-web.pages.dev or boomteam-web.pages.dev, ALWAYS prefer same-origin
+  // so iPhone / iPad / mobile carriers reuse the open HTTP/2/3 TLS socket with 0 DNS, 0 CORS preflight,
+  // and 0 *.workers.dev mobile ISP blackholes.
+  if (isHostedOnPagesOrigin() || stickyFallbackToPages) {
     return resolvePagesProxyOrigin();
   }
   return DIRECT_WORKER_API_URL;
 }
 
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit | undefined,
+  timeoutMs: number
+): Promise<Response> {
+  if (init?.signal || typeof AbortController === "undefined") {
+    return fetch(url, init);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * Direct 1-hop edge fetch (`pulselite-signaling.bentleyhsh88.workers.dev`) that eliminates
- * the Cloudflare Pages Function middleman hop (-150 ms TTFB & 50% lower Worker quota under load),
- * while automatically failing over to same-origin Pages Functions (`pulselite-web.pages.dev` or `boomteam-web.pages.dev`)
- * if a regional ISP blocks `*.workers.dev`.
+ * Same-origin primary edge fetch when hosted on Cloudflare Pages (`pulselite-web.pages.dev` or
+ * `boomteam-web.pages.dev`) so mobile phones never block on `*.workers.dev` or pay CORS preflight
+ * round-trips, with automatic bounded-timeout failover across edge origins.
  */
 export async function smartEdgeFetch(
   pathAndQuery: string,
@@ -60,18 +89,36 @@ export async function smartEdgeFetch(
   explicitBaseUrl?: string | null
 ): Promise<{ res: Response; baseUrl: string }> {
   const path = pathAndQuery.startsWith("/") ? pathAndQuery : `/${pathAndQuery}`;
-  const primary = resolveApiBaseUrl(explicitBaseUrl);
+  const rawExplicit = (explicitBaseUrl || "").trim().replace(/\/$/, "");
   const isLocal =
-    primary.startsWith("http://localhost:") || primary.startsWith("http://127.0.0.1:");
+    rawExplicit.startsWith("http://localhost:") || rawExplicit.startsWith("http://127.0.0.1:");
 
+  if (isLocal) {
+    const res = await fetchWithTimeout(`${rawExplicit}${path}`, init, 12_000);
+    return { res, baseUrl: rawExplicit };
+  }
+
+  // Hosted on Cloudflare Pages: use same-origin `/api/*` first for ALL endpoints (login, live-sync, config)
+  if (isHostedOnPagesOrigin()) {
+    const sameOrigin = resolvePagesProxyOrigin();
+    try {
+      const res = await fetchWithTimeout(`${sameOrigin}${path}`, init, 9_000);
+      return { res, baseUrl: sameOrigin };
+    } catch {
+      const res = await fetchWithTimeout(`${DIRECT_WORKER_API_URL}${path}`, init, 6_000);
+      return { res, baseUrl: DIRECT_WORKER_API_URL };
+    }
+  }
+
+  const primary = resolveApiBaseUrl(explicitBaseUrl);
   try {
-    const res = await fetch(`${primary}${path}`, init);
+    const res = await fetchWithTimeout(`${primary}${path}`, init, 3_800);
     return { res, baseUrl: primary };
   } catch (err) {
     const fallbackOrigin = resolvePagesProxyOrigin();
-    if (!isLocal && primary !== fallbackOrigin) {
+    if (primary !== fallbackOrigin) {
       stickyFallbackToPages = true;
-      const res = await fetch(`${fallbackOrigin}${path}`, init);
+      const res = await fetchWithTimeout(`${fallbackOrigin}${path}`, init, 9_000);
       return { res, baseUrl: fallbackOrigin };
     }
     throw err;

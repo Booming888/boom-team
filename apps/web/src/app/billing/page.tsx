@@ -19,7 +19,7 @@ import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { GuidedArrow } from "@/components/GuidedArrow";
 import { useToast } from "@/components/ToastProvider";
 import { buildGumroadCheckoutUrl, calculateSubscriptionPricing, db, safePct } from "@/lib/db";
-import { pushCurrentVaultConfigToRemote, resolveApiBaseUrl } from "@/lib/orgApi";
+import { pushCurrentVaultConfigToRemote, smartEdgeFetch } from "@/lib/orgApi";
 import { getTrialStatus, GUMROAD_CHECKOUT_URL } from "@/lib/subscription";
 import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspaceContext";
@@ -79,8 +79,8 @@ export default function BillingPage() {
     setMsg("");
     setErr("");
     try {
-      const res = await fetch(
-        `${resolveApiBaseUrl(session.signalingUrl)}/api/org/activate-license`,
+      const { res } = await smartEdgeFetch(
+        "/api/org/activate-license",
         {
           method: "POST",
           headers: {
@@ -88,7 +88,8 @@ export default function BillingPage() {
             Authorization: `Bearer ${session.token}`,
           },
           body: JSON.stringify({ keyId: licenseKey.trim().toUpperCase() }),
-        }
+        },
+        session.signalingUrl
       );
       const json = (await res.json()) as {
         ok?: boolean;
@@ -140,12 +141,13 @@ export default function BillingPage() {
     setMsg("");
     setErr("");
     try {
-      const res = await fetch(
-        `${resolveApiBaseUrl(session.signalingUrl)}/api/org/refresh-license`,
+      const { res } = await smartEdgeFetch(
+        "/api/org/refresh-license",
         {
           method: "POST",
           headers: { Authorization: `Bearer ${session.token}` },
-        }
+        },
+        session.signalingUrl
       );
       const json = (await res.json()) as {
         ok?: boolean;

@@ -29,7 +29,7 @@ import { EmptyStateCard } from "@/components/StatePrimitives";
 import { useToast } from "@/components/ToastProvider";
 import { compareSemver, db, escapeCsvCell } from "@/lib/db";
 import { LATEST_AGENT_VERSION, useLatestAgentRelease } from "@/lib/agentRelease";
-import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote, resolveApiBaseUrl } from "@/lib/orgApi";
+import { pullRemoteOrgConfig, pushCurrentVaultConfigToRemote, smartEdgeFetch } from "@/lib/orgApi";
 import { useI18n } from "@/lib/i18n";
 import { useWorkspace } from "@/lib/workspaceContext";
 
@@ -289,15 +289,18 @@ export default function TeamAndAccountPage() {
     setActivatingKey(true);
     setStatusMsg("");
     try {
-      const base = resolveApiBaseUrl(session.signalingUrl);
-      const res = await fetch(`${base}/api/org/activate-license`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.token}`,
+      const { res } = await smartEdgeFetch(
+        "/api/org/activate-license",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.token}`,
+          },
+          body: JSON.stringify({ keyId: licenseKeyInput.trim().toUpperCase() }),
         },
-        body: JSON.stringify({ keyId: licenseKeyInput.trim().toUpperCase() }),
-      });
+        session.signalingUrl
+      );
       const json = (await res.json()) as { ok?: boolean; error?: string; license?: { keyId: string; plan: string } };
       if (!res.ok || !json.ok || !json.license) {
         const errText = json.error || tx("License activation failed.", "密钥激活失败。", "金鑰啟用失敗。");

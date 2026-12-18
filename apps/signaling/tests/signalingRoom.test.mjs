@@ -256,8 +256,8 @@ test("SignalingRoom creates indexes, avoids full scans, deduplicates repeated in
   assert.equal(fastPull.hasMore, true);
   assert.equal(fastPull.cursors.ivSeq, 0);
   assert.equal(fastPull.cursors.shotSeq, 0);
-  // emp_a has 2 screenshots stored ("shot_a_1" and "shot_a_newer"), emp_b has 1 ("shot_b_old") -> fastBoot returns only 1 latest per employee (2 total!)
-  assert.equal(fastPull.screenshots.length, 2);
+  // emp_a has 2 recent 24h screenshots ("shot_a_newer", "shot_a_1") and emp_b has 1 older cover ("shot_b_old") -> fastBoot delivers today's newest 24h timeline + cover per employee (3 total, newest first!)
+  assert.equal(fastPull.screenshots.length, 3);
   const empAShot = fastPull.screenshots.find((s) => s.employeeId === "emp_a");
   assert.equal(empAShot?.id, "shot_a_newer");
 });

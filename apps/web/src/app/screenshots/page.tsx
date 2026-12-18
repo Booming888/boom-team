@@ -12,6 +12,7 @@ import { formatHm, isInDateRange, matchAppRule } from "@/lib/db";
 import { listOpfsCaptureCount } from "@/lib/opfs";
 import { useI18n } from "@/lib/i18n";
 import { useTelemetryData } from "@/lib/useTelemetryData";
+import { webrtcSync } from "@/lib/webrtcSync";
 import { useLivePeers, useWorkspace } from "@/lib/workspaceContext";
 
 export default function ScreenshotsPage() {
@@ -28,6 +29,11 @@ export default function ScreenshotsPage() {
   useEffect(() => {
     void listOpfsCaptureCount().then(setOpfsCount);
   }, [vaultVersion]);
+
+  useEffect(() => {
+    // Pull any un-relayed local captures directly from online employee workstations over WebRTC P2P
+    webrtcSync.triggerP2pDeltaBurst(false);
+  }, []);
 
   const visibleIds = useMemo(
     () =>
@@ -55,7 +61,7 @@ export default function ScreenshotsPage() {
       .sort((a, b) => b.capturedAt - a.capturedAt)
       .filter((s) => {
         if (!visibleIds.has(s.employeeId)) return false;
-        if (!isInDateRange(s.capturedAt, dateFrom, dateTo)) return false;
+        if (!isInDateRange(s.capturedAt, dateFrom, dateTo, workSchedule.timezone)) return false;
         const rule = matchAppRule(s.activeApp, s.activeDomain, appRules);
         const isUnproductive = rule ? rule.productivityScore < 0 : false;
         if (onlyAlerts && !isUnproductive) return false;
@@ -66,19 +72,19 @@ export default function ScreenshotsPage() {
           .toLowerCase();
         return hay.includes(q);
       });
-  }, [screenshots, visibleIds, dateFrom, dateTo, appRules, onlyAlerts, query, memberNames]);
+  }, [screenshots, visibleIds, dateFrom, dateTo, workSchedule.timezone, appRules, onlyAlerts, query, memberNames]);
 
   const byHour = useMemo(() => {
     const map = new Map<string, ScreenshotMeta[]>();
     for (const s of filtered) {
-      const dt = new Date(s.capturedAt * 1000);
-      const hrKey = `${String(dt.getHours()).padStart(2, "0")}:00`;
+      const hm = formatHm(s.capturedAt, workSchedule.timezone);
+      const hrKey = `${hm.slice(0, 2)}:00`;
       const arr = map.get(hrKey) ?? [];
       arr.push(s);
       map.set(hrKey, arr);
     }
     return map;
-  }, [filtered]);
+  }, [filtered, workSchedule.timezone]);
 
   return (
     <AppShell>

@@ -9,7 +9,7 @@ import {
 } from "@pulselite/protocol";
 import { commitBatchDeltaSync, commitDeltaSync, db, EmployeeDeltaBatch } from "./db";
 import { saveFullScreenshotToOpfs } from "./opfs";
-import { smartEdgeFetch } from "./orgApi";
+import { resolveApiBaseUrl, smartEdgeFetch } from "./orgApi";
 
 type Listeners = {
   onPeers?: (peers: PeerPresence[]) => void;
@@ -30,12 +30,33 @@ const ICE_CONFIG: RTCConfiguration = {
 const EDGE_POLL_INTERVAL_MS = 15_000;
 const VISIBILITY_DEBOUNCE_MS = 4_000;
 const MAX_BACKOFF_MS = 180_000;
+const P2P_BURST_DURATION_MS = 22_000;
+const P2P_BURST_COOLDOWN_MS = 90_000;
 
 interface EdgeSyncCursor {
   ivSeq: number;
   shotSeq: number;
   manualSeq: number;
+  fbIvSeq: number;
+  fbShotSeq: number;
+  fbManualSeq: number;
   dataVersion: number;
+}
+
+function emptyCursor(): EdgeSyncCursor {
+  return {
+    ivSeq: 0,
+    shotSeq: 0,
+    manualSeq: 0,
+    fbIvSeq: 0,
+    fbShotSeq: 0,
+    fbManualSeq: 0,
+    dataVersion: 0,
+  };
+}
+
+function clampSeq(val: unknown): number {
+  return typeof val === "number" && Number.isFinite(val) && val > 0 ? Math.floor(val) : 0;
 }
 
 function edgeCursorStorageKey(orgId: string): string {
@@ -44,20 +65,23 @@ function edgeCursorStorageKey(orgId: string): string {
 
 function loadEdgeCursor(orgId: string): EdgeSyncCursor {
   if (typeof localStorage === "undefined") {
-    return { ivSeq: 0, shotSeq: 0, manualSeq: 0, dataVersion: 0 };
+    return emptyCursor();
   }
   try {
     const raw = localStorage.getItem(edgeCursorStorageKey(orgId));
-    if (!raw) return { ivSeq: 0, shotSeq: 0, manualSeq: 0, dataVersion: 0 };
+    if (!raw) return emptyCursor();
     const parsed = JSON.parse(raw) as Partial<EdgeSyncCursor>;
     return {
-      ivSeq: Number.isFinite(parsed.ivSeq) && (parsed.ivSeq ?? 0) > 0 ? Math.floor(parsed.ivSeq!) : 0,
-      shotSeq: Number.isFinite(parsed.shotSeq) && (parsed.shotSeq ?? 0) > 0 ? Math.floor(parsed.shotSeq!) : 0,
-      manualSeq: Number.isFinite(parsed.manualSeq) && (parsed.manualSeq ?? 0) > 0 ? Math.floor(parsed.manualSeq!) : 0,
-      dataVersion: Number.isFinite(parsed.dataVersion) && (parsed.dataVersion ?? 0) > 0 ? Math.floor(parsed.dataVersion!) : 0,
+      ivSeq: clampSeq(parsed.ivSeq),
+      shotSeq: clampSeq(parsed.shotSeq),
+      manualSeq: clampSeq(parsed.manualSeq),
+      fbIvSeq: clampSeq(parsed.fbIvSeq),
+      fbShotSeq: clampSeq(parsed.fbShotSeq),
+      fbManualSeq: clampSeq(parsed.fbManualSeq),
+      dataVersion: clampSeq(parsed.dataVersion),
     };
   } catch {
-    return { ivSeq: 0, shotSeq: 0, manualSeq: 0, dataVersion: 0 };
+    return emptyCursor();
   }
 }
 
@@ -72,8 +96,12 @@ function saveEdgeCursor(orgId: string, cursor: EdgeSyncCursor): void {
 
 export class WebRTCSyncManager {
   private ws: WebSocket | null = null;
+  private p2pCloseTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastP2pBurstAt = 0;
   private peers = new Map<string, RTCPeerConnection>();
   private channels = new Map<string, RTCDataChannel>();
+  private empToPeerId = new Map<string, string>();
+  private p2pPagesByEmp = new Map<string, number>();
   private chunkBuffers = new Map<
     string,
     { total: number; parts: string[]; resolve: (b64: string) => void }
@@ -85,7 +113,6 @@ export class WebRTCSyncManager {
   private listeners: Listeners = {};
   private edgePollTimer: ReturnType<typeof setInterval> | null = null;
   private visibilityListener: (() => void) | null = null;
-  private activeHttpConnected = false;
   private edgeSyncInFlight = false;
   private currentOrgId = "";
   private currentBaseUrl = "";
@@ -93,6 +120,7 @@ export class WebRTCSyncManager {
   private lastPollFinishedAt = 0;
   private backoffMs = 0;
   private nextAllowedPollAt = 0;
+  private latestEdgePeers: PeerPresence[] = [];
 
   setListeners(listeners: Listeners): void {
     this.listeners = listeners;
@@ -102,7 +130,7 @@ export class WebRTCSyncManager {
     this.disconnect();
     if (!signalingBaseUrl || !orgId || !token) return;
 
-    const cleanBase = signalingBaseUrl.replace(/\/$/, "");
+    const cleanBase = resolveApiBaseUrl(signalingBaseUrl).replace(/\/$/, "");
     this.currentOrgId = orgId;
     this.currentBaseUrl = cleanBase;
     this.currentToken = token;
@@ -110,8 +138,13 @@ export class WebRTCSyncManager {
     this.nextAllowedPollAt = 0;
     this.listeners.onSyncStatus?.("connecting");
 
-    // Start reliable HTTPS monotonic-cursor polling immediately (paused when tab is hidden; lets DO hibernate cleanly)
-    void this.pullEdgeSync(cleanBase, orgId, token, true);
+    // Start reliable same-origin HTTPS dual-cursor polling immediately, then run a short 22s P2P burst if online agents exist
+    void this.pullEdgeSync(cleanBase, orgId, token, true).then(() => {
+      if (this.currentOrgId === orgId && this.hasOnlineAgents()) {
+        this.triggerP2pDeltaBurst(false);
+      }
+    });
+
     this.edgePollTimer = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       if (Date.now() < this.nextAllowedPollAt) return;
@@ -130,10 +163,119 @@ export class WebRTCSyncManager {
     }
   }
 
+  private hasOnlineAgents(): boolean {
+    return this.latestEdgePeers.some((p) => p.state !== "offline");
+  }
+
   async syncNow(): Promise<void> {
     if (!this.currentBaseUrl || !this.currentOrgId || !this.currentToken) return;
     this.nextAllowedPollAt = 0;
     await this.pullEdgeSync(this.currentBaseUrl, this.currentOrgId, this.currentToken, true);
+    this.triggerP2pDeltaBurst(true);
+  }
+
+  /**
+   * Opens a short-lived (22s) same-origin WebSocket signaling session to pull any direct local
+   * screenshots/intervals from online desktop agents over WebRTC DataChannel (`get_sync_deltas`),
+   * then automatically closes the socket so the Cloudflare Durable Object hibernates cleanly.
+   */
+  triggerP2pDeltaBurst(force = false): void {
+    if (typeof window === "undefined" || typeof WebSocket === "undefined" || typeof RTCPeerConnection === "undefined") {
+      return;
+    }
+    if (!this.currentOrgId || !this.currentToken) return;
+    const now = Date.now();
+    if (!force && now - this.lastP2pBurstAt < P2P_BURST_COOLDOWN_MS) return;
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      this.scheduleP2pAutoClose();
+      return;
+    }
+
+    this.lastP2pBurstAt = now;
+    this.p2pPagesByEmp.clear();
+
+    const sigBase = resolveApiBaseUrl(this.currentBaseUrl).replace(/\/$/, "");
+    const wsBase = sigBase.replace(/^http/i, "ws");
+    const wsUrl = `${wsBase}/ws?orgId=${encodeURIComponent(this.currentOrgId)}`;
+    const token = this.currentToken;
+
+    try {
+      const ws = new WebSocket(wsUrl);
+      this.ws = ws;
+      this.scheduleP2pAutoClose();
+
+      ws.onopen = () => {
+        if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
+        ws.send(
+          JSON.stringify({
+            type: "AUTH_HELLO",
+            token,
+            clientKind: "web",
+          })
+        );
+      };
+
+      ws.onmessage = (ev) => {
+        void this.handleWsMessage(String(ev.data));
+      };
+
+      ws.onerror = () => {
+        this.closeP2pBurst();
+      };
+
+      ws.onclose = () => {
+        if (this.ws === ws) {
+          this.ws = null;
+        }
+      };
+    } catch {
+      this.closeP2pBurst();
+    }
+  }
+
+  private scheduleP2pAutoClose(durationMs = P2P_BURST_DURATION_MS): void {
+    if (this.p2pCloseTimer) {
+      clearTimeout(this.p2pCloseTimer);
+    }
+    this.p2pCloseTimer = setTimeout(() => {
+      if (this.chunkBuffers.size === 0 && this.orgConfigAcks.size === 0) {
+        this.closeP2pBurst();
+      } else {
+        this.scheduleP2pAutoClose(10_000);
+      }
+    }, durationMs);
+  }
+
+  private closeP2pBurst(): void {
+    if (this.p2pCloseTimer) {
+      clearTimeout(this.p2pCloseTimer);
+      this.p2pCloseTimer = null;
+    }
+    if (this.ws) {
+      try {
+        this.ws.close();
+      } catch {
+        // Ignore close error
+      }
+      this.ws = null;
+    }
+    for (const ch of this.channels.values()) {
+      try {
+        ch.close();
+      } catch {
+        // Ignore close error
+      }
+    }
+    for (const pc of this.peers.values()) {
+      try {
+        pc.close();
+      } catch {
+        // Ignore close error
+      }
+    }
+    this.channels.clear();
+    this.peers.clear();
+    this.empToPeerId.clear();
   }
 
   private async pullEdgeSync(
@@ -154,14 +296,18 @@ export class WebRTCSyncManager {
 
       let cursor = loadEdgeCursor(orgId);
       // Self-heal if IndexedDB was cleared while localStorage still held a non-zero cursor
-      if (cursor.ivSeq > 0) {
+      if (cursor.ivSeq > 0 || cursor.fbIvSeq > 0) {
         const localCount = await db.intervals.count();
         if (localCount === 0) {
-          cursor = { ivSeq: 0, shotSeq: 0, manualSeq: 0, dataVersion: 0 };
+          cursor = emptyCursor();
         }
       }
 
-      const useFastBootFirst = cursor.ivSeq === 0 && cursor.shotSeq === 0;
+      const useFastBootFirst =
+        cursor.ivSeq === 0 &&
+        cursor.shotSeq === 0 &&
+        cursor.fbIvSeq === 0 &&
+        cursor.fbShotSeq === 0;
 
       while (hasMore && loops < 25) {
         loops += 1;
@@ -171,6 +317,9 @@ export class WebRTCSyncManager {
           ivSeq: String(cursor.ivSeq),
           shotSeq: String(cursor.shotSeq),
           manualSeq: String(cursor.manualSeq),
+          fbIvSeq: String(cursor.fbIvSeq),
+          fbShotSeq: String(cursor.fbShotSeq),
+          fbManualSeq: String(cursor.fbManualSeq),
           v: String(cursor.dataVersion),
         });
         if (useFastBootFirst && loops === 1) {
@@ -206,13 +355,27 @@ export class WebRTCSyncManager {
         };
         if (!json.ok) break;
 
-        this.activeHttpConnected = true;
         this.listeners.onSyncStatus?.("connected");
         if (json.peers) {
+          this.latestEdgePeers = json.peers;
           this.listeners.onPeers?.(json.peers);
         }
 
         if (json.unchanged) {
+          if (json.cursors) {
+            cursor = {
+              ivSeq: json.cursors.ivSeq !== undefined ? clampSeq(json.cursors.ivSeq) : cursor.ivSeq,
+              shotSeq: json.cursors.shotSeq !== undefined ? clampSeq(json.cursors.shotSeq) : cursor.shotSeq,
+              manualSeq: json.cursors.manualSeq !== undefined ? clampSeq(json.cursors.manualSeq) : cursor.manualSeq,
+              fbIvSeq: json.cursors.fbIvSeq !== undefined ? clampSeq(json.cursors.fbIvSeq) : cursor.fbIvSeq,
+              fbShotSeq: json.cursors.fbShotSeq !== undefined ? clampSeq(json.cursors.fbShotSeq) : cursor.fbShotSeq,
+              fbManualSeq: json.cursors.fbManualSeq !== undefined ? clampSeq(json.cursors.fbManualSeq) : cursor.fbManualSeq,
+              dataVersion: clampSeq(json.cursors.dataVersion),
+            };
+            if (this.currentOrgId === orgId) {
+              saveEdgeCursor(orgId, cursor);
+            }
+          }
           break;
         }
 
@@ -251,19 +414,24 @@ export class WebRTCSyncManager {
 
         if (json.cursors) {
           cursor = {
-            ivSeq:
-              json.cursors.ivSeq !== undefined
-                ? Math.max(0, Math.floor(Number(json.cursors.ivSeq) || 0))
-                : cursor.ivSeq,
+            ivSeq: json.cursors.ivSeq !== undefined ? clampSeq(json.cursors.ivSeq) : cursor.ivSeq,
             shotSeq:
-              json.cursors.shotSeq !== undefined
-                ? Math.max(0, Math.floor(Number(json.cursors.shotSeq) || 0))
-                : cursor.shotSeq,
+              json.cursors.shotSeq !== undefined ? clampSeq(json.cursors.shotSeq) : cursor.shotSeq,
             manualSeq:
               json.cursors.manualSeq !== undefined
-                ? Math.max(0, Math.floor(Number(json.cursors.manualSeq) || 0))
+                ? clampSeq(json.cursors.manualSeq)
                 : cursor.manualSeq,
-            dataVersion: Number(json.cursors.dataVersion ?? 0),
+            fbIvSeq:
+              json.cursors.fbIvSeq !== undefined ? clampSeq(json.cursors.fbIvSeq) : cursor.fbIvSeq,
+            fbShotSeq:
+              json.cursors.fbShotSeq !== undefined
+                ? clampSeq(json.cursors.fbShotSeq)
+                : cursor.fbShotSeq,
+            fbManualSeq:
+              json.cursors.fbManualSeq !== undefined
+                ? clampSeq(json.cursors.fbManualSeq)
+                : cursor.fbManualSeq,
+            dataVersion: clampSeq(json.cursors.dataVersion),
           };
           if (this.currentOrgId === orgId) {
             saveEdgeCursor(orgId, cursor);
@@ -278,8 +446,7 @@ export class WebRTCSyncManager {
           this.listeners.onDataCommitted?.();
         }
         if (hasMore) {
-          // Give mobile/iPad UI 120ms breathing room after fast-boot first paint before background history backfill
-          const yieldMs = useFastBootFirst && loops === 1 ? 120 : 0;
+          const yieldMs = useFastBootFirst && loops === 1 ? 100 : 0;
           await new Promise<void>((resolve) => setTimeout(resolve, yieldMs));
         }
       }
@@ -309,19 +476,8 @@ export class WebRTCSyncManager {
     this.currentToken = "";
     this.backoffMs = 0;
     this.nextAllowedPollAt = 0;
-    this.activeHttpConnected = false;
-    if (this.ws) {
-      this.ws.close();
-      this.ws = null;
-    }
-    for (const ch of this.channels.values()) {
-      ch.close();
-    }
-    for (const pc of this.peers.values()) {
-      pc.close();
-    }
-    this.channels.clear();
-    this.peers.clear();
+    this.latestEdgePeers = [];
+    this.closeP2pBurst();
     this.listeners.onSyncStatus?.("disconnected");
   }
 
@@ -337,8 +493,9 @@ export class WebRTCSyncManager {
     const msg = parsed.data;
 
     if (msg.type === "PEER_LIST") {
-      this.listeners.onPeers?.(msg.peers);
       for (const peer of msg.peers) {
+        if (peer.clientKind !== "agent") continue;
+        this.empToPeerId.set(peer.employeeId, peer.peerId);
         if (!this.peers.has(peer.peerId)) {
           void this.initiatePeerConnection(peer);
         }
@@ -349,10 +506,16 @@ export class WebRTCSyncManager {
     if (msg.type === "RTC_SIGNAL" && msg.fromPeerId) {
       const pc = this.peers.get(msg.fromPeerId);
       if (!pc) return;
-      if (msg.signalType === "answer") {
-        await pc.setRemoteDescription(new RTCSessionDescription(msg.payload as RTCSessionDescriptionInit));
-      } else if (msg.signalType === "ice") {
-        await pc.addIceCandidate(new RTCIceCandidate(msg.payload as RTCIceCandidateInit));
+      try {
+        if (msg.signalType === "answer") {
+          await pc.setRemoteDescription(
+            new RTCSessionDescription(msg.payload as RTCSessionDescriptionInit)
+          );
+        } else if (msg.signalType === "ice") {
+          await pc.addIceCandidate(new RTCIceCandidate(msg.payload as RTCIceCandidateInit));
+        }
+      } catch {
+        // Ignore stale ICE/SDP race during short P2P burst teardown
       }
     }
   }
@@ -386,28 +549,85 @@ export class WebRTCSyncManager {
       void this.handleDataChannelMessage(dc, String(ev.data));
     };
 
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    this.ws.send(
-      JSON.stringify({
-        type: "RTC_SIGNAL",
-        targetPeerId: peer.peerId,
-        signalType: "offer",
-        payload: offer,
-      })
-    );
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      if (this.ws?.readyState === WebSocket.OPEN) {
+        this.ws.send(
+          JSON.stringify({
+            type: "RTC_SIGNAL",
+            targetPeerId: peer.peerId,
+            signalType: "offer",
+            payload: offer,
+          })
+        );
+      }
+    } catch {
+      // Ignore transient WebRTC negotiation failure
+    }
   }
 
-  private async requestDeltas(dc: RTCDataChannel, employeeId: string): Promise<void> {
-    const watermark = await db.watermarks.get(employeeId);
-    dc.send(
-      JSON.stringify({
-        reqId: crypto.randomUUID(),
-        action: "SYNC_DELTAS_REQ",
-        sinceTimestamp: watermark?.lastSyncedIntervalAt ?? 0,
-        includeThumbnails: true,
-      })
-    );
+  private async requestDeltas(
+    dc: RTCDataChannel,
+    employeeId: string,
+    overrideSinceTs?: number
+  ): Promise<void> {
+    if (dc.readyState !== "open") return;
+    let sinceTimestamp = overrideSinceTs;
+    if (sinceTimestamp === undefined) {
+      const watermark = await db.watermarks.get(employeeId);
+      const dayAgo = Math.max(0, Math.floor(Date.now() / 1000) - 86400);
+      const ivAt = watermark?.lastSyncedIntervalAt ?? 0;
+      const shotAt = watermark?.lastSyncedScreenshotAt ?? 0;
+      if (ivAt > 0 && shotAt > 0) {
+        // Use the older of (lastSyncedIntervalAt, lastSyncedScreenshotAt) so any screenshots
+        // missed during a cloud relay write pause (e.g. post-13:54) are pulled directly from the PC's local vault.db!
+        sinceTimestamp = Math.min(ivAt, shotAt);
+      } else if (shotAt > 0) {
+        sinceTimestamp = shotAt;
+      } else {
+        sinceTimestamp = dayAgo;
+      }
+    }
+
+    try {
+      dc.send(
+        JSON.stringify({
+          reqId: crypto.randomUUID(),
+          action: "SYNC_DELTAS_REQ",
+          sinceTimestamp,
+          includeThumbnails: true,
+        })
+      );
+    } catch {
+      // DataChannel closed mid-send
+    }
+  }
+
+  private async mirrorRecoveredShotsToCloud(shots: ScreenshotMeta[]): Promise<void> {
+    if (shots.length === 0 || !this.currentToken || !this.currentBaseUrl) return;
+    const token = this.currentToken;
+    const baseUrl = this.currentBaseUrl;
+    const chunkSize = 20;
+    for (let i = 0; i < shots.length; i += chunkSize) {
+      const slice = shots.slice(i, i + chunkSize);
+      try {
+        await smartEdgeFetch(
+          "/api/org/p2p-mirror",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ screenshots: slice }),
+          },
+          baseUrl
+        );
+      } catch {
+        // Best-effort cloud mirror for mobile/iPhone sync
+      }
+    }
   }
 
   private async handleDataChannelMessage(dc: RTCDataChannel, raw: string): Promise<void> {
@@ -432,6 +652,12 @@ export class WebRTCSyncManager {
     }
 
     if (msg.action === "SYNC_DELTAS_RES") {
+      let newlyRecoveredShots: ScreenshotMeta[] = [];
+      if (msg.thumbnails.length > 0) {
+        const existing = await db.screenshots.bulkGet(msg.thumbnails.map((s) => s.id));
+        newlyRecoveredShots = msg.thumbnails.filter((_, idx) => !existing[idx]);
+      }
+
       const intervals = msg.intervals.map((t) => fromIntervalTuple(msg.employeeId, t));
       const { maxIntervalAt } = await commitDeltaSync(
         msg.employeeId,
@@ -442,17 +668,29 @@ export class WebRTCSyncManager {
       );
       this.listeners.onDataCommitted?.();
 
-      // Two-Phase ACK: only notify agent after atomic IndexedDB commit succeeds
-      dc.send(
-        JSON.stringify({
-          reqId: msg.reqId,
-          action: "SYNC_ACK",
-          committedThroughTimestamp: maxIntervalAt,
-        })
-      );
+      if (newlyRecoveredShots.length > 0) {
+        void this.mirrorRecoveredShotsToCloud(newlyRecoveredShots);
+      }
 
-      if (msg.hasMore) {
-        await this.requestDeltas(dc, msg.employeeId);
+      // Two-Phase ACK: only notify agent after atomic IndexedDB commit succeeds
+      if (dc.readyState === "open") {
+        try {
+          dc.send(
+            JSON.stringify({
+              reqId: msg.reqId,
+              action: "SYNC_ACK",
+              committedThroughTimestamp: maxIntervalAt,
+            })
+          );
+        } catch {
+          // Ignore close race
+        }
+      }
+
+      const pagesUsed = (this.p2pPagesByEmp.get(msg.employeeId) ?? 0) + 1;
+      this.p2pPagesByEmp.set(msg.employeeId, pagesUsed);
+      if (msg.hasMore && maxIntervalAt > 0 && pagesUsed < 6) {
+        await this.requestDeltas(dc, msg.employeeId, maxIntervalAt);
       }
       return;
     }
@@ -460,9 +698,14 @@ export class WebRTCSyncManager {
     if (msg.action === "FETCH_FULL_SCREENSHOT_RES") {
       const entry = this.chunkBuffers.get(msg.screenshotId);
       if (!entry) return;
+      entry.total = Math.max(1, msg.totalChunks);
       entry.parts[msg.chunkIndex] = msg.data;
-      if (entry.parts.filter((p) => p !== undefined).length === entry.total) {
-        const joined = entry.parts.join("");
+      let received = 0;
+      for (let i = 0; i < entry.total; i++) {
+        if (entry.parts[i] !== undefined) received += 1;
+      }
+      if (received === entry.total) {
+        const joined = entry.parts.slice(0, entry.total).join("");
         this.chunkBuffers.delete(msg.screenshotId);
         await saveFullScreenshotToOpfs(msg.screenshotId, joined);
         entry.resolve(`data:image/webp;base64,${joined}`);
@@ -470,9 +713,32 @@ export class WebRTCSyncManager {
     }
   }
 
-  requestFullScreenshot(peerId: string, screenshotId: string): Promise<string | null> {
-    const dc = this.channels.get(peerId);
-    if (!dc || dc.readyState !== "open") return Promise.resolve(null);
+  private resolveOpenChannel(peerOrEdgeId: string): RTCDataChannel | null {
+    const direct = this.channels.get(peerOrEdgeId);
+    if (direct && direct.readyState === "open") return direct;
+    if (peerOrEdgeId.startsWith("edge_")) {
+      const empId = peerOrEdgeId.slice("edge_".length);
+      const mappedPeerId = this.empToPeerId.get(empId);
+      if (mappedPeerId) {
+        const mappedDc = this.channels.get(mappedPeerId);
+        if (mappedDc && mappedDc.readyState === "open") return mappedDc;
+      }
+    }
+    return null;
+  }
+
+  async requestFullScreenshot(peerId: string, screenshotId: string): Promise<string | null> {
+    let dc = this.resolveOpenChannel(peerId);
+    if (!dc) {
+      this.triggerP2pDeltaBurst(true);
+      for (let attempt = 0; attempt < 12; attempt++) {
+        await new Promise<void>((r) => setTimeout(r, 250));
+        dc = this.resolveOpenChannel(peerId);
+        if (dc) break;
+      }
+    }
+    if (!dc || dc.readyState !== "open") return null;
+    const activeDc = dc;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.chunkBuffers.delete(screenshotId);
@@ -486,13 +752,19 @@ export class WebRTCSyncManager {
           resolve(dataUrl);
         },
       });
-      dc.send(
-        JSON.stringify({
-          reqId: crypto.randomUUID(),
-          action: "FETCH_FULL_SCREENSHOT_REQ",
-          screenshotId,
-        })
-      );
+      try {
+        activeDc.send(
+          JSON.stringify({
+            reqId: crypto.randomUUID(),
+            action: "FETCH_FULL_SCREENSHOT_REQ",
+            screenshotId,
+          })
+        );
+      } catch {
+        clearTimeout(timer);
+        this.chunkBuffers.delete(screenshotId);
+        resolve(null);
+      }
     });
   }
 
@@ -507,6 +779,10 @@ export class WebRTCSyncManager {
     if (!session) return { sent: 0, applied: 0, failed: 0 };
 
     const activeChannels = [...this.channels.values()].filter((dc) => dc.readyState === "open");
+    if (activeChannels.length === 0) {
+      return { sent: 0, applied: 0, failed: 0 };
+    }
+
     const pending = activeChannels.map((dc) => {
       const reqId = crypto.randomUUID();
       const payload = JSON.stringify({

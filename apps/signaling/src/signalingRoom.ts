@@ -536,6 +536,55 @@ export class SignalingRoom implements DurableObject {
       return Response.json({ ok: true, syncedAt: now, dataVersion: this.dataVersion });
     }
 
+    if (url.pathname === "/do/p2p-mirror" && req.method === "POST") {
+      this.ensureSchema();
+      const body = (await req.json().catch(() => ({}))) as {
+        screenshots?: Array<{
+          id: string;
+          employeeId: string;
+          capturedAt: number;
+          activeApp?: string | null;
+          activeDomain?: string | null;
+          isBlurred?: boolean;
+          thumbBase64?: string | null;
+        }>;
+      };
+      const sql = this._state.storage.sql;
+      let inserted = 0;
+      for (const sh of body.screenshots ?? []) {
+        if (!sh?.id || !sh.employeeId || this.recentShotIds.has(sh.id)) continue;
+        const existing = sql
+          .exec("SELECT 1 FROM synced_screenshots WHERE id = ? LIMIT 1", sh.id)
+          .toArray();
+        if (existing.length > 0) {
+          this.recentShotIds.add(sh.id);
+          continue;
+        }
+        this.recentShotIds.add(sh.id);
+        if (this.recentShotIds.size > 500) {
+          const oldestShot = this.recentShotIds.values().next().value;
+          if (oldestShot !== undefined) this.recentShotIds.delete(oldestShot);
+        }
+        this.lastShotSeq += 1;
+        if (sh.capturedAt > this.lastShotTs) this.lastShotTs = sh.capturedAt;
+        inserted += 1;
+        sql.exec(
+          `INSERT INTO synced_screenshots (
+             id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64, sync_seq
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          sh.id,
+          sh.employeeId,
+          sh.capturedAt,
+          sh.activeApp ?? null,
+          sh.activeDomain ?? null,
+          sh.isBlurred === false ? 0 : 1,
+          sh.thumbBase64 ?? null,
+          this.lastShotSeq
+        );
+      }
+      return Response.json({ ok: true, inserted, dataVersion: this.dataVersion });
+    }
+
     if (url.pathname === "/do/live-sync" && req.method === "GET") {
       this.ensureSchema();
       const viewerSub = url.searchParams.get("sub") || "";
@@ -669,10 +718,43 @@ export class SignalingRoom implements DurableObject {
           }
         }
 
-        // 1-row covering index seek (`idx_shots_emp_captured`) per visible employee -> latest screen proof only
+        // Deliver newest 36 captures from the last 24h immediately (so today's afternoon timeline appears in 1 hop),
+        // plus 1 latest cover thumbnail for any visible employee whose last capture was >24h ago.
+        const representedEmps = new Set<string>();
+        const shotDayCutoff = now - 86400;
+        const recentDayShots = sql
+          .exec(
+            "SELECT id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64 FROM synced_screenshots WHERE captured_at >= ? ORDER BY captured_at DESC LIMIT 36",
+            shotDayCutoff
+          )
+          .toArray() as Array<{
+          id: string;
+          employee_id: string;
+          captured_at: number;
+          active_app: string | null;
+          active_domain: string | null;
+          is_blurred: number;
+          thumb_base64: string | null;
+        }>;
+        for (const s of recentDayShots) {
+          if (allowedIds.has(s.employee_id) || viewerRole === "owner" || viewerRole === "admin") {
+            representedEmps.add(s.employee_id);
+            screenshots.push({
+              id: s.id,
+              employeeId: s.employee_id,
+              capturedAt: s.captured_at,
+              activeApp: s.active_app,
+              activeDomain: s.active_domain,
+              isBlurred: s.is_blurred !== 0,
+              thumbBase64: s.thumb_base64 ?? undefined,
+            });
+          }
+        }
+
         const candidateEmpIds = new Set<string>(allowedIds);
         for (const iv of intervals) candidateEmpIds.add(iv.employeeId);
         for (const empId of candidateEmpIds) {
+          if (representedEmps.has(empId)) continue;
           if (!(allowedIds.has(empId) || viewerRole === "owner" || viewerRole === "admin")) {
             continue;
           }
@@ -803,7 +885,7 @@ export class SignalingRoom implements DurableObject {
         if (nextShotSeq < this.lastShotSeq) {
           const rawShots = sql
             .exec(
-              "SELECT id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64, sync_seq FROM synced_screenshots WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT 31",
+              "SELECT id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64, sync_seq FROM synced_screenshots WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT 46",
               nextShotSeq
             )
             .toArray() as Array<{
@@ -816,8 +898,8 @@ export class SignalingRoom implements DurableObject {
             thumb_base64: string | null;
             sync_seq: number;
           }>;
-          hasMoreShots = rawShots.length > 30;
-          const sliced = hasMoreShots ? rawShots.slice(0, 30) : rawShots;
+          hasMoreShots = rawShots.length > 45;
+          const sliced = hasMoreShots ? rawShots.slice(0, 45) : rawShots;
           for (const s of sliced) {
             if (s.sync_seq > nextShotSeq) nextShotSeq = s.sync_seq;
             if (allowedIds.has(s.employee_id) || viewerRole === "owner" || viewerRole === "admin") {

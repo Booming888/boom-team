@@ -83,6 +83,7 @@ let dbMutationEpoch = 0;
 let lastVaultConfigAppliedAtMs = 0;
 
 const FAST_BOOT_STORAGE_KEY = "boomteam_fast_boot_v1";
+const SESSION_BACKUP_STORAGE_KEY = "boomteam_active_session_v1";
 const CUSTOM_RULES_JOURNAL_PREFIX = "boomteam_custom_rules_journal_v1:";
 
 export interface OwnerCustomRulesJournal {
@@ -247,12 +248,65 @@ export function readFastBootSnapshot(): {
   }
 }
 
-export function clearFastBootSnapshot(): void {
-  if (typeof localStorage === "undefined") return;
+export function writeSessionStorageBackup(
+  session: WorkspaceSession,
+  members: OrgMember[]
+): void {
+  if (typeof sessionStorage === "undefined") return;
+  if (!session?.orgId || !session?.token || session.token === "sim-jwt-token") return;
   try {
-    localStorage.removeItem(FAST_BOOT_STORAGE_KEY);
+    sessionStorage.setItem(
+      SESSION_BACKUP_STORAGE_KEY,
+      JSON.stringify({ session, members, savedAt: Date.now() })
+    );
   } catch {
-    // Ignore storage errors
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+export function readSessionStorageBackup(): {
+  session: WorkspaceSession;
+  members: OrgMember[];
+} | null {
+  if (typeof sessionStorage === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(SESSION_BACKUP_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<FastBootSnapshot>;
+    if (
+      !parsed?.session?.orgId ||
+      !parsed?.session?.token ||
+      !parsed.session.currentUser ||
+      !Array.isArray(parsed.members)
+    ) {
+      return null;
+    }
+    return {
+      session: {
+        ...parsed.session,
+        policy: normalizeTrackingPolicy(parsed.session.policy),
+      },
+      members: parsed.members,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearFastBootSnapshot(): void {
+  if (typeof localStorage !== "undefined") {
+    try {
+      localStorage.removeItem(FAST_BOOT_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  if (typeof sessionStorage !== "undefined") {
+    try {
+      sessionStorage.removeItem(SESSION_BACKUP_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
   }
 }
 
@@ -403,28 +457,13 @@ export async function commitDeltaSync(
   );
 }
 
-export async function applyOrgConfigToVault(
+export function buildWorkspaceSessionFromOrgConfig(
   config: OrgConfig,
   token: string,
   currentUser: OrgMember,
   signalingUrl: string
-): Promise<void> {
-  if (token !== "sim-jwt-token" && typeof localStorage !== "undefined") {
-    localStorage.removeItem("pulselite_sim_enabled");
-    localStorage.removeItem("boomteam_sim_enabled");
-  }
-  const normalizedPolicy = normalizeTrackingPolicy(config.policy);
-  const journal =
-    token !== "sim-jwt-token"
-      ? readOwnerCustomRulesJournal(config.orgId)
-      : { overrides: [], deletedPatterns: [], hasPendingCloudSync: false, updatedAt: 0 };
-  const nextRules = mergeAppRulesPreservingCustom(
-    config.appRules.length > 0 ? config.appRules : DEFAULT_APP_CATALOG,
-    journal.overrides,
-    journal.deletedPatterns,
-    DEFAULT_APP_CATALOG
-  );
-  const nextSession: WorkspaceSession = {
+): WorkspaceSession {
+  return {
     key: "active",
     orgId: config.orgId,
     orgName: config.name,
@@ -438,11 +477,50 @@ export async function applyOrgConfigToVault(
     token,
     signalingUrl,
     currentUser,
-    policy: normalizedPolicy,
+    policy: normalizeTrackingPolicy(config.policy),
     teams: config.teams,
   };
+}
 
-  await db.transaction(
+export async function applyOrgConfigToVault(
+  config: OrgConfig,
+  token: string,
+  currentUser: OrgMember,
+  signalingUrl: string
+): Promise<WorkspaceSession> {
+  if (token !== "sim-jwt-token" && typeof localStorage !== "undefined") {
+    try {
+      localStorage.removeItem("pulselite_sim_enabled");
+      localStorage.removeItem("boomteam_sim_enabled");
+      localStorage.removeItem("pulselite_virtual_sim_enabled");
+      localStorage.removeItem("boomteam_isolated_demo_v2");
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  const journal =
+    token !== "sim-jwt-token"
+      ? readOwnerCustomRulesJournal(config.orgId)
+      : { overrides: [], deletedPatterns: [], hasPendingCloudSync: false, updatedAt: 0 };
+  const nextRules = mergeAppRulesPreservingCustom(
+    config.appRules.length > 0 ? config.appRules : DEFAULT_APP_CATALOG,
+    journal.overrides,
+    journal.deletedPatterns,
+    DEFAULT_APP_CATALOG
+  );
+  const nextSession = buildWorkspaceSessionFromOrgConfig(
+    config,
+    token,
+    currentUser,
+    signalingUrl
+  );
+
+  // Persist tab-scoped session backup + fast-boot snapshot immediately BEFORE IndexedDB so
+  // mobile Safari Private Mode, WeChat/LINE WebViews, or suspended WebKit IDB processes never block login!
+  writeSessionStorageBackup(nextSession, config.members);
+  writeFastBootSnapshot(nextSession, config.members);
+
+  const idbWrite = db.transaction(
     "rw",
     db.sessions,
     db.members,
@@ -475,9 +553,16 @@ export async function applyOrgConfigToVault(
       }
     }
   );
-  writeFastBootSnapshot(nextSession, config.members);
+
+  // Bound IndexedDB write to 2.5s on mobile so a hung WebKit IDB transaction never traps the user on /login
+  await Promise.race([
+    idbWrite.catch(() => undefined),
+    new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+  ]);
+
   markOrgConfigSynced();
   bumpDbMutationEpoch();
+  return nextSession;
 }
 
 export {

@@ -167,8 +167,16 @@ pub fn spawn_sync_loop(vault: VaultHandle, live_state: Arc<RwLock<LiveTrackerSta
                     })
                     .await;
             }
-            if let Some(done_shot) = max_shot_ts {
-                let _ = vault.set_kv("edge_shot_ts", &done_shot.to_string()).await;
+            let ack_thumbs = body["ackThumbnails"].as_bool().unwrap_or(true);
+            if let Some(rewind_shot_ts) = body["rewindShotTs"].as_i64() {
+                let _ = vault
+                    .set_kv("edge_shot_ts", &rewind_shot_ts.max(0).to_string())
+                    .await;
+                fast_drain = true;
+            } else if ack_thumbs {
+                if let Some(done_shot) = max_shot_ts {
+                    let _ = vault.set_kv("edge_shot_ts", &done_shot.to_string()).await;
+                }
             }
             if batch.has_more {
                 fast_drain = true;

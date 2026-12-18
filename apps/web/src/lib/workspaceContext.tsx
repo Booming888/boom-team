@@ -18,10 +18,12 @@ import {
   getPreviousDateRange,
   offsetCalendarDateIso,
   readFastBootSnapshot,
+  readSessionStorageBackup,
   resetOrgConfigFreshness,
   resolveEffectiveTimeZone,
   scopedMembersForViewer,
   writeFastBootSnapshot,
+  writeSessionStorageBackup,
   WorkspaceSession,
 } from "./db";
 import {
@@ -87,6 +89,7 @@ interface WorkspaceContextValue {
   enterDemoMode: () => Promise<void>;
   exitDemoMode: () => Promise<void>;
   completeWorkspaceSetup: () => Promise<void>;
+  activateAuthenticatedSession: (session: WorkspaceSession, members: OrgMember[]) => void;
   signOutWorkspace: () => Promise<void>;
   refreshVault: () => Promise<void>;
   bumpDemoVersion: () => void;
@@ -248,17 +251,62 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const activateAuthenticatedSession = useCallback(
+    (nextSession: WorkspaceSession, nextMembers: OrgMember[]) => {
+      setDemoSandboxPersisted(false);
+      resetDemoSandbox();
+      setSimulatorActive(false);
+      setDemoPeers([]);
+      setRealSession(nextSession);
+      setRealMembers(nextMembers);
+      writeSessionStorageBackup(nextSession, nextMembers);
+      writeFastBootSnapshot(nextSession, nextMembers);
+      setVaultVersion((v) => v + 1);
+    },
+    []
+  );
+
   const refreshVault = useCallback(async () => {
-    const [sess, mems] = await Promise.all([db.sessions.get("active"), db.members.toArray()]);
-    // Defensively ignore any legacy sim-jwt-token left from v1.1.4 or earlier
-    if (sess && sess.token === "sim-jwt-token") {
-      setRealSession(null);
-      setRealMembers([]);
-    } else {
-      setRealSession(sess ?? null);
-      setRealMembers(mems);
-      if (sess) {
+    try {
+      const idbRead = Promise.all([db.sessions.get("active"), db.members.toArray()]);
+      const timed = await Promise.race([
+        idbRead,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+      ]);
+      if (!timed) {
+        const backup = readSessionStorageBackup();
+        if (backup) {
+          setRealSession(backup.session);
+          setRealMembers(backup.members);
+        }
+        setVaultVersion((v) => v + 1);
+        return;
+      }
+      const [sess, mems] = timed;
+      // Defensively ignore any legacy sim-jwt-token left from v1.1.4 or earlier
+      if (sess && sess.token === "sim-jwt-token") {
+        setRealSession(null);
+        setRealMembers([]);
+      } else if (sess) {
+        setRealSession(sess);
+        setRealMembers(mems);
         writeFastBootSnapshot(sess, mems);
+        writeSessionStorageBackup(sess, mems);
+      } else {
+        const backup = readSessionStorageBackup();
+        if (backup) {
+          setRealSession(backup.session);
+          setRealMembers(backup.members);
+        } else {
+          setRealSession(null);
+          setRealMembers([]);
+        }
+      }
+    } catch {
+      const backup = readSessionStorageBackup();
+      if (backup) {
+        setRealSession(backup.session);
+        setRealMembers(backup.members);
       }
     }
     setVaultVersion((v) => v + 1);
@@ -281,7 +329,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       setDemoPeers(sb.peers);
       setHydrated(true);
     } else {
-      const fastBoot = readFastBootSnapshot();
+      const fastBoot = readSessionStorageBackup() ?? readFastBootSnapshot();
       if (fastBoot) {
         setRealSession(fastBoot.session);
         setRealMembers(fastBoot.members);
@@ -290,18 +338,24 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     }
 
     void (async () => {
-      const existingSess = await db.sessions.get("active");
-      const hasLegacySimSession = existingSess?.token === "sim-jwt-token";
-      if (demoPersisted || hasLegacySimSession) {
-        const sb = buildDemoSandbox();
-        setSimulatorActive(true);
-        setDemoPeers(sb.peers);
-        setDemoSandboxPersisted(true);
-      } else if (!existingSess) {
-        clearFastBootSnapshot();
+      try {
+        const existingSess = await Promise.race([
+          db.sessions.get("active"),
+          new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 2000)),
+        ]);
+        const hasLegacySimSession = existingSess?.token === "sim-jwt-token";
+        if (demoPersisted || hasLegacySimSession) {
+          const sb = buildDemoSandbox();
+          setSimulatorActive(true);
+          setDemoPeers(sb.peers);
+          setDemoSandboxPersisted(true);
+        } else if (!existingSess && !readSessionStorageBackup()) {
+          clearFastBootSnapshot();
+        }
+        await refreshVault();
+      } finally {
+        setHydrated(true);
       }
-      await refreshVault();
-      setHydrated(true);
     })();
   }, [refreshVault]);
 
@@ -572,6 +626,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       enterDemoMode,
       exitDemoMode,
       completeWorkspaceSetup,
+      activateAuthenticatedSession,
       signOutWorkspace,
       refreshVault,
       bumpDemoVersion,
@@ -617,6 +672,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       enterDemoMode,
       exitDemoMode,
       completeWorkspaceSetup,
+      activateAuthenticatedSession,
       signOutWorkspace,
       refreshVault,
       bumpDemoVersion,

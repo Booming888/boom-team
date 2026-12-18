@@ -27,8 +27,8 @@ function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { tx, lang } = useI18n();
-  const { refreshVault, enterDemoMode } = useWorkspace();
-  const [mode, setMode] = useState<Mode>("create");
+  const { realSession, simulatorActive, activateAuthenticatedSession, enterDemoMode } = useWorkspace();
+  const [mode, setMode] = useState<Mode>("login");
 
   useEffect(() => {
     const m = searchParams.get("mode");
@@ -56,6 +56,15 @@ function LoginContent() {
   const [sendingOtp, setSendingOtp] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [redirectingTo, setRedirectingTo] = useState<string | null>(null);
+
+  // If an authenticated real session is already active (and not in Demo Mode), jump straight into the workspace
+  // so mobile users are never left sitting on /login
+  useEffect(() => {
+    if (!realSession?.token || realSession.token === "sim-jwt-token" || simulatorActive) return;
+    const dest = realSession.setupCompleted ? "/dashboard" : "/onboarding";
+    router.replace(dest);
+  }, [realSession?.token, realSession?.setupCompleted, simulatorActive, router]);
 
   useEffect(() => {
     if (mode === "create" && !companyId) {
@@ -127,7 +136,9 @@ function LoginContent() {
       return;
     }
     setLoading(true);
+    let succeeded = false;
     try {
+      const cleanEmail = email.trim().toLowerCase();
       const normalizedCompanyId = companyId.trim().toUpperCase().replace(/\s+/g, "-");
       const endpoint =
         mode === "create"
@@ -138,10 +149,10 @@ function LoginContent() {
       const payload =
         mode === "create"
           ? {
-              orgName,
+              orgName: orgName.trim(),
               companyId: normalizedCompanyId,
-              email,
-              displayName,
+              email: cleanEmail,
+              displayName: displayName.trim(),
               password,
               otpCode: otpCode.trim(),
             }
@@ -149,11 +160,11 @@ function LoginContent() {
             ? {
                 companyId: normalizedCompanyId,
                 employeeCode: employeeCode.trim().toUpperCase(),
-                email,
-                displayName,
+                email: cleanEmail,
+                displayName: displayName.trim(),
                 password,
               }
-            : { email, password };
+            : { email: cleanEmail, password };
 
       const { res, baseUrl } = await smartEdgeFetch(endpoint, {
         method: "POST",
@@ -172,9 +183,30 @@ function LoginContent() {
         return;
       }
 
-      await applyOrgConfigToVault(json.config, json.token, json.member, baseUrl || DEFAULT_SIGNALING_URL);
-      await refreshVault();
-      router.push(mode === "create" ? "/onboarding" : json.config.setupCompleted ? "/dashboard" : "/onboarding");
+      const nextSession = await applyOrgConfigToVault(
+        json.config,
+        json.token,
+        json.member,
+        baseUrl || DEFAULT_SIGNALING_URL
+      );
+      // Activate session immediately in React memory & clear Demo Mode so mobile navigation unlocks in 0 ms
+      activateAuthenticatedSession(nextSession, json.config.members);
+
+      const targetPath =
+        mode === "create" ? "/onboarding" : json.config.setupCompleted ? "/dashboard" : "/onboarding";
+      succeeded = true;
+      setRedirectingTo(targetPath);
+      router.replace(targetPath);
+
+      // Mobile Safari / WebView safety net: if Next.js soft RSC navigation stalls on a cached tab after a deploy,
+      // perform a clean hard navigation after 850 ms so the phone NEVER gets stuck on /login.
+      if (typeof window !== "undefined") {
+        window.setTimeout(() => {
+          if (window.location.pathname.startsWith("/login")) {
+            window.location.assign(targetPath);
+          }
+        }, 850);
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -182,7 +214,9 @@ function LoginContent() {
           : tx("Network error", "网络错误", "網路錯誤")
       );
     } finally {
-      setLoading(false);
+      if (!succeeded) {
+        setLoading(false);
+      }
     }
   }
 
@@ -372,9 +406,14 @@ function LoginContent() {
             </label>
             <div className="flex flex-col sm:flex-row gap-2">
               <input
+                id="login-email"
+                name="email"
                 type="email"
                 inputMode="email"
                 autoComplete="email"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 enterKeyHint={mode === "create" ? "send" : "next"}
                 required
                 data-testid="login-email-input"
@@ -460,10 +499,14 @@ function LoginContent() {
               {tx("Password (min 6 characters)", "登录密码（至少 6 位）", "登入密碼（至少 6 位）")}
             </label>
             <input
+              id="login-password"
+              name="password"
               type="password"
               required
               minLength={6}
               autoComplete={mode === "login" ? "current-password" : "new-password"}
+              autoCapitalize="none"
+              autoCorrect="off"
               enterKeyHint="done"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -496,13 +539,15 @@ function LoginContent() {
             data-testid="login-submit-btn"
             className="w-full min-h-[48px] py-3 rounded-xl bg-[#FF6600] text-white text-sm font-bold hover:bg-[#e55b00] disabled:opacity-60 shadow-sm"
           >
-            {loading
-              ? tx("Please wait...", "处理中...", "處理中...")
-              : mode === "create"
-                ? tx("Verify & Start 7-Day Free Trial", "验证并开启 7 天免费试用", "驗證並開啟 7 天免費試用")
-                : mode === "join"
-                  ? tx("Join Company Workspace", "加入公司工作区", "加入公司工作區")
-                  : tx("Sign In to Dashboard", "登录管理控制台", "登入管理控制台")}
+            {redirectingTo
+              ? tx("Opening Workspace...", "登录成功，正在进入控制台...", "登入成功，正在進入控制台...")
+              : loading
+                ? tx("Signing in...", "正在验证登录...", "正在驗證登入...")
+                : mode === "create"
+                  ? tx("Verify & Start 7-Day Free Trial", "验证并开启 7 天免费试用", "驗證並開啟 7 天免費試用")
+                  : mode === "join"
+                    ? tx("Join Company Workspace", "加入公司工作区", "加入公司工作區")
+                    : tx("Sign In to Dashboard", "登录管理控制台", "登入管理控制台")}
           </button>
         </form>
 

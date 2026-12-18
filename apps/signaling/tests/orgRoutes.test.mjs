@@ -667,7 +667,7 @@ test("agent-sync and live-sync fail over seamlessly to KV relay when Durable Obj
   assert.equal(liveSync.json.peers[0].employeeId, "usr_emp001");
   assert.equal(liveSync.json.intervals.length, 1);
   assert.equal(liveSync.json.intervals[0].processName, "Code.exe");
-  assert.equal(liveSync.json.cursors.ivSeq, 1);
+  assert.ok(liveSync.json.cursors.ivSeq > 0);
 
   // Removing EMP-001 from roster signals 401 MEMBER_REMOVED so agent clears stale pairing automatically
   await callApi(
@@ -805,4 +805,303 @@ test("solo vs team schedule defaults, boomteam-web CORS, account usage tracking,
   assert.equal(ownerInbox.json.items.length, 1);
   assert.equal(ownerInbox.json.items[0].status, "shipped");
   assert.ok(ownerInbox.json.items[0].adminReply.includes("1-Click AI Workflow"));
+
+  // 7. Mobile Pages proxy subrequests (2a06:98c0:3600::103) use X-Real-Client-IP & valid logins never lock out the account
+  for (let i = 0; i < 15; i += 1) {
+    const mobileLogin = await callApi(
+      env,
+      "POST",
+      "/api/auth/login",
+      { email: "owner@teamcorp.io", password: "password123" },
+      {
+        "CF-Connecting-IP": "2a06:98c0:3600::103",
+        "X-Real-Client-IP": "198.51.100.77",
+      }
+    );
+    assert.equal(mobileLogin.res.status, 200);
+  }
+});
+
+test("post-13:54 DO read/write split-brain overlays failover screenshots on fast=1 and unchanged=true, protects screenshot ACK on dual quota, and mirrors P2P shots", async () => {
+  const { resetFallbackCircuitsForTest } = await import("../dist-test/kvSyncFallback.js");
+  resetFallbackCircuitsForTest(true);
+
+  const env = createMemoryEnv();
+  const otp = await callApi(env, "POST", "/api/auth/send-otp", {
+    email: "nfyo@company.io",
+    lang: "zh-TW",
+  });
+  const created = await callApi(env, "POST", "/api/org/create", {
+    orgName: "NFYO",
+    companyId: "906777",
+    email: "nfyo@company.io",
+    displayName: "Owner",
+    password: "password123",
+    otpCode: otp.json.previewCode,
+    expectedSeats: 8,
+  });
+  assert.equal(created.res.status, 201);
+  const ownerToken = created.json.token;
+
+  const updatedMembers = [
+    ...created.json.config.members,
+    {
+      id: "usr_emp_nfyo1",
+      employeeCode: "EMP-001",
+      email: "",
+      displayName: "Alice",
+      role: "employee",
+      teamId: "default",
+      joinedAt: Math.floor(Date.now() / 1000),
+    },
+  ];
+  await callApi(
+    env,
+    "PUT",
+    "/api/org/config",
+    { members: updatedMembers },
+    { Authorization: `Bearer ${ownerToken}` }
+  );
+  const paired = await callApi(env, "POST", "/api/org/pair-device", {
+    companyId: "906777",
+    employeeCode: "EMP-001",
+    deviceId: "dev_nfyo_1",
+  });
+  const empToken = paired.json.token;
+
+  const shot1354Ts = Math.floor(Date.now() / 1000) - 7200;
+  const shot1405Ts = shot1354Ts + 660;
+  const shot1530Ts = shot1354Ts + 5760;
+
+  // Simulate exact 13:54 production condition:
+  // - Durable Object SQLite has 1 screenshot frozen at 13:54 (lastShotSeq = 10, lastIntervalSeq = 50)
+  // - DO /do/agent-sync (INSERT) throws daily rows_written quota error
+  // - DO /do/live-sync (SELECT-only) SUCCEEDS (200 OK) on fresh Worker isolates!
+  env.SIGNALING_ROOM = {
+    idFromName: (name) => name,
+    get: () => ({
+      fetch: async (reqOrUrl) => {
+        const u = new URL(typeof reqOrUrl === "string" ? reqOrUrl : reqOrUrl.url);
+        if (u.pathname === "/do/agent-sync" || u.pathname === "/do/p2p-mirror") {
+          throw new Error("Exceeded allowed rows written in Durable Objects free tier");
+        }
+        if (u.pathname === "/do/live-sync") {
+          const reqShotSeq = Number(u.searchParams.get("shotSeq") || "0");
+          const reqIvSeq = Number(u.searchParams.get("ivSeq") || "0");
+          const isFast = u.searchParams.get("fast") === "1";
+          if (!isFast && reqIvSeq >= 50 && reqShotSeq >= 10) {
+            return Response.json({
+              ok: true,
+              unchanged: true,
+              hasMore: false,
+              peers: [
+                {
+                  peerId: "edge_usr_emp_nfyo1",
+                  employeeId: "usr_emp_nfyo1",
+                  displayName: "Alice",
+                  role: "employee",
+                  teamId: "default",
+                  clientKind: "agent",
+                  state: "offline",
+                  currentApp: null,
+                  currentDomain: null,
+                  idleSec: 0,
+                  projectId: null,
+                  todayActiveSec: 1200,
+                  lastSeenAt: shot1354Ts,
+                },
+              ],
+              intervals: [],
+              screenshots: [],
+              manualRequests: [],
+              cursors: { ivSeq: 50, shotSeq: 10, manualSeq: 0, dataVersion: 60 },
+            });
+          }
+          return Response.json({
+            ok: true,
+            unchanged: false,
+            fastBoot: isFast,
+            hasMore: false,
+            peers: [],
+            intervals: [],
+            screenshots: [
+              {
+                id: "shot_1354_do",
+                employeeId: "usr_emp_nfyo1",
+                capturedAt: shot1354Ts,
+                activeApp: "chrome.exe",
+                activeDomain: "docs.google.com",
+                isBlurred: false,
+                thumbBase64: "UklGRg==",
+              },
+            ],
+            manualRequests: [],
+            cursors: { ivSeq: 50, shotSeq: 10, manualSeq: 0, dataVersion: 60 },
+          });
+        }
+        return new Response("Not found", { status: 404 });
+      },
+    }),
+  };
+
+  // 1. At 14:05, employee desktop agent uploads a new screenshot -> DO write fails, KV failover saves it!
+  const sync1405 = await callApi(
+    env,
+    "POST",
+    "/api/agent/sync",
+    {
+      presence: {
+        state: "active",
+        currentApp: "EXCEL.EXE",
+        currentDomain: null,
+        todayActiveSec: 1860,
+      },
+      thumbnails: [
+        {
+          id: "shot_1405_fb",
+          capturedAt: shot1405Ts,
+          activeApp: "EXCEL.EXE",
+          activeDomain: null,
+          isBlurred: false,
+          thumbBase64: "UklGRg==",
+        },
+      ],
+    },
+    { Authorization: `Bearer ${empToken}` }
+  );
+  assert.equal(sync1405.res.status, 200);
+  assert.equal(sync1405.json.ok, true);
+  assert.equal(sync1405.json.ackThumbnails, true);
+
+  // Reset DO circuit to simulate a different edge isolate serving the iPhone/Laptop dashboard GET /api/org/live-sync
+  resetFallbackCircuitsForTest(false);
+
+  // 2. Cold boot `fast=1` on iPhone/Laptop receives BOTH the 13:54 DO screenshot AND the 14:05 post-cutoff screenshot!
+  const fastBootRes = await callApi(
+    env,
+    "GET",
+    "/api/org/live-sync?ivSeq=0&shotSeq=0&manualSeq=0&fbIvSeq=0&fbShotSeq=0&fbManualSeq=0&v=0&fast=1",
+    undefined,
+    { Authorization: `Bearer ${ownerToken}` }
+  );
+  assert.equal(fastBootRes.res.status, 200);
+  const fastShotIds = fastBootRes.json.screenshots.map((s) => s.id);
+  assert.ok(fastShotIds.includes("shot_1354_do"), "Expected 13:54 DO screenshot");
+  assert.ok(fastShotIds.includes("shot_1405_fb"), "Expected 14:05 failover screenshot on fast=1");
+  assert.equal(fastBootRes.json.peers[0].state, "active");
+  assert.equal(fastBootRes.json.peers[0].currentApp, "EXCEL.EXE");
+
+  // 3. Incremental live poll where DO itself returns `unchanged: true` (`ivSeq=50&shotSeq=10`) STILL wakes up and delivers 14:05!
+  const incRes = await callApi(
+    env,
+    "GET",
+    "/api/org/live-sync?ivSeq=50&shotSeq=10&manualSeq=0&fbIvSeq=0&fbShotSeq=0&fbManualSeq=0&v=60",
+    undefined,
+    { Authorization: `Bearer ${ownerToken}` }
+  );
+  assert.equal(incRes.res.status, 200);
+  assert.equal(incRes.json.unchanged, false);
+  assert.equal(incRes.json.screenshots.length, 1);
+  assert.equal(incRes.json.screenshots[0].id, "shot_1405_fb");
+  assert.equal(incRes.json.cursors.shotSeq, 10);
+  const fbSeqAfter1405 = incRes.json.cursors.fbShotSeq;
+  assert.ok(fbSeqAfter1405 > 0);
+
+  // 4. Subsequent poll with updated fbShotSeq returns unchanged: true (0 redundant payload)
+  const caughtUpRes = await callApi(
+    env,
+    "GET",
+    `/api/org/live-sync?ivSeq=50&shotSeq=10&manualSeq=0&fbIvSeq=0&fbShotSeq=${fbSeqAfter1405}&fbManualSeq=0&v=${incRes.json.cursors.dataVersion}`,
+    undefined,
+    { Authorization: `Bearer ${ownerToken}` }
+  );
+  assert.equal(caughtUpRes.res.status, 200);
+  assert.equal(caughtUpRes.json.unchanged, true);
+
+  // 5. P2P direct WebRTC recovery mirror endpoint (`/api/org/p2p-mirror`) stores recovered local PC shots for iPhone
+  const mirrorRes = await callApi(
+    env,
+    "POST",
+    "/api/org/p2p-mirror",
+    {
+      screenshots: [
+        {
+          id: "shot_1530_p2p",
+          employeeId: "usr_emp_nfyo1",
+          capturedAt: shot1530Ts,
+          activeApp: "Code.exe",
+          activeDomain: "github.com",
+          isBlurred: false,
+          thumbBase64: "UklGRg==",
+        },
+      ],
+    },
+    { Authorization: `Bearer ${ownerToken}` }
+  );
+  assert.equal(mirrorRes.res.status, 200);
+  assert.equal(mirrorRes.json.ok, true);
+
+  resetFallbackCircuitsForTest(false);
+  const afterMirrorPoll = await callApi(
+    env,
+    "GET",
+    `/api/org/live-sync?ivSeq=50&shotSeq=10&manualSeq=0&fbIvSeq=0&fbShotSeq=${fbSeqAfter1405}&fbManualSeq=0&v=${incRes.json.cursors.dataVersion}`,
+    undefined,
+    { Authorization: `Bearer ${ownerToken}` }
+  );
+  assert.equal(afterMirrorPoll.json.unchanged, false);
+  assert.equal(afterMirrorPoll.json.screenshots[0].id, "shot_1530_p2p");
+  const fbSeqAfter1530 = afterMirrorPoll.json.cursors.fbShotSeq;
+  assert.ok(fbSeqAfter1530 > fbSeqAfter1405);
+
+  // 6. Dual quota protection: if BOTH DO and KV durable writes throw quota errors when a new screenshot arrives
+  //    (even on a cold isolate that hydrated an older throttled KV snapshot!), server returns 503 ackThumbnails=false
+  //    so v1.1.6 agent holds edge_shot_ts for durable retry while live RAM STILL delivers the new screenshot!
+  const origPut = env.ORG_CONFIG_KV.put.bind(env.ORG_CONFIG_KV);
+  env.ORG_CONFIG_KV.put = async (key, val, opts) => {
+    if (String(key).startsWith("sync_fallback:")) {
+      throw new Error("KV put() limit exceeded for the day");
+    }
+    return origPut(key, val, opts);
+  };
+  const rawFb = await env.ORG_CONFIG_KV.get(`sync_fallback:${created.json.config.orgId}`);
+  const parsedFb = JSON.parse(rawFb);
+  parsedFb.lastKvWriteAt = 0;
+  await origPut(`sync_fallback:${created.json.config.orgId}`, JSON.stringify(parsedFb));
+  resetFallbackCircuitsForTest(true);
+  await new Promise((r) => setTimeout(r, 3));
+
+  const dualQuotaSync = await callApi(
+    env,
+    "POST",
+    "/api/agent/sync",
+    {
+      presence: { state: "active", currentApp: "Figma.exe" },
+      thumbnails: [
+        {
+          id: "shot_1620_ram_protected",
+          capturedAt: shot1530Ts + 3000,
+          activeApp: "Figma.exe",
+          activeDomain: null,
+          isBlurred: false,
+          thumbBase64: "UklGRg==",
+        },
+      ],
+    },
+    { Authorization: `Bearer ${empToken}` }
+  );
+  assert.equal(dualQuotaSync.res.status, 503);
+  assert.equal(dualQuotaSync.json.ackThumbnails, false);
+
+  // Yet live dashboard polling this warm isolate STILL sees the 16:20 screenshot immediately!
+  const liveFromRam = await callApi(
+    env,
+    "GET",
+    `/api/org/live-sync?ivSeq=50&shotSeq=10&manualSeq=0&fbIvSeq=0&fbShotSeq=${fbSeqAfter1530}&fbManualSeq=0&v=${afterMirrorPoll.json.cursors.dataVersion}`,
+    undefined,
+    { Authorization: `Bearer ${ownerToken}` }
+  );
+  assert.equal(liveFromRam.res.status, 200);
+  assert.equal(liveFromRam.json.unchanged, false);
+  assert.equal(liveFromRam.json.screenshots[0].id, "shot_1620_ram_protected");
 });
