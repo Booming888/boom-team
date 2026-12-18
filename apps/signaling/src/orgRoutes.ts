@@ -34,7 +34,9 @@ import {
   AgentSyncFallbackPayload,
   handleAgentSyncKvFallback,
   handleLiveSyncKvFallback,
+  isDoCircuitOpen,
   mergeAndMirrorHealthyDoLiveSync,
+  tripDoCircuitIfQuotaError,
 } from "./kvSyncFallback.js";
 
 const OTP_COOLDOWN_SEC = 60;
@@ -953,22 +955,24 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     };
 
     let doJson: Record<string, unknown> | null = null;
-    try {
-      const roomId = env.SIGNALING_ROOM.idFromName(claims.orgId);
-      const stub = env.SIGNALING_ROOM.get(roomId);
-      const doResp = await stub.fetch("https://do/do/agent-sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ claims, payload }),
-      });
-      if (doResp.ok) {
-        const parsed = (await doResp.json().catch(() => null)) as Record<string, unknown> | null;
-        if (parsed && parsed.ok) {
-          doJson = parsed;
+    if (!isDoCircuitOpen()) {
+      try {
+        const roomId = env.SIGNALING_ROOM.idFromName(claims.orgId);
+        const stub = env.SIGNALING_ROOM.get(roomId);
+        const doResp = await stub.fetch("https://do/do/agent-sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ claims, payload }),
+        });
+        if (doResp.ok) {
+          const parsed = (await doResp.json().catch(() => null)) as Record<string, unknown> | null;
+          if (parsed && parsed.ok) {
+            doJson = parsed;
+          }
         }
+      } catch (doErr) {
+        tripDoCircuitIfQuotaError(doErr);
       }
-    } catch {
-      // Durable Object quota or isolate hiccup -> seamlessly fail over to KV + RAM relay
     }
 
     if (!doJson) {
@@ -1000,19 +1004,21 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       if (val !== null) doParams.set(key, val);
     }
 
-    try {
-      const roomId = env.SIGNALING_ROOM.idFromName(claims.orgId);
-      const stub = env.SIGNALING_ROOM.get(roomId);
-      const doResp = await stub.fetch(`https://do/do/live-sync?${doParams.toString()}`);
-      if (doResp.ok) {
-        const doJson = (await doResp.json().catch(() => null)) as Record<string, unknown> | null;
-        if (doJson && doJson.ok) {
-          const merged = await mergeAndMirrorHealthyDoLiveSync(env, claims.orgId, doJson);
-          return respond(merged);
+    if (!isDoCircuitOpen()) {
+      try {
+        const roomId = env.SIGNALING_ROOM.idFromName(claims.orgId);
+        const stub = env.SIGNALING_ROOM.get(roomId);
+        const doResp = await stub.fetch(`https://do/do/live-sync?${doParams.toString()}`);
+        if (doResp.ok) {
+          const doJson = (await doResp.json().catch(() => null)) as Record<string, unknown> | null;
+          if (doJson && doJson.ok) {
+            const merged = await mergeAndMirrorHealthyDoLiveSync(env, claims.orgId, doJson);
+            return respond(merged);
+          }
         }
+      } catch (doErr) {
+        tripDoCircuitIfQuotaError(doErr);
       }
-    } catch {
-      // Durable Object quota or isolate hiccup -> seamlessly serve from KV + RAM failover relay
     }
 
     const fallbackJson = await handleLiveSyncKvFallback(env, claims, url.searchParams);

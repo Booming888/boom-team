@@ -62,6 +62,19 @@ interface IsolateFallbackEntry {
 }
 
 const isolateFallbackCache = new Map<string, IsolateFallbackEntry>();
+let doDurationCircuitOpenUntilMs = 0;
+const DO_CIRCUIT_COOLDOWN_MS = 5 * 60 * 1000;
+
+export function isDoCircuitOpen(): boolean {
+  return Date.now() < doDurationCircuitOpenUntilMs;
+}
+
+export function tripDoCircuitIfQuotaError(err: unknown): void {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/exceeded allowed|quota|free tier|overloaded/i.test(msg)) {
+    doDurationCircuitOpenUntilMs = Date.now() + DO_CIRCUIT_COOLDOWN_MS;
+  }
+}
 
 function fallbackKvKey(orgId: string): string {
   return `sync_fallback:${orgId}`;

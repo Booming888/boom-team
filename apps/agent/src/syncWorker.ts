@@ -31,12 +31,11 @@ class AgentSyncWorker {
 
   async start(): Promise<void> {
     await this.connectLoop();
-    setInterval(() => void this.sendPresencePing(), 120_000);
   }
 
   private scheduleReconnect(): void {
     const wait = this.reconnectDelayMs;
-    this.reconnectDelayMs = Math.min(300_000, this.reconnectDelayMs * 2);
+    this.reconnectDelayMs = Math.min(600_000, this.reconnectDelayMs * 2);
     setTimeout(() => void this.connectLoop(), wait);
   }
 

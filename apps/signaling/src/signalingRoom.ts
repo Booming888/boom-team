@@ -879,19 +879,58 @@ export class SignalingRoom implements DurableObject {
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
-    server.accept();
 
-    server.addEventListener("message", (event) => {
-      void this.onMessage(server, event.data);
-    });
-    server.addEventListener("close", () => {
-      this.onClose(server);
-    });
-    server.addEventListener("error", () => {
-      this.onClose(server);
-    });
+    // Use Cloudflare Hibernatable WebSocket API so idle sockets consume 0ms of DO duration quota!
+    const hibernatableState = this._state as DurableObjectState & {
+      acceptWebSocket?: (ws: WebSocket) => void;
+    };
+    if (typeof hibernatableState.acceptWebSocket === "function") {
+      hibernatableState.acceptWebSocket(server);
+    } else {
+      server.accept();
+      server.addEventListener("message", (event) => {
+        void this.onMessage(server, event.data);
+      });
+      server.addEventListener("close", () => {
+        this.onClose(server);
+      });
+      server.addEventListener("error", () => {
+        this.onClose(server);
+      });
+    }
 
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    this.rehydrateSocketIfNeeded(ws);
+    await this.onMessage(ws, message);
+  }
+
+  async webSocketClose(ws: WebSocket): Promise<void> {
+    this.onClose(ws);
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    this.onClose(ws);
+  }
+
+  private rehydrateSocketIfNeeded(ws: WebSocket): void {
+    if (this.sessions.has(ws)) return;
+    const sockWithAtt = ws as WebSocket & { deserializeAttachment?: () => SocketSession["presence"] & { claims?: JwtClaims; clientKind?: "agent" | "web" } | null };
+    if (typeof sockWithAtt.deserializeAttachment === "function") {
+      const att = sockWithAtt.deserializeAttachment();
+      if (att && att.claims && att.clientKind) {
+        const { claims, clientKind, ...presence } = att;
+        this.sessions.set(ws, {
+          ws,
+          peerId: presence.peerId,
+          claims,
+          clientKind,
+          presence,
+        });
+      }
+    }
   }
 
   private async onMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
@@ -937,6 +976,14 @@ export class SignalingRoom implements DurableObject {
         },
       };
       this.sessions.set(ws, session);
+      const sockWithAtt = ws as WebSocket & { serializeAttachment?: (v: unknown) => void };
+      if (typeof sockWithAtt.serializeAttachment === "function") {
+        sockWithAtt.serializeAttachment({
+          ...session.presence,
+          claims: session.claims,
+          clientKind: session.clientKind,
+        });
+      }
       this.broadcastPeerLists();
       return;
     }
