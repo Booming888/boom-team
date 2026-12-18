@@ -403,6 +403,8 @@ export function sanitizeInterval(raw: RawIntervalLike | null | undefined): Sanit
   };
 }
 
+const normalizedTimelineSet = new WeakSet<ReadonlyArray<RawIntervalLike>>();
+
 /**
  * Deduplicates and clamps overlapping intervals per employee so wall-clock time
  * is never double-counted (e.g. when manual_approved overlaps tracked buckets or
@@ -411,6 +413,10 @@ export function sanitizeInterval(raw: RawIntervalLike | null | undefined): Sanit
 export function normalizeEmployeeTimeline(
   rawIntervals: ReadonlyArray<RawIntervalLike>
 ): SanitizedInterval[] {
+  if (normalizedTimelineSet.has(rawIntervals)) {
+    return rawIntervals as SanitizedInterval[];
+  }
+
   const byEmp = new Map<string, SanitizedInterval[]>();
   for (const raw of rawIntervals) {
     const clean = sanitizeInterval(raw);
@@ -456,7 +462,9 @@ export function normalizeEmployeeTimeline(
     }
   }
 
-  return output.sort((a, b) => a.startedAt - b.startedAt);
+  const sorted = output.sort((a, b) => a.startedAt - b.startedAt);
+  normalizedTimelineSet.add(sorted);
+  return sorted;
 }
 
 /**
@@ -712,6 +720,8 @@ export function partitionIntervalsByWorkSchedule(
     }
   }
 
+  normalizedTimelineSet.add(withinShift);
+  normalizedTimelineSet.add(outsideShift);
   return { withinShift, outsideShift, all24h };
 }
 
@@ -849,6 +859,7 @@ export function buildDailyBreakdown(
 
   const rows: DailyBreakdownRow[] = [];
   for (const [date, list] of byDay.entries()) {
+    normalizedTimelineSet.add(list);
     const summary = summarizeIntervals(list, { timezone: tz, scope: "all_24h" });
     const firstTs = list[0]?.startedAt ?? 0;
     const lastTs = list.reduce((mx, iv) => Math.max(mx, iv.startedAt + iv.durationSec), 0);
@@ -889,6 +900,7 @@ export function buildTimesheetRows(
 
   return members.map((m) => {
     const allList = byEmp.get(m.id) ?? [];
+    normalizedTimelineSet.add(allList);
     const partitioned = partitionIntervalsByWorkSchedule(allList, schedule);
     const scopedList = schedule?.scope === "working_hours" ? partitioned.withinShift : partitioned.all24h;
     const s = summarizeIntervals(scopedList, { timezone: tz, scope: "all_24h" });
@@ -999,16 +1011,69 @@ export function exportTimesheetJson(rows: ReadonlyArray<TimesheetRow>, dateLabel
   );
 }
 
-function ruleMatchesTarget(pattern: string, target: string): boolean {
-  const pat = pattern.trim().toLowerCase();
-  const val = target.trim().toLowerCase();
-  if (!pat || !val) return false;
-  if (pat === val) return true;
-  if (pat.startsWith("*.")) {
-    const suffix = pat.slice(2);
-    return val === suffix || val.endsWith(`.${suffix}`);
+interface CompiledWildcardRule {
+  suffix: string;
+  dotSuffix: string;
+  rule: AppRule;
+  index: number;
+}
+
+interface CompiledRuleIndex {
+  exact: Map<string, { rule: AppRule; index: number }>;
+  wildcards: CompiledWildcardRule[];
+}
+
+const compiledRuleCache = new WeakMap<ReadonlyArray<AppRule>, CompiledRuleIndex>();
+
+function getCompiledRuleIndex(rules: ReadonlyArray<AppRule>): CompiledRuleIndex {
+  const cached = compiledRuleCache.get(rules);
+  if (cached) return cached;
+
+  const exact = new Map<string, { rule: AppRule; index: number }>();
+  const wildcards: CompiledWildcardRule[] = [];
+
+  for (let i = 0; i < rules.length; i++) {
+    const rule = rules[i];
+    if (!rule) continue;
+    const pat = rule.pattern.trim().toLowerCase();
+    if (!pat) continue;
+    if (pat.startsWith("*.")) {
+      const suffix = pat.slice(2);
+      if (suffix) {
+        wildcards.push({ suffix, dotSuffix: `.${suffix}`, rule, index: i });
+      }
+    } else if (!exact.has(pat)) {
+      exact.set(pat, { rule, index: i });
+    }
   }
-  return false;
+
+  const compiled: CompiledRuleIndex = { exact, wildcards };
+  compiledRuleCache.set(rules, compiled);
+  return compiled;
+}
+
+function matchTargetCompiled(target: string, compiled: CompiledRuleIndex): AppRule | null {
+  const val = target.trim().toLowerCase();
+  if (!val) return null;
+
+  const exactHit = compiled.exact.get(val);
+  if (
+    exactHit &&
+    (compiled.wildcards.length === 0 || exactHit.index < compiled.wildcards[0]!.index)
+  ) {
+    return exactHit.rule;
+  }
+
+  const maxIndex = exactHit ? exactHit.index : Number.POSITIVE_INFINITY;
+  for (let i = 0; i < compiled.wildcards.length; i++) {
+    const w = compiled.wildcards[i]!;
+    if (w.index >= maxIndex) break;
+    if (val === w.suffix || val.endsWith(w.dotSuffix)) {
+      return w.rule;
+    }
+  }
+
+  return exactHit ? exactHit.rule : null;
 }
 
 export function matchAppRule(
@@ -1016,15 +1081,15 @@ export function matchAppRule(
   domain: string | null | undefined,
   rules: ReadonlyArray<AppRule>
 ): AppRule | null {
+  if (!rules.length) return null;
+  const compiled = getCompiledRuleIndex(rules);
   if (domain) {
-    for (const r of rules) {
-      if (ruleMatchesTarget(r.pattern, domain)) return r;
-    }
+    const hit = matchTargetCompiled(domain, compiled);
+    if (hit) return hit;
   }
   if (processName) {
-    for (const r of rules) {
-      if (ruleMatchesTarget(r.pattern, processName)) return r;
-    }
+    const hit = matchTargetCompiled(processName, compiled);
+    if (hit) return hit;
   }
   return null;
 }
@@ -1035,12 +1100,22 @@ export function findUnclassifiedItems(
 ): UnclassifiedItem[] {
   const normalized = normalizeEmployeeTimeline(intervals);
   const map = new Map<string, UnclassifiedItem>();
+  const matchedPairCache = new Map<string, boolean>();
   for (const iv of normalized) {
-    const matched = matchAppRule(iv.processName, iv.domain, rules);
-    if (matched) continue;
-    const id = iv.domain?.trim() || iv.processName?.trim();
-    if (!id) continue;
-    const kind: "domain" | "app" = iv.domain?.trim() ? "domain" : "app";
+    const dom = iv.domain?.trim() || "";
+    const proc = iv.processName?.trim() || "";
+    if (!dom && !proc) continue;
+
+    const pairKey = `${dom.toLowerCase()}\0${proc.toLowerCase()}`;
+    let isMatched = matchedPairCache.get(pairKey);
+    if (isMatched === undefined) {
+      isMatched = Boolean(matchAppRule(proc || null, dom || null, rules));
+      matchedPairCache.set(pairKey, isMatched);
+    }
+    if (isMatched) continue;
+
+    const id = dom || proc;
+    const kind: "domain" | "app" = dom ? "domain" : "app";
     const key = `${kind}:${id.toLowerCase()}`;
     const existing = map.get(key);
     if (existing) {

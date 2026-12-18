@@ -1,6 +1,7 @@
 "use client";
 
 import React, { Suspense, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -26,10 +27,19 @@ import {
 import { OrgMember, ScreenshotMeta } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
-import { ActivityTimelineChart } from "@/components/ActivityTimelineChart";
 import { ScreenshotLightbox } from "@/components/ScreenshotLightbox";
 import { KpiSkeletonGrid, TableSkeleton } from "@/components/StatePrimitives";
 import { useToast } from "@/components/ToastProvider";
+
+const ActivityTimelineChart = dynamic(
+  () => import("@/components/ActivityTimelineChart").then((m) => m.ActivityTimelineChart),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[220px] w-full rounded-xl bg-zinc-100/80 dark:bg-zinc-900/50 animate-pulse" />
+    ),
+  }
+);
 import {
   buildDailyBreakdown,
   db,

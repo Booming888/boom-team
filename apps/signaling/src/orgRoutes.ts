@@ -236,7 +236,8 @@ async function checkRateLimit(
   scope: string,
   ip: string,
   limit: number,
-  windowSec: number
+  windowSec: number,
+  ctx?: ExecutionContext
 ): Promise<boolean> {
   const bucket = `rl:${scope}:${ip}`;
   const raw = await env.ORG_CONFIG_KV.get(bucket);
@@ -255,9 +256,19 @@ async function checkRateLimit(
     }
   }
   if (count >= limit) return false;
-  await env.ORG_CONFIG_KV.put(bucket, JSON.stringify({ count: count + 1, resetAt }), {
-    expirationTtl: Math.max(60, resetAt - now),
-  });
+  const nextCount = count + 1;
+  const putPromise = env.ORG_CONFIG_KV.put(
+    bucket,
+    JSON.stringify({ count: nextCount, resetAt }),
+    {
+      expirationTtl: Math.max(60, resetAt - now),
+    }
+  );
+  if (ctx && nextCount < limit) {
+    ctx.waitUntil(putPromise);
+  } else {
+    await putPromise;
+  }
   return true;
 }
 
@@ -403,14 +414,19 @@ function shortId(prefix: string): string {
   return `${prefix}_${hex}`;
 }
 
-export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise<Response | null> {
+export async function handleOrgRoutes(
+  req: Request,
+  env: Env,
+  url: URL,
+  ctx?: ExecutionContext
+): Promise<Response | null> {
   const path = url.pathname;
   const ip = clientIp(req);
   const respond = (body: unknown, status = 200, extraHeaders: Record<string, string> = {}) =>
     jsonResponse(body, status, extraHeaders, req);
 
   if (path === "/api/auth/send-otp" && req.method === "POST") {
-    const allowed = await checkRateLimit(env, "otp_send", ip, 8, 600);
+    const allowed = await checkRateLimit(env, "otp_send", ip, 8, 600, ctx);
     if (!allowed) {
       return respond({ ok: false, error: "Too many OTP requests. Please wait a few minutes." }, 429);
     }
@@ -622,6 +638,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       env.ORG_CONFIG_KV.put(inviteKvKey(inviteCode), orgId),
       env.ORG_CONFIG_KV.put(userKvKey(email), JSON.stringify(authRec)),
     ]);
+    setCachedOrgConfig(env, withNormalizedPolicy(config));
 
     await appendAuditEvent(env, {
       category: "auth",
@@ -705,6 +722,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       env.ORG_CONFIG_KV.put(orgKvKey(orgId), JSON.stringify(config)),
       env.ORG_CONFIG_KV.put(userKvKey(email), JSON.stringify(authRec)),
     ]);
+    setCachedOrgConfig(env, withNormalizedPolicy(config));
 
     const token = await signJwt(
       {
@@ -722,7 +740,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
   }
 
   if (path === "/api/auth/login" && req.method === "POST") {
-    const allowed = await checkRateLimit(env, "login", ip, 12, 600);
+    const allowed = await checkRateLimit(env, "login", ip, 12, 600, ctx);
     if (!allowed) {
       return respond({ ok: false, error: "Too many login attempts. Please wait 10 minutes." }, 429);
     }
@@ -737,16 +755,17 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       return respond({ ok: false, error: "Invalid email or password." }, 401);
     }
     const authRec = JSON.parse(rawUser) as StoredAuthRecord;
-    const valid = await verifyPassword(password, authRec.salt, authRec.passwordHash);
+    const [valid, config] = await Promise.all([
+      verifyPassword(password, authRec.salt, authRec.passwordHash),
+      getCachedOrgConfig(env, authRec.orgId),
+    ]);
     if (!valid) {
       return respond({ ok: false, error: "Invalid email or password." }, 401);
     }
 
-    const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(authRec.orgId));
-    if (!rawOrg) {
+    if (!config) {
       return respond({ ok: false, error: "Organization not found." }, 404);
     }
-    const config = OrgConfigSchema.parse(JSON.parse(rawOrg));
     const member = config.members.find((m) => m.id === authRec.memberId);
     if (!member) {
       return respond({ ok: false, error: "Member removed from workspace." }, 403);
@@ -773,7 +792,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
   }
 
   if (path === "/api/org/pair-device" && req.method === "POST") {
-    const allowed = await checkRateLimit(env, "pair_device", ip, 25, 600);
+    const allowed = await checkRateLimit(env, "pair_device", ip, 25, 600, ctx);
     if (!allowed) {
       return respond({ ok: false, error: "Too many pairing attempts. Please wait." }, 429);
     }
@@ -862,9 +881,8 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
     const claims = await authenticateRequest(req, env);
     if (!claims) return respond({ ok: false, error: "Unauthorized" }, 401);
 
-    const rawOrg = await env.ORG_CONFIG_KV.get(orgKvKey(claims.orgId));
-    if (!rawOrg) return respond({ ok: false, error: "Organization not found" }, 404);
-    const config = withNormalizedPolicy(OrgConfigSchema.parse(JSON.parse(rawOrg)));
+    const config = await getCachedOrgConfig(env, claims.orgId);
+    if (!config) return respond({ ok: false, error: "Organization not found" }, 404);
 
     // Scope returned members strictly according to RBAC
     const scopedConfig: OrgConfig = {
@@ -1012,6 +1030,9 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         if (doResp.ok) {
           const doJson = (await doResp.json().catch(() => null)) as Record<string, unknown> | null;
           if (doJson && doJson.ok) {
+            if (doJson.unchanged === true) {
+              return respond(doJson);
+            }
             const merged = await mergeAndMirrorHealthyDoLiveSync(env, claims.orgId, doJson);
             return respond(merged);
           }
@@ -1201,6 +1222,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       };
       config.updatedAt = now;
       await env.ORG_CONFIG_KV.put(orgKvKey(config.orgId), JSON.stringify(config));
+      setCachedOrgConfig(env, withNormalizedPolicy(config));
     }
     return respond({ ok: true, license: config.license, config });
   }
@@ -1569,6 +1591,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         };
         config.updatedAt = now;
         await env.ORG_CONFIG_KV.put(orgKvKey(orgId), JSON.stringify(config));
+        setCachedOrgConfig(env, withNormalizedPolicy(config));
         await appendAuditEvent(env, {
           category: "admin",
           event: "extend_trial",
@@ -1585,6 +1608,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         owner.emailVerifiedAt = now;
         config.updatedAt = now;
         await env.ORG_CONFIG_KV.put(orgKvKey(orgId), JSON.stringify(config));
+        setCachedOrgConfig(env, withNormalizedPolicy(config));
         await appendAuditEvent(env, {
           category: "admin",
           event: "force_verify",
@@ -1644,6 +1668,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         };
         config.updatedAt = now;
         await env.ORG_CONFIG_KV.put(orgKvKey(orgId), JSON.stringify(config));
+        setCachedOrgConfig(env, withNormalizedPolicy(config));
         await appendAuditEvent(env, {
           category: "admin",
           event: "grant_access",
@@ -1662,6 +1687,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
         };
         config.updatedAt = now;
         await env.ORG_CONFIG_KV.put(orgKvKey(orgId), JSON.stringify(config));
+        setCachedOrgConfig(env, withNormalizedPolicy(config));
         await appendAuditEvent(env, {
           category: "admin",
           event: "revoke_access",
@@ -1773,6 +1799,7 @@ export async function handleOrgRoutes(req: Request, env: Env, url: URL): Promise
       };
       config.updatedAt = now;
       await env.ORG_CONFIG_KV.put(orgKvKey(config.orgId), JSON.stringify(config));
+      setCachedOrgConfig(env, withNormalizedPolicy(config));
       await appendAuditEvent(env, {
         category: "admin",
         event: "org_subscription_patched",

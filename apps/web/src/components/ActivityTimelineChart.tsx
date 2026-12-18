@@ -1,7 +1,14 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
-import * as echarts from "echarts";
+import * as echarts from "echarts/core";
+import { CustomChart } from "echarts/charts";
+import {
+  GridComponent,
+  MarkLineComponent,
+  TooltipComponent,
+} from "echarts/components";
+import { CanvasRenderer } from "echarts/renderers";
 import { OrgMember } from "@pulselite/protocol";
 import {
   formatHm,
@@ -10,6 +17,14 @@ import {
   StoredInterval,
 } from "@/lib/db";
 import { useTheme } from "@/lib/theme";
+
+echarts.use([
+  CustomChart,
+  GridComponent,
+  MarkLineComponent,
+  TooltipComponent,
+  CanvasRenderer,
+]);
 
 interface Props {
   members: OrgMember[];

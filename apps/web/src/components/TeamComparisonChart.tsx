@@ -2,11 +2,30 @@
 
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
-import * as echarts from "echarts";
+import * as echarts from "echarts/core";
+import { BarChart } from "echarts/charts";
+import {
+  GridComponent,
+  LegendComponent,
+  LegendScrollComponent,
+  MarkLineComponent,
+  TooltipComponent,
+} from "echarts/components";
+import { CanvasRenderer } from "echarts/renderers";
 import { OrgMember, WorkScheduleOptions } from "@pulselite/protocol";
 import { formatHms, StoredInterval, summarizeIntervals } from "@/lib/db";
 import { useI18n } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
+
+echarts.use([
+  BarChart,
+  GridComponent,
+  LegendComponent,
+  LegendScrollComponent,
+  MarkLineComponent,
+  TooltipComponent,
+  CanvasRenderer,
+]);
 
 interface Props {
   members: OrgMember[];

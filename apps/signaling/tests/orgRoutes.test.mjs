@@ -474,7 +474,7 @@ test("POST /api/agent/sync serves OrgConfig from isolate RAM cache and invalidat
   const initialUpdatedAt = created.json.config.updatedAt;
   orgKvGetCount = 0;
 
-  // 5 consecutive agent syncs must only hit KV ONCE (cache populated on first sync, RAM hits on 2..5)
+  // 5 consecutive agent syncs + GET /api/org/config + POST /api/auth/login hit 0 KV reads on warm isolate (<= 1 on cold isolate)
   for (let i = 0; i < 5; i += 1) {
     const syncRes = await callApi(
       env,
@@ -486,7 +486,20 @@ test("POST /api/agent/sync serves OrgConfig from isolate RAM cache and invalidat
     assert.equal(syncRes.res.status, 200);
     assert.equal(syncRes.json.orgConfig, null);
   }
-  assert.equal(orgKvGetCount, 1, `Expected 1 KV read across 5 agent syncs, saw ${orgKvGetCount}`);
+  const getCfgRes = await callApi(env, "GET", "/api/org/config", undefined, {
+    Authorization: `Bearer ${token}`,
+  });
+  assert.equal(getCfgRes.res.status, 200);
+  const loginRes = await callApi(env, "POST", "/api/auth/login", {
+    email: "cache@acme.com",
+    password: "password123",
+  });
+  assert.equal(loginRes.res.status, 200);
+  assert.equal(
+    orgKvGetCount,
+    0,
+    `Expected 0 org:* KV reads across 5 agent syncs + config GET + login on warm isolate, saw ${orgKvGetCount}`
+  );
 
   // Manager updates org name -> cache updates immediately -> next agent sync receives updated orgConfig with 0 extra KV reads!
   const putRes = await callApi(

@@ -1,13 +1,23 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { Clock } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { HelpTip } from "@/components/HelpTip";
 import { SectionTabs } from "@/components/SectionTabs";
-import { ActivityTimelineChart } from "@/components/ActivityTimelineChart";
 import { EmptyStateCard, TableSkeleton } from "@/components/StatePrimitives";
+
+const ActivityTimelineChart = dynamic(
+  () => import("@/components/ActivityTimelineChart").then((m) => m.ActivityTimelineChart),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[240px] w-full rounded-xl bg-zinc-100/80 dark:bg-zinc-900/50 animate-pulse" />
+    ),
+  }
+);
 import {
   formatHms,
   formatLocalDateIso,

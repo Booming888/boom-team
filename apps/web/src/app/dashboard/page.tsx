@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -38,8 +39,17 @@ import {
 import { HelpTip } from "@/components/HelpTip";
 import { ScreenshotLightbox } from "@/components/ScreenshotLightbox";
 import { EmptyStateCard, KpiSkeletonGrid, TableSkeleton } from "@/components/StatePrimitives";
-import { TeamComparisonChart } from "@/components/TeamComparisonChart";
 import { useToast } from "@/components/ToastProvider";
+
+const TeamComparisonChart = dynamic(
+  () => import("@/components/TeamComparisonChart").then((m) => m.TeamComparisonChart),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[220px] w-full rounded-xl bg-zinc-100/80 dark:bg-zinc-900/50 animate-pulse" />
+    ),
+  }
+);
 import {
   buildEmployeeHolisticSnapshot,
   buildTimesheetRows,

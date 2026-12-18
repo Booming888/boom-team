@@ -6,7 +6,7 @@ import { SignalingRoom } from "./signalingRoom.js";
 export { SignalingRoom };
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (req.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: buildCorsHeaders(req) });
     }
@@ -54,7 +54,7 @@ export default {
       }
     }
 
-    const orgResp = await handleOrgRoutes(req, env, url);
+    const orgResp = await handleOrgRoutes(req, env, url, ctx);
     if (orgResp) return orgResp;
 
     return jsonResponse({ ok: false, error: "Not found" }, 404, {}, req);

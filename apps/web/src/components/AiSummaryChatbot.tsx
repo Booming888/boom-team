@@ -212,6 +212,12 @@ function computeSlotKey(
 }
 
 export function AiSummaryChatbot() {
+  const { analyticsUnlocked } = useWorkspace();
+  if (!analyticsUnlocked) return null;
+  return <AiSummaryChatbotInner />;
+}
+
+function AiSummaryChatbotInner() {
   const { lang, tx } = useI18n();
   const { pushToast } = useToast();
   const {
@@ -229,6 +235,8 @@ export function AiSummaryChatbot() {
     openAiSummaryChat,
   } = useWorkspace();
   const livePeers = useLivePeers();
+  const livePeersRef = useRef(livePeers);
+  livePeersRef.current = livePeers;
   const { intervals, projects, tasks, manualRequests, appRules } = useTelemetryData();
 
   const [horizon, setHorizon] = useState<AiSummaryHorizon>("4h");
@@ -373,6 +381,7 @@ export function AiSummaryChatbot() {
   }, [intervals]);
 
   // Compute live header preview ONLY while the drawer is open (0 ms background CPU when closed!)
+  const openLivePeers = aiChatOpen ? livePeers : null;
   const activeDigest = useMemo(() => {
     if (!aiChatOpen || !analyticsUnlocked) return null;
     return buildWorkspaceAiDigest({
@@ -385,7 +394,7 @@ export function AiSummaryChatbot() {
       focusEmployeeId: focusEmpId,
       members: scopedMembers,
       teams: session?.teams,
-      livePeers,
+      livePeers: openLivePeers ?? [],
       intervals,
       projects,
       tasks,
@@ -405,7 +414,7 @@ export function AiSummaryChatbot() {
     simulatorActive,
     focusEmpId,
     scopedMembers,
-    livePeers,
+    openLivePeers,
     intervals,
     projects,
     tasks,
@@ -447,7 +456,7 @@ export function AiSummaryChatbot() {
       focusEmployeeId: "ALL",
       members: scopedMembers,
       teams: session?.teams,
-      livePeers,
+      livePeers: livePeersRef.current,
       intervals,
       projects,
       tasks,
@@ -507,7 +516,6 @@ export function AiSummaryChatbot() {
     selectedDate,
     dateFrom,
     dateTo,
-    livePeers,
     intervals,
     projects,
     tasks,
@@ -555,7 +563,7 @@ export function AiSummaryChatbot() {
         focusEmployeeId: effectiveEmpId,
         members: scopedMembers,
         teams: session?.teams,
-        livePeers,
+        livePeers: livePeersRef.current,
         intervals,
         projects,
         tasks,
@@ -613,7 +621,6 @@ export function AiSummaryChatbot() {
       dateFrom,
       dateTo,
       simulatorActive,
-      livePeers,
       intervals,
       projects,
       tasks,

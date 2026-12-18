@@ -83,12 +83,17 @@ export async function fetchLiveAgentRelease(): Promise<AgentReleaseAssets> {
 
   if (inflightPromise) return inflightPromise;
 
-  // Use CORS-enabled GitHub Releases API (`Access-Control-Allow-Origin: *`) in browsers
+  // Use CORS-enabled GitHub Releases API (`Access-Control-Allow-Origin: *`) in browsers with 4s timeout
   inflightPromise = (async () => {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 4000) : null;
     try {
       const res = await fetch(
         `https://api.github.com/repos/${GITHUB_REPO_SLUG}/releases/latest`,
-        { headers: { Accept: "application/vnd.github+json" } }
+        {
+          headers: { Accept: "application/vnd.github+json" },
+          signal: controller?.signal,
+        }
       );
       if (res.ok) {
         const json = (await res.json()) as GithubReleaseApiJson;
@@ -121,8 +126,9 @@ export async function fetchLiveAgentRelease(): Promise<AgentReleaseAssets> {
         }
       }
     } catch {
-      // Keep compile-time default on offline networks
+      // Keep compile-time default on offline or timed-out networks
     } finally {
+      if (timeoutId !== null) clearTimeout(timeoutId);
       inflightPromise = null;
     }
     return DEFAULT_AGENT_RELEASE;
@@ -131,12 +137,13 @@ export async function fetchLiveAgentRelease(): Promise<AgentReleaseAssets> {
   return inflightPromise;
 }
 
-export function useLatestAgentRelease(): AgentReleaseAssets {
+export function useLatestAgentRelease(enabled = true): AgentReleaseAssets {
   const [release, setRelease] = useState<AgentReleaseAssets>(
     cachedRelease?.data ?? DEFAULT_AGENT_RELEASE
   );
 
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
     void fetchLiveAgentRelease().then((live) => {
       if (!cancelled) {
@@ -146,7 +153,7 @@ export function useLatestAgentRelease(): AgentReleaseAssets {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [enabled]);
 
   return release;
 }

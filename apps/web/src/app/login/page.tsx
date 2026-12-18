@@ -37,6 +37,12 @@ function LoginContent() {
     }
   }, [searchParams]);
 
+  // Warm target workspace bundles while the user types credentials so post-login transition is instant
+  useEffect(() => {
+    router.prefetch("/dashboard");
+    router.prefetch("/onboarding");
+  }, [router]);
+
   const [orgName, setOrgName] = useState("");
   const [companyId, setCompanyId] = useState("");
   const [employeeCode, setEmployeeCode] = useState("");

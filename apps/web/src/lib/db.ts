@@ -77,6 +77,15 @@ class PulseLiteManagerVault extends Dexie {
 export const db = new PulseLiteManagerVault();
 
 let dbMutationEpoch = 0;
+let lastVaultConfigAppliedAtMs = 0;
+
+const FAST_BOOT_STORAGE_KEY = "boomteam_fast_boot_v1";
+
+export interface FastBootSnapshot {
+  session: WorkspaceSession;
+  members: OrgMember[];
+  savedAt: number;
+}
 
 export function getDbMutationEpoch(): number {
   return dbMutationEpoch;
@@ -86,15 +95,95 @@ export function bumpDbMutationEpoch(): void {
   dbMutationEpoch += 1;
 }
 
-export async function commitDeltaSync(
-  employeeId: string,
-  intervals: ActivityInterval[],
-  screenshots: ScreenshotMeta[],
-  manualRequests: ManualTimeRequest[],
-  syncSource: SyncWatermark["syncSource"] = "webrtc"
+export function markOrgConfigSynced(): void {
+  lastVaultConfigAppliedAtMs = Date.now();
+}
+
+export function resetOrgConfigFreshness(): void {
+  lastVaultConfigAppliedAtMs = 0;
+}
+
+export function isOrgConfigFresh(ttlMs = 45_000): boolean {
+  return lastVaultConfigAppliedAtMs > 0 && Date.now() - lastVaultConfigAppliedAtMs < ttlMs;
+}
+
+export function writeFastBootSnapshot(
+  session: WorkspaceSession,
+  members: OrgMember[]
+): void {
+  if (typeof localStorage === "undefined") return;
+  if (!session?.orgId || session.token === "sim-jwt-token") return;
+  try {
+    const safeSnapshot: FastBootSnapshot = {
+      session: { ...session, token: "" },
+      members,
+      savedAt: Date.now(),
+    };
+    localStorage.setItem(FAST_BOOT_STORAGE_KEY, JSON.stringify(safeSnapshot));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+export function readFastBootSnapshot(): {
+  session: WorkspaceSession;
+  members: OrgMember[];
+} | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(FAST_BOOT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<FastBootSnapshot>;
+    if (
+      !parsed?.session ||
+      typeof parsed.session.orgId !== "string" ||
+      !parsed.session.orgId ||
+      !parsed.session.currentUser ||
+      !Array.isArray(parsed.members)
+    ) {
+      return null;
+    }
+    return {
+      session: {
+        ...parsed.session,
+        policy: normalizeTrackingPolicy(parsed.session.policy),
+      },
+      members: parsed.members,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearFastBootSnapshot(): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.removeItem(FAST_BOOT_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export interface EmployeeDeltaBatch {
+  employeeId: string;
+  intervals: ActivityInterval[];
+  screenshots: ScreenshotMeta[];
+  manualRequests: ManualTimeRequest[];
+}
+
+export async function commitBatchDeltaSync(
+  batches: EmployeeDeltaBatch[],
+  syncSource: SyncWatermark["syncSource"] = "edge"
 ): Promise<{ maxIntervalAt: number; maxScreenshotAt: number }> {
-  let maxIntervalAt = 0;
-  let maxScreenshotAt = 0;
+  const nonEmpty = batches.filter(
+    (b) => b.intervals.length > 0 || b.screenshots.length > 0 || b.manualRequests.length > 0
+  );
+  if (nonEmpty.length === 0) {
+    return { maxIntervalAt: 0, maxScreenshotAt: 0 };
+  }
+
+  let globalMaxIntervalAt = 0;
+  let globalMaxScreenshotAt = 0;
 
   await db.transaction(
     "rw",
@@ -105,81 +194,121 @@ export async function commitDeltaSync(
     db.appRules,
     async () => {
       const rules = await db.appRules.toArray();
-      if (intervals.length > 0) {
-        let minStart = Number.POSITIVE_INFINITY;
-        let maxStart = 0;
-        const dedupedByStart = new Map<number, ActivityInterval>();
-        for (const rawItem of intervals) {
-          const matched = matchAppRule(rawItem.processName, rawItem.domain, rules);
-          const item = matched
-            ? { ...rawItem, productivityScore: matched.productivityScore }
-            : rawItem;
-          dedupedByStart.set(item.startedAt, item);
-          if (item.startedAt < minStart) minStart = item.startedAt;
-          if (item.startedAt > maxStart) maxStart = item.startedAt;
-          if (item.startedAt > maxIntervalAt) maxIntervalAt = item.startedAt;
-        }
+      const nowSec = Math.floor(Date.now() / 1000);
+      const allToPut: StoredInterval[] = [];
+      const allToAdd: ActivityInterval[] = [];
+      const allScreenshots: ScreenshotMeta[] = [];
+      const allManualRequests: ManualTimeRequest[] = [];
+      const watermarkUpdates: SyncWatermark[] = [];
 
-        const existingRows =
-          minStart <= maxStart
-            ? await db.intervals
-                .where("[employeeId+startedAt]")
-                .between([employeeId, minStart], [employeeId, maxStart], true, true)
-                .toArray()
-            : [];
-        const existingPkByStart = new Map<number, number>();
-        for (const row of existingRows) {
-          if (row.pk !== undefined) {
-            existingPkByStart.set(row.startedAt, row.pk);
+      const existingWatermarks = await db.watermarks.bulkGet(
+        nonEmpty.map((b) => b.employeeId)
+      );
+
+      for (let idx = 0; idx < nonEmpty.length; idx++) {
+        const { employeeId, intervals, screenshots, manualRequests } = nonEmpty[idx]!;
+        let empMaxIntervalAt = 0;
+        let empMaxShotAt = 0;
+
+        if (intervals.length > 0) {
+          let minStart = Number.POSITIVE_INFINITY;
+          let maxStart = 0;
+          const dedupedByStart = new Map<number, ActivityInterval>();
+          for (const rawItem of intervals) {
+            const matched = matchAppRule(rawItem.processName, rawItem.domain, rules);
+            const item = matched
+              ? { ...rawItem, productivityScore: matched.productivityScore }
+              : rawItem;
+            dedupedByStart.set(item.startedAt, item);
+            if (item.startedAt < minStart) minStart = item.startedAt;
+            if (item.startedAt > maxStart) maxStart = item.startedAt;
+            if (item.startedAt > empMaxIntervalAt) empMaxIntervalAt = item.startedAt;
+          }
+
+          const existingRows =
+            minStart <= maxStart
+              ? await db.intervals
+                  .where("[employeeId+startedAt]")
+                  .between([employeeId, minStart], [employeeId, maxStart], true, true)
+                  .toArray()
+              : [];
+          const existingPkByStart = new Map<number, number>();
+          for (const row of existingRows) {
+            if (row.pk !== undefined) {
+              existingPkByStart.set(row.startedAt, row.pk);
+            }
+          }
+
+          for (const [startTs, item] of dedupedByStart.entries()) {
+            const pk = existingPkByStart.get(startTs);
+            if (pk !== undefined) {
+              allToPut.push({ ...item, pk });
+            } else {
+              allToAdd.push(item);
+            }
           }
         }
 
-        const toPut: StoredInterval[] = [];
-        const toAdd: ActivityInterval[] = [];
-        for (const [startTs, item] of dedupedByStart.entries()) {
-          const pk = existingPkByStart.get(startTs);
-          if (pk !== undefined) {
-            toPut.push({ ...item, pk });
-          } else {
-            toAdd.push(item);
+        if (screenshots.length > 0) {
+          for (const s of screenshots) {
+            allScreenshots.push(s);
+            if (s.capturedAt > empMaxShotAt) empMaxShotAt = s.capturedAt;
           }
         }
-        if (toPut.length > 0) {
-          await db.intervals.bulkPut(toPut);
+
+        if (manualRequests.length > 0) {
+          for (const mr of manualRequests) {
+            allManualRequests.push(mr);
+          }
         }
-        if (toAdd.length > 0) {
-          await db.intervals.bulkAdd(toAdd);
-        }
+
+        const prevWm = existingWatermarks[idx];
+        const nextIntervalAt = Math.max(prevWm?.lastSyncedIntervalAt ?? 0, empMaxIntervalAt);
+        const nextShotAt = Math.max(prevWm?.lastSyncedScreenshotAt ?? 0, empMaxShotAt);
+        watermarkUpdates.push({
+          employeeId,
+          lastSyncedIntervalAt: nextIntervalAt,
+          lastSyncedScreenshotAt: nextShotAt,
+          lastSeenOnlineAt: nowSec,
+          syncSource,
+        });
+        if (nextIntervalAt > globalMaxIntervalAt) globalMaxIntervalAt = nextIntervalAt;
+        if (nextShotAt > globalMaxScreenshotAt) globalMaxScreenshotAt = nextShotAt;
       }
 
-      if (screenshots.length > 0) {
-        await db.screenshots.bulkPut(screenshots);
-        for (const s of screenshots) {
-          if (s.capturedAt > maxScreenshotAt) maxScreenshotAt = s.capturedAt;
-        }
+      if (allToPut.length > 0) {
+        await db.intervals.bulkPut(allToPut);
       }
-
-      if (manualRequests.length > 0) {
-        await db.manualRequests.bulkPut(manualRequests);
+      if (allToAdd.length > 0) {
+        await db.intervals.bulkAdd(allToAdd);
       }
-
-      const prev = await db.watermarks.get(employeeId);
-      const nextIntervalAt = Math.max(prev?.lastSyncedIntervalAt ?? 0, maxIntervalAt);
-      const nextShotAt = Math.max(prev?.lastSyncedScreenshotAt ?? 0, maxScreenshotAt);
-      await db.watermarks.put({
-        employeeId,
-        lastSyncedIntervalAt: nextIntervalAt,
-        lastSyncedScreenshotAt: nextShotAt,
-        lastSeenOnlineAt: Math.floor(Date.now() / 1000),
-        syncSource,
-      });
-      maxIntervalAt = nextIntervalAt;
-      maxScreenshotAt = nextShotAt;
+      if (allScreenshots.length > 0) {
+        await db.screenshots.bulkPut(allScreenshots);
+      }
+      if (allManualRequests.length > 0) {
+        await db.manualRequests.bulkPut(allManualRequests);
+      }
+      if (watermarkUpdates.length > 0) {
+        await db.watermarks.bulkPut(watermarkUpdates);
+      }
     }
   );
 
   bumpDbMutationEpoch();
-  return { maxIntervalAt, maxScreenshotAt };
+  return { maxIntervalAt: globalMaxIntervalAt, maxScreenshotAt: globalMaxScreenshotAt };
+}
+
+export async function commitDeltaSync(
+  employeeId: string,
+  intervals: ActivityInterval[],
+  screenshots: ScreenshotMeta[],
+  manualRequests: ManualTimeRequest[],
+  syncSource: SyncWatermark["syncSource"] = "webrtc"
+): Promise<{ maxIntervalAt: number; maxScreenshotAt: number }> {
+  return commitBatchDeltaSync(
+    [{ employeeId, intervals, screenshots, manualRequests }],
+    syncSource
+  );
 }
 
 export async function applyOrgConfigToVault(
@@ -192,6 +321,26 @@ export async function applyOrgConfigToVault(
     localStorage.removeItem("pulselite_sim_enabled");
     localStorage.removeItem("boomteam_sim_enabled");
   }
+  const normalizedPolicy = normalizeTrackingPolicy(config.policy);
+  const nextRules = config.appRules.length > 0 ? config.appRules : DEFAULT_APP_CATALOG;
+  const nextSession: WorkspaceSession = {
+    key: "active",
+    orgId: config.orgId,
+    orgName: config.name,
+    inviteCode: config.inviteCode,
+    setupCompleted: config.setupCompleted ?? false,
+    expectedSeats: config.expectedSeats ?? Math.max(5, config.members.length),
+    onboardingStep: config.onboardingStep ?? (config.setupCompleted ? 4 : 1),
+    onboardingCompletedAt: config.onboardingCompletedAt ?? null,
+    rulesVersion: config.rulesVersion ?? 1,
+    license: config.license,
+    token,
+    signalingUrl,
+    currentUser,
+    policy: normalizedPolicy,
+    teams: config.teams,
+  };
+
   await db.transaction(
     "rw",
     db.sessions,
@@ -200,35 +349,31 @@ export async function applyOrgConfigToVault(
     db.tasks,
     db.appRules,
     async () => {
-      await db.sessions.put({
-        key: "active",
-        orgId: config.orgId,
-        orgName: config.name,
-        inviteCode: config.inviteCode,
-        setupCompleted: config.setupCompleted ?? false,
-        expectedSeats: config.expectedSeats ?? Math.max(5, config.members.length),
-        onboardingStep: config.onboardingStep ?? (config.setupCompleted ? 4 : 1),
-        onboardingCompletedAt: config.onboardingCompletedAt ?? null,
-        rulesVersion: config.rulesVersion ?? 1,
-        license: config.license,
-        token,
-        signalingUrl,
-        currentUser,
-        policy: normalizeTrackingPolicy(config.policy),
-        teams: config.teams,
-      });
+      const [prevSession, existingRulesCount] = await Promise.all([
+        db.sessions.get("active"),
+        db.appRules.count(),
+      ]);
+      await db.sessions.put(nextSession);
       await db.members.clear();
       await db.members.bulkPut(config.members);
       await db.projects.clear();
       await db.projects.bulkPut(config.projects);
       await db.tasks.clear();
       await db.tasks.bulkPut(config.tasks);
-      await db.appRules.clear();
-      await db.appRules.bulkPut(
-        config.appRules.length > 0 ? config.appRules : DEFAULT_APP_CATALOG
-      );
+
+      const skipAppRulesRewrite =
+        prevSession?.orgId === config.orgId &&
+        (prevSession?.rulesVersion ?? 1) === (config.rulesVersion ?? 1) &&
+        existingRulesCount === nextRules.length;
+
+      if (!skipAppRulesRewrite) {
+        await db.appRules.clear();
+        await db.appRules.bulkPut(nextRules);
+      }
     }
   );
+  writeFastBootSnapshot(nextSession, config.members);
+  markOrgConfigSynced();
   bumpDbMutationEpoch();
 }
 

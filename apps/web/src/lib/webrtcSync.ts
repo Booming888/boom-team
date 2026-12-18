@@ -7,7 +7,7 @@ import {
   ScreenshotMeta,
   SignalingMessageSchema,
 } from "@pulselite/protocol";
-import { commitDeltaSync, db } from "./db";
+import { commitBatchDeltaSync, commitDeltaSync, db, EmployeeDeltaBatch } from "./db";
 import { saveFullScreenshotToOpfs } from "./opfs";
 
 type Listeners = {
@@ -148,6 +148,7 @@ export class WebRTCSyncManager {
     try {
       let loops = 0;
       let committedAny = false;
+      let notifiedFirstBatch = false;
       let hasMore = true;
 
       let cursor = loadEdgeCursor(orgId);
@@ -222,11 +223,20 @@ export class WebRTCSyncManager {
         for (const s of json.screenshots ?? []) ensure(s.employeeId).shots.push(s);
         for (const m of json.manualRequests ?? []) ensure(m.employeeId).reqs.push(m);
 
+        const batchList: EmployeeDeltaBatch[] = [];
         for (const [empId, b] of byEmp.entries()) {
           if (b.ivs.length || b.shots.length || b.reqs.length) {
-            await commitDeltaSync(empId, b.ivs, b.shots, b.reqs, "edge");
-            committedAny = true;
+            batchList.push({
+              employeeId: empId,
+              intervals: b.ivs,
+              screenshots: b.shots,
+              manualRequests: b.reqs,
+            });
           }
+        }
+        if (batchList.length > 0) {
+          await commitBatchDeltaSync(batchList, "edge");
+          committedAny = true;
         }
 
         if (json.cursors) {
@@ -251,9 +261,18 @@ export class WebRTCSyncManager {
         }
 
         hasMore = Boolean(json.hasMore);
+
+        // Paint the very first telemetry page immediately without waiting for historical backfill pages
+        if (committedAny && !notifiedFirstBatch) {
+          notifiedFirstBatch = true;
+          this.listeners.onDataCommitted?.();
+        }
+        if (hasMore) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        }
       }
 
-      if (committedAny) {
+      if (committedAny && loops > 1) {
         this.listeners.onDataCommitted?.();
       }
     } catch {

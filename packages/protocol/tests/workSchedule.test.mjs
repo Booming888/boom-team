@@ -8,12 +8,15 @@ import {
   computeProcrastinationAlerts,
   computeScheduledShiftHours,
   computeScheduledShiftSeconds,
+  findUnclassifiedItems,
   formatHm,
   formatLocalDateIso,
   getTimeZoneOffsetLabel,
   isInDateRange,
   isValidIanaTimeZone,
+  matchAppRule,
   minutesToHm,
+  normalizeEmployeeTimeline,
   normalizeTrackingPolicy,
   parseHmToMinutes,
   parseLocalDateBounds,
@@ -243,4 +246,38 @@ test("24h continuous tracking + working-hours calculation modules clip straddlin
   assert.equal(daily.length, 1);
   assert.equal(daily[0].date, "2026-07-20");
   assert.equal(daily[0].totalSec, 10800);
+});
+
+test("compiled O(1) matchAppRule preserves exact/wildcard ordering, findUnclassifiedItems deduplicates, and normalizeEmployeeTimeline memoizes", () => {
+  const rulesExactFirst = [
+    { pattern: "ads.example.com", category: "Social", productivityScore: -1 },
+    { pattern: "*.example.com", category: "Docs", productivityScore: 1 },
+    { pattern: "code.exe", category: "IDE", productivityScore: 1 },
+  ];
+  const rulesWildcardFirst = [
+    { pattern: "*.example.com", category: "Docs", productivityScore: 1 },
+    { pattern: "ads.example.com", category: "Social", productivityScore: -1 },
+  ];
+
+  assert.equal(matchAppRule("chrome.exe", "ads.example.com", rulesExactFirst)?.productivityScore, -1);
+  assert.equal(matchAppRule("chrome.exe", "docs.example.com", rulesExactFirst)?.productivityScore, 1);
+  assert.equal(matchAppRule("chrome.exe", "example.com", rulesExactFirst)?.productivityScore, 1);
+  assert.equal(matchAppRule("CODE.EXE", null, rulesExactFirst)?.productivityScore, 1);
+  // Wildcard placed before exact rule still wins by original index precedence
+  assert.equal(matchAppRule("chrome.exe", "ads.example.com", rulesWildcardFirst)?.productivityScore, 1);
+
+  const sample = [
+    { employeeId: "emp_1", startedAt: 1000, durationSec: 300, state: "active", processName: "code.exe", domain: null, productivityScore: 1 },
+    { employeeId: "emp_1", startedAt: 1300, durationSec: 600, state: "active", processName: "chrome.exe", domain: "unknown-tool.io", productivityScore: 0 },
+    { employeeId: "emp_1", startedAt: 1900, durationSec: 300, state: "active", processName: "chrome.exe", domain: "UNKNOWN-TOOL.IO", productivityScore: 0 },
+  ];
+  const norm1 = normalizeEmployeeTimeline(sample);
+  const norm2 = normalizeEmployeeTimeline(norm1);
+  assert.strictEqual(norm1, norm2);
+
+  const unclassified = findUnclassifiedItems(norm1, rulesExactFirst);
+  assert.equal(unclassified.length, 1);
+  assert.equal(unclassified[0].kind, "domain");
+  assert.equal(unclassified[0].totalSec, 900);
+  assert.equal(unclassified[0].intervalCount, 2);
 });

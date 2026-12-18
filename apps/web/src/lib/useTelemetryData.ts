@@ -9,7 +9,13 @@ import {
   ScreenshotMeta,
   TaskItem,
 } from "@pulselite/protocol";
-import { db, getDbMutationEpoch, StoredInterval, SyncWatermark } from "./db";
+import {
+  db,
+  getDbMutationEpoch,
+  parseLocalDateBounds,
+  StoredInterval,
+  SyncWatermark,
+} from "./db";
 import { DemoSandboxData } from "./demoSandbox";
 import { useWorkspace } from "./workspaceContext";
 
@@ -35,9 +41,16 @@ const INITIAL_TELEMETRY_STATE: TelemetryDataState = {
   watermarks: [],
 };
 
+const EMPTY_READY_TELEMETRY_STATE: TelemetryDataState = {
+  ...INITIAL_TELEMETRY_STATE,
+  loading: false,
+};
+
 let storeState: TelemetryDataState = INITIAL_TELEMETRY_STATE;
 let loadedKey = "";
-let inFlightKey = "";
+let loadedIvRange = { start: Number.POSITIVE_INFINITY, end: 0 };
+let loadedShotRange = { start: Number.POSITIVE_INFINITY, end: 0 };
+let inFlightSignature = "";
 const subscribers = new Set<() => void>();
 
 function notifySubscribers(): void {
@@ -61,10 +74,22 @@ function getServerSnapshot(): TelemetryDataState {
   return INITIAL_TELEMETRY_STATE;
 }
 
+function ensureEmptyGuestSnapshot(targetKey: string): void {
+  if (loadedKey === targetKey) return;
+  loadedKey = targetKey;
+  loadedIvRange = { start: Number.POSITIVE_INFINITY, end: 0 };
+  loadedShotRange = { start: Number.POSITIVE_INFINITY, end: 0 };
+  inFlightSignature = "";
+  storeState = EMPTY_READY_TELEMETRY_STATE;
+  notifySubscribers();
+}
+
 function ensureDemoSnapshot(demoSandbox: DemoSandboxData, targetKey: string): void {
   if (loadedKey === targetKey) return;
   loadedKey = targetKey;
-  inFlightKey = "";
+  loadedIvRange = { start: 0, end: Number.POSITIVE_INFINITY };
+  loadedShotRange = { start: 0, end: Number.POSITIVE_INFINITY };
+  inFlightSignature = "";
   storeState = {
     loading: false,
     intervals: [...demoSandbox.intervals],
@@ -78,25 +103,125 @@ function ensureDemoSnapshot(demoSandbox: DemoSandboxData, targetKey: string): vo
   notifySubscribers();
 }
 
-function ensureRealSnapshot(targetKey: string): void {
-  if (loadedKey === targetKey || inFlightKey === targetKey) return;
-  inFlightKey = targetKey;
+interface IndexedWindowRequest {
+  ivStartSec: number;
+  ivEndSec: number;
+  shotStartSec: number;
+  shotEndSec: number;
+}
+
+function computeRequestedWindow(
+  dateFrom: string,
+  dateTo: string,
+  compareEnabled: boolean,
+  previousFrom: string | null,
+  timeZone?: string | null
+): IndexedWindowRequest {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const earliestIso =
+    compareEnabled && previousFrom && previousFrom < dateFrom ? previousFrom : dateFrom;
+  const startBounds = parseLocalDateBounds(earliestIso, timeZone);
+  const endBounds = parseLocalDateBounds(dateTo, timeZone);
+
+  const rawStartSec = startBounds ? startBounds.startSec : nowSec - 14 * 86400;
+  const rawEndSec = endBounds ? endBounds.endExclusiveSec : nowSec + 86400;
+  const upperBoundSec = Math.max(rawEndSec, nowSec) + 2 * 86400;
+
+  return {
+    // Always preload at least 32 days of lightweight intervals (covers Today, 7d, 30d, Sparklines, & Interval Reports)
+    ivStartSec: Math.max(0, Math.min(rawStartSec - 9 * 86400, nowSec - 32 * 86400)),
+    ivEndSec: upperBoundSec,
+    // Strictly scope heavy base64 WebP screenshots to the active date window (+2d timezone safety buffer)
+    shotStartSec: Math.max(0, rawStartSec - 2 * 86400),
+    shotEndSec: upperBoundSec,
+  };
+}
+
+function ensureRealSnapshot(targetKey: string, reqWindow: IndexedWindowRequest): void {
+  const sameVaultEpoch = loadedKey === targetKey;
+  const ivCovered =
+    sameVaultEpoch &&
+    reqWindow.ivStartSec >= loadedIvRange.start &&
+    reqWindow.ivEndSec <= loadedIvRange.end;
+  const shotCovered =
+    sameVaultEpoch &&
+    reqWindow.shotStartSec >= loadedShotRange.start &&
+    reqWindow.shotEndSec <= loadedShotRange.end;
+
+  if (ivCovered && shotCovered) {
+    return;
+  }
+
+  const nextIvStart = sameVaultEpoch
+    ? Math.min(loadedIvRange.start, reqWindow.ivStartSec)
+    : reqWindow.ivStartSec;
+  const nextIvEnd = sameVaultEpoch
+    ? Math.max(loadedIvRange.end, reqWindow.ivEndSec)
+    : reqWindow.ivEndSec;
+  const nextShotStart = sameVaultEpoch
+    ? Math.min(loadedShotRange.start, reqWindow.shotStartSec)
+    : reqWindow.shotStartSec;
+  const nextShotEnd = sameVaultEpoch
+    ? Math.max(loadedShotRange.end, reqWindow.shotEndSec)
+    : reqWindow.shotEndSec;
+
+  const sig = `${targetKey}|${nextIvStart}:${nextIvEnd}|${nextShotStart}:${nextShotEnd}`;
+  if (inFlightSignature === sig) return;
+  inFlightSignature = sig;
 
   void (async () => {
     try {
+      if (sameVaultEpoch) {
+        // Same vault epoch (user expanded date filter): skip re-reading static config/watermark tables
+        const [intervals, screenshots] = await Promise.all([
+          ivCovered
+            ? Promise.resolve(storeState.intervals)
+            : db.intervals
+                .where("startedAt")
+                .between(nextIvStart, nextIvEnd, true, true)
+                .toArray(),
+          shotCovered
+            ? Promise.resolve(storeState.screenshots)
+            : db.screenshots
+                .where("capturedAt")
+                .between(nextShotStart, nextShotEnd, true, true)
+                .toArray(),
+        ]);
+        if (inFlightSignature !== sig) return;
+        loadedIvRange = { start: nextIvStart, end: nextIvEnd };
+        loadedShotRange = { start: nextShotStart, end: nextShotEnd };
+        inFlightSignature = "";
+        storeState = {
+          ...storeState,
+          loading: false,
+          intervals,
+          screenshots,
+        };
+        notifySubscribers();
+        return;
+      }
+
       const [intervals, screenshots, manualRequests, projects, tasks, rules, watermarks] =
         await Promise.all([
-          db.intervals.toArray(),
-          db.screenshots.toArray(),
+          db.intervals
+            .where("startedAt")
+            .between(nextIvStart, nextIvEnd, true, true)
+            .toArray(),
+          db.screenshots
+            .where("capturedAt")
+            .between(nextShotStart, nextShotEnd, true, true)
+            .toArray(),
           db.manualRequests.toArray(),
           db.projects.toArray(),
           db.tasks.toArray(),
           db.appRules.toArray(),
           db.watermarks.toArray(),
         ]);
-      if (inFlightKey !== targetKey) return;
+      if (inFlightSignature !== sig) return;
       loadedKey = targetKey;
-      inFlightKey = "";
+      loadedIvRange = { start: nextIvStart, end: nextIvEnd };
+      loadedShotRange = { start: nextShotStart, end: nextShotEnd };
+      inFlightSignature = "";
       storeState = {
         loading: false,
         intervals,
@@ -109,35 +234,73 @@ function ensureRealSnapshot(targetKey: string): void {
       };
       notifySubscribers();
     } catch {
-      if (inFlightKey === targetKey) {
-        inFlightKey = "";
+      if (inFlightSignature === sig) {
+        inFlightSignature = "";
       }
     }
   })();
 }
 
 /**
- * Shared singleton telemetry hook: deduplicates IndexedDB reads across TopFilterBar,
- * Interval Summary Chat Box, and the active route into ONE single read & shared reference,
- * and makes route-to-route navigation 0 ms instant when vaultVersion is unchanged.
+ * Shared singleton telemetry hook with B-tree indexed date-window loading:
+ * - Complexity is O(Active Date Window) instead of O(All-Time History), scaling cleanly to 50+ employees & multi-year vaults.
+ * - Switching Today <-> 7 Days <-> 30 Days reuses the preloaded interval envelope in 0 ms.
+ * - Unauthenticated guests skip IndexedDB completely.
  */
 export function useTelemetryData(): TelemetryDataState {
-  const { simulatorActive, demoSandbox, vaultVersion } = useWorkspace();
+  const {
+    session,
+    hydrated,
+    simulatorActive,
+    demoSandbox,
+    vaultVersion,
+    dateFrom,
+    dateTo,
+    compareEnabled,
+    previousDateRange,
+    workSchedule,
+  } = useWorkspace();
   const state = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
   const mutationEpoch = getDbMutationEpoch();
+  const isGuest = hydrated && !simulatorActive && !session;
   const targetKey =
     simulatorActive && demoSandbox
       ? `sim:${vaultVersion}`
-      : `real:${vaultVersion}:${mutationEpoch}`;
+      : isGuest
+        ? "guest:empty"
+        : `real:${vaultVersion}:${mutationEpoch}`;
+
+  const prevFrom = previousDateRange?.from ?? null;
+  const tz = workSchedule.timezone;
 
   useEffect(() => {
     if (simulatorActive && demoSandbox) {
       ensureDemoSnapshot(demoSandbox, targetKey);
-    } else {
-      ensureRealSnapshot(targetKey);
+      return;
     }
-  }, [simulatorActive, demoSandbox, targetKey]);
+    if (isGuest) {
+      ensureEmptyGuestSnapshot(targetKey);
+      return;
+    }
+    if (!session && !hydrated) {
+      return;
+    }
+    const reqWindow = computeRequestedWindow(dateFrom, dateTo, compareEnabled, prevFrom, tz);
+    ensureRealSnapshot(targetKey, reqWindow);
+  }, [
+    simulatorActive,
+    demoSandbox,
+    isGuest,
+    session,
+    hydrated,
+    targetKey,
+    dateFrom,
+    dateTo,
+    compareEnabled,
+    prevFrom,
+    tz,
+  ]);
 
   if (simulatorActive && demoSandbox && loadedKey !== targetKey) {
     return {

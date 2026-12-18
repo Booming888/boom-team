@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowRight, CheckCircle2, CreditCard, ExternalLink, Lock, Play, Rocket, ShieldCheck } from "lucide-react";
 import { GuidedArrow } from "./GuidedArrow";
+import { KpiSkeletonGrid, TableSkeleton } from "./StatePrimitives";
 import { buildGumroadCheckoutUrl } from "@/lib/db";
 import { useI18n } from "@/lib/i18n";
 import { pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
@@ -23,11 +24,21 @@ export function AnalyticsGate({ children, requireSetup = true }: Props) {
   const {
     session,
     members,
+    hydrated,
     simulatorActive,
     analyticsUnlocked,
     enterDemoMode,
     completeWorkspaceSetup,
   } = useWorkspace();
+
+  if (!hydrated && !session && !simulatorActive) {
+    return (
+      <div className="space-y-4">
+        <KpiSkeletonGrid />
+        <TableSkeleton rows={4} cols={4} />
+      </div>
+    );
+  }
 
   const trial = getTrialStatus(session, simulatorActive);
   const bypassTrialLock = pathname === "/billing" || pathname === "/team";

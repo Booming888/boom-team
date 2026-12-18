@@ -1,5 +1,5 @@
 import { normalizeTrackingPolicy, OrgConfig } from "@pulselite/protocol";
-import { applyOrgConfigToVault, db } from "./db";
+import { applyOrgConfigToVault, db, isOrgConfigFresh } from "./db";
 import { OrgConfigBroadcastResult, webrtcSync } from "./webrtcSync";
 
 export const DEFAULT_API_BASE_URL =
@@ -13,7 +13,12 @@ export function resolveApiBaseUrl(signalingUrl?: string | null): string {
   return normalized.replace(/\/$/, "");
 }
 
-export async function pullRemoteOrgConfig(): Promise<OrgConfig | null> {
+export async function pullRemoteOrgConfig(options?: {
+  force?: boolean;
+}): Promise<OrgConfig | null> {
+  if (!options?.force && isOrgConfigFresh(45_000)) {
+    return null;
+  }
   const session = await db.sessions.get("active");
   if (!session?.token || session.token === "sim-jwt-token") {
     return null;

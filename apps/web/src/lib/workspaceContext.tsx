@@ -10,14 +10,18 @@ import {
 } from "@pulselite/protocol";
 import {
   bumpDbMutationEpoch,
+  clearFastBootSnapshot,
   computeScheduledShiftHours,
   db,
   detectLocalTimeZone,
   formatLocalDateIso,
   getPreviousDateRange,
   offsetCalendarDateIso,
+  readFastBootSnapshot,
+  resetOrgConfigFreshness,
   resolveEffectiveTimeZone,
   scopedMembersForViewer,
+  writeFastBootSnapshot,
   WorkspaceSession,
 } from "./db";
 import {
@@ -252,11 +256,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     } else {
       setRealSession(sess ?? null);
       setRealMembers(mems);
+      if (sess) {
+        writeFastBootSnapshot(sess, mems);
+      }
     }
     setVaultVersion((v) => v + 1);
   }, []);
 
-  // Hydrate initial state + persisted preferences
+  // Hydrate initial state + persisted preferences (0 ms synchronous fast-boot + async IndexedDB verification)
   useEffect(() => {
     try {
       if (localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1") {
@@ -266,14 +273,31 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       // Ignore storage error
     }
 
+    const demoPersisted = isDemoSandboxPersisted();
+    if (demoPersisted) {
+      const sb = buildDemoSandbox();
+      setSimulatorActive(true);
+      setDemoPeers(sb.peers);
+      setHydrated(true);
+    } else {
+      const fastBoot = readFastBootSnapshot();
+      if (fastBoot) {
+        setRealSession(fastBoot.session);
+        setRealMembers(fastBoot.members);
+        setHydrated(true);
+      }
+    }
+
     void (async () => {
       const existingSess = await db.sessions.get("active");
       const hasLegacySimSession = existingSess?.token === "sim-jwt-token";
-      if (isDemoSandboxPersisted() || hasLegacySimSession) {
+      if (demoPersisted || hasLegacySimSession) {
         const sb = buildDemoSandbox();
         setSimulatorActive(true);
         setDemoPeers(sb.peers);
         setDemoSandboxPersisted(true);
+      } else if (!existingSess) {
+        clearFastBootSnapshot();
       }
       await refreshVault();
       setHydrated(true);
@@ -387,6 +411,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     webrtcSync.disconnect();
     setDemoSandboxPersisted(false);
     resetDemoSandbox();
+    clearFastBootSnapshot();
+    resetOrgConfigFreshness();
     await db.transaction(
       "rw",
       [db.sessions, db.members, db.projects, db.tasks, db.intervals, db.screenshots, db.manualRequests, db.watermarks],

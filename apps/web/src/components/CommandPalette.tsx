@@ -36,9 +36,14 @@ interface CommandEntry {
 }
 
 export function CommandPalette() {
+  const { commandPaletteOpen } = useWorkspace();
+  if (!commandPaletteOpen) return null;
+  return <CommandPaletteDialog />;
+}
+
+function CommandPaletteDialog() {
   const router = useRouter();
   const { tx } = useI18n();
-  const agentRelease = useLatestAgentRelease();
   const {
     commandPaletteOpen,
     setCommandPaletteOpen,
@@ -49,6 +54,7 @@ export function CommandPalette() {
     openAiSummaryChat,
     toggleSimulator,
   } = useWorkspace();
+  const agentRelease = useLatestAgentRelease(commandPaletteOpen);
   const livePeers = useLivePeers();
 
   const [query, setQuery] = useState("");
