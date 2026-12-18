@@ -20,16 +20,26 @@ export type ProductivityScore = z.infer<typeof ProductivityScoreSchema>;
 
 export const AGENT_LOCK_HASH_PREFIX = "boomteam-agent-lock-v1:";
 
+const validIanaTimeZoneCache = new Map<string, boolean>();
+
 export function isValidIanaTimeZone(tz: string | null | undefined): boolean {
   if (!tz || typeof tz !== "string") return false;
   const trimmed = tz.trim();
   if (!trimmed || trimmed.length > 64) return false;
+  const cached = validIanaTimeZoneCache.get(trimmed);
+  if (cached !== undefined) return cached;
+  let valid = false;
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: trimmed });
-    return true;
+    valid = true;
   } catch {
-    return false;
+    valid = false;
   }
+  if (validIanaTimeZoneCache.size > 512) {
+    validIanaTimeZoneCache.clear();
+  }
+  validIanaTimeZoneCache.set(trimmed, valid);
+  return valid;
 }
 
 export function normalizeWorkHm(raw: string | null | undefined, fallback: string, allow24End = false): string {

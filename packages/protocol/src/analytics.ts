@@ -71,13 +71,20 @@ export const COMMON_COMPANY_TIMEZONES: ReadonlyArray<CompanyTimeZoneOption> = [
   { id: "Pacific/Auckland", region: "Asia-Pacific", label: "Auckland (NZST)" },
 ];
 
+let cachedDetectedLocalTz: string | null = null;
+
 export function detectLocalTimeZone(): string {
+  if (cachedDetectedLocalTz) return cachedDetectedLocalTz;
   try {
     const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (detected && isValidIanaTimeZone(detected)) return detected;
+    if (detected && isValidIanaTimeZone(detected)) {
+      cachedDetectedLocalTz = detected;
+      return detected;
+    }
   } catch {
     // Fallback below
   }
+  cachedDetectedLocalTz = "UTC";
   return "UTC";
 }
 
@@ -86,6 +93,45 @@ export function resolveEffectiveTimeZone(tz?: string | null): string | null {
   const trimmed = tz.trim();
   if (!trimmed) return null;
   return isValidIanaTimeZone(trimmed) ? trimmed : null;
+}
+
+const TWO_DIGIT: ReadonlyArray<string> = Array.from({ length: 100 }, (_, i) =>
+  i < 10 ? `0${i}` : String(i)
+);
+
+const epochDayIsoCache = new Map<number, string>();
+
+/**
+ * Howard Hinnant O(1) pure-integer civil-from-days conversion (days since 1970-01-01 -> YYYY-MM-DD).
+ * Zero Date allocations and zero Intl calls.
+ */
+function civilDateIsoFromEpochDays(daysSince1970: number): string {
+  const hit = epochDayIsoCache.get(daysSince1970);
+  if (hit !== undefined) return hit;
+
+  const z = daysSince1970 + 719468;
+  const era = Math.floor((z >= 0 ? z : z - 146096) / 146097);
+  const doe = z - era * 146097;
+  const yoe = Math.floor(
+    (doe -
+      Math.floor(doe / 1460) +
+      Math.floor(doe / 36524) -
+      Math.floor(doe / 146096)) /
+      365
+  );
+  const y = yoe + era * 400;
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const m = mp + (mp < 10 ? 3 : -9);
+  const year = y + (m <= 2 ? 1 : 0);
+  const iso = `${year}-${TWO_DIGIT[m]!}-${TWO_DIGIT[d]!}`;
+
+  if (epochDayIsoCache.size > 4096) {
+    epochDayIsoCache.clear();
+  }
+  epochDayIsoCache.set(daysSince1970, iso);
+  return iso;
 }
 
 interface ZonedParts {
@@ -140,6 +186,45 @@ function tzOffsetMsAt(guessEpochSec: number, tz: string): number {
   const p = getZonedParts(guessEpochSec, tz);
   const zonedAsUtcMs = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
   return zonedAsUtcMs - guessEpochSec * 1000;
+}
+
+/**
+ * Caches constant UTC-day integer offsets (in seconds) per `(tz, utcDay)`.
+ * On 100% of days in non-DST zones and 363/365 days in DST zones, the entire 86,400s UTC day
+ * has a single constant offset `offsetSec` (offStart === offNoon === offEnd), eliminating
+ * >99.9% of `Intl.DateTimeFormat.formatToParts` calls while falling back to `getZonedParts`
+ * on the 2 annual DST-transition days so second-level DST accuracy stays 100% exact.
+ */
+const constantUtcDayOffsetCache = new Map<string, number | null>();
+
+function getConstantUtcDayOffsetSec(utcDay: number, tz: string | null): number | null {
+  const key = `${tz ?? "__local__"}|${utcDay}`;
+  const cached = constantUtcDayOffsetCache.get(key);
+  if (cached !== undefined) return cached;
+
+  const s0 = utcDay * 86400;
+  const sMid = s0 + 43200;
+  const sEnd = s0 + 86400;
+
+  let off0: number;
+  let offMid: number;
+  let offEnd: number;
+  if (tz) {
+    off0 = Math.round(tzOffsetMsAt(s0, tz) / 1000);
+    offMid = Math.round(tzOffsetMsAt(sMid, tz) / 1000);
+    offEnd = Math.round(tzOffsetMsAt(sEnd, tz) / 1000);
+  } else {
+    off0 = -new Date(s0 * 1000).getTimezoneOffset() * 60;
+    offMid = -new Date(sMid * 1000).getTimezoneOffset() * 60;
+    offEnd = -new Date(sEnd * 1000).getTimezoneOffset() * 60;
+  }
+
+  const constantOffset = off0 === offMid && offMid === offEnd ? off0 : null;
+  if (constantUtcDayOffsetCache.size > 4096) {
+    constantUtcDayOffsetCache.clear();
+  }
+  constantUtcDayOffsetCache.set(key, constantOffset);
+  return constantOffset;
 }
 
 /**
@@ -473,27 +558,46 @@ export function normalizeEmployeeTimeline(
  */
 export function formatLocalDateIso(epochSec: number, timeZone?: string | null): string {
   if (!Number.isFinite(epochSec) || epochSec <= 0) return "";
+  const wholeSec = Math.floor(epochSec);
   const tz = resolveEffectiveTimeZone(timeZone);
-  if (tz) {
-    const p = getZonedParts(epochSec, tz);
-    return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
+  const utcDay = Math.floor(wholeSec / 86400);
+  const constOffSec = getConstantUtcDayOffsetSec(utcDay, tz);
+  if (constOffSec !== null) {
+    return civilDateIsoFromEpochDays(Math.floor((wholeSec + constOffSec) / 86400));
   }
-  const dt = new Date(epochSec * 1000);
-  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(
-    dt.getDate()
-  ).padStart(2, "0")}`;
+  if (tz) {
+    const p = getZonedParts(wholeSec, tz);
+    return `${p.year}-${TWO_DIGIT[p.month]!}-${TWO_DIGIT[p.day]!}`;
+  }
+  const dt = new Date(wholeSec * 1000);
+  return `${dt.getFullYear()}-${TWO_DIGIT[dt.getMonth() + 1]!}-${TWO_DIGIT[dt.getDate()]!}`;
 }
+
+const localDateBoundsCache = new Map<
+  string,
+  { startSec: number; endExclusiveSec: number } | null
+>();
 
 /**
  * Parses a YYYY-MM-DD string into exact DST-safe midnight epoch bounds
  * [startSec, endExclusiveSec) in `timeZone` (or runtime local timezone when omitted).
+ * Memoized in O(1) so `.filter(iv => isInDateRange(...))` executes in 2 integer comparisons.
  */
 export function parseLocalDateBounds(
   dateIso: string,
   timeZone?: string | null
 ): { startSec: number; endExclusiveSec: number } | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateIso.trim());
-  if (!m) return null;
+  const trimmedDate = dateIso.trim();
+  const tz = resolveEffectiveTimeZone(timeZone);
+  const cacheKey = `${tz ?? "__local__"}|${trimmedDate}`;
+  const cached = localDateBoundsCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmedDate);
+  if (!m) {
+    localDateBoundsCache.set(cacheKey, null);
+    return null;
+  }
   const year = Number(m[1]);
   const month = Number(m[2]);
   const day = Number(m[3]);
@@ -503,21 +607,30 @@ export function parseLocalDateBounds(
     check.getUTCMonth() !== month - 1 ||
     check.getUTCDate() !== day
   ) {
+    localDateBoundsCache.set(cacheKey, null);
     return null;
   }
-  const tz = resolveEffectiveTimeZone(timeZone);
+
+  let result: { startSec: number; endExclusiveSec: number };
   if (tz) {
-    return {
+    result = {
       startSec: zonedWallClockToEpochSec(year, month, day, 0, 0, 0, tz),
       endExclusiveSec: zonedWallClockToEpochSec(year, month, day + 1, 0, 0, 0, tz),
     };
+  } else {
+    const start = new Date(year, month - 1, day, 0, 0, 0, 0);
+    const next = new Date(year, month - 1, day + 1, 0, 0, 0, 0);
+    result = {
+      startSec: Math.floor(start.getTime() / 1000),
+      endExclusiveSec: Math.floor(next.getTime() / 1000),
+    };
   }
-  const start = new Date(year, month - 1, day, 0, 0, 0, 0);
-  const next = new Date(year, month - 1, day + 1, 0, 0, 0, 0);
-  return {
-    startSec: Math.floor(start.getTime() / 1000),
-    endExclusiveSec: Math.floor(next.getTime() / 1000),
-  };
+
+  if (localDateBoundsCache.size > 2048) {
+    localDateBoundsCache.clear();
+  }
+  localDateBoundsCache.set(cacheKey, result);
+  return result;
 }
 
 export function isInSelectedDate(
@@ -594,13 +707,24 @@ export function formatHms(totalSec: number): string {
 
 export function formatHm(epochSec: number, timeZone?: string | null): string {
   if (!Number.isFinite(epochSec) || epochSec <= 0) return "--:--";
+  const wholeSec = Math.floor(epochSec);
   const tz = resolveEffectiveTimeZone(timeZone);
-  if (tz) {
-    const p = getZonedParts(epochSec, tz);
-    return `${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`;
+  const utcDay = Math.floor(wholeSec / 86400);
+  const constOffSec = getConstantUtcDayOffsetSec(utcDay, tz);
+  if (constOffSec !== null) {
+    const localSec = wholeSec + constOffSec;
+    const localDay = Math.floor(localSec / 86400);
+    const secOfDay = localSec - localDay * 86400;
+    const hh = Math.floor(secOfDay / 3600);
+    const mm = Math.floor((secOfDay % 3600) / 60);
+    return `${TWO_DIGIT[hh]!}:${TWO_DIGIT[mm]!}`;
   }
-  const d = new Date(epochSec * 1000);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  if (tz) {
+    const p = getZonedParts(wholeSec, tz);
+    return `${TWO_DIGIT[p.hour]!}:${TWO_DIGIT[p.minute]!}`;
+  }
+  const d = new Date(wholeSec * 1000);
+  return `${TWO_DIGIT[d.getHours()]!}:${TWO_DIGIT[d.getMinutes()]!}`;
 }
 
 export interface PartitionedScheduleIntervals {
@@ -1434,6 +1558,8 @@ export function summarizeEmployeeCardMetrics(
     }
   }
 
+  normalizedTimelineSet.add(anchorDayIntervals);
+  normalizedTimelineSet.add(rangeIntervals);
   const dailySummary = summarizeIntervals(anchorDayIntervals, { timezone: tz, scope: "all_24h" });
   const barSummary = summarizeIntervals(rangeIntervals, { timezone: tz, scope: "all_24h" });
 
@@ -1592,6 +1718,7 @@ export function buildEmployeeHolisticSnapshot(
     }
   }
 
+  normalizedTimelineSet.add(rangeAll24h);
   const partitionedRange = partitionIntervalsByWorkSchedule(rangeAll24h, schedule);
   const withinShiftSec = partitionedRange.withinShift.reduce((acc, iv) => acc + iv.durationSec, 0);
   const outsideShiftSec = partitionedRange.outsideShift.reduce((acc, iv) => acc + iv.durationSec, 0);

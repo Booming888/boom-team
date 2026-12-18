@@ -123,6 +123,17 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Eliminate 300ms double-tap delay on iPhone, iPad, and Android touch devices */
+a,
+button,
+input,
+select,
+textarea,
+label,
+[role="button"] {
+  touch-action: manipulation;
+}
+
 /* Fluid Typography Helpers (Dynamic Screen Scaling) */
 .fluid-hero {
   font-size: var(--text-fluid-hero);

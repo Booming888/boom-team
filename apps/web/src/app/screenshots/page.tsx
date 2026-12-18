@@ -8,15 +8,16 @@ import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { SectionTabs } from "@/components/SectionTabs";
 import { ScreenshotLightbox } from "@/components/ScreenshotLightbox";
 import { CardGridSkeleton, EmptyStateCard } from "@/components/StatePrimitives";
-import { isInDateRange, matchAppRule } from "@/lib/db";
+import { formatHm, isInDateRange, matchAppRule } from "@/lib/db";
 import { listOpfsCaptureCount } from "@/lib/opfs";
 import { useI18n } from "@/lib/i18n";
 import { useTelemetryData } from "@/lib/useTelemetryData";
-import { useWorkspace } from "@/lib/workspaceContext";
+import { useLivePeers, useWorkspace } from "@/lib/workspaceContext";
 
 export default function ScreenshotsPage() {
   const { tx } = useI18n();
-  const { scopedMembers, livePeers, dateFrom, dateTo, selectedEmployeeId, vaultVersion } = useWorkspace();
+  const { scopedMembers, dateFrom, dateTo, selectedEmployeeId, vaultVersion, workSchedule } = useWorkspace();
+  const livePeers = useLivePeers();
   const { loading, screenshots, appRules } = useTelemetryData();
 
   const [opfsCount, setOpfsCount] = useState(0);
@@ -190,7 +191,7 @@ export default function ScreenshotsPage() {
                             </span>
                           )}
                           <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-slate-950/75 text-[10px] font-mono text-white tabular-nums">
-                            {new Date(s.capturedAt * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                            {formatHm(s.capturedAt, workSchedule.timezone)}
                           </span>
                         </div>
                         <div className="p-3">

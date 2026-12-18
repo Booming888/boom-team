@@ -11,7 +11,7 @@ import { GuidedArrow } from "@/components/GuidedArrow";
 import { OtpSixBoxInput } from "@/components/OtpSixBoxInput";
 import { applyOrgConfigToVault } from "@/lib/db";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
-import { resolveApiBaseUrl } from "@/lib/orgApi";
+import { resolveApiBaseUrl, smartEdgeFetch } from "@/lib/orgApi";
 import { ThemeToggle } from "@/lib/theme";
 import { useWorkspace } from "@/lib/workspaceContext";
 
@@ -85,7 +85,7 @@ function LoginContent() {
     }
     setSendingOtp(true);
     try {
-      const res = await fetch(`${DEFAULT_SIGNALING_URL.replace(/\/$/, "")}/api/auth/send-otp`, {
+      const { res } = await smartEdgeFetch("/api/auth/send-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: cleanEmail, lang }),
@@ -155,7 +155,7 @@ function LoginContent() {
               }
             : { email, password };
 
-      const res = await fetch(`${DEFAULT_SIGNALING_URL.replace(/\/$/, "")}${endpoint}`, {
+      const { res, baseUrl } = await smartEdgeFetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -172,7 +172,7 @@ function LoginContent() {
         return;
       }
 
-      await applyOrgConfigToVault(json.config, json.token, json.member, DEFAULT_SIGNALING_URL);
+      await applyOrgConfigToVault(json.config, json.token, json.member, baseUrl || DEFAULT_SIGNALING_URL);
       await refreshVault();
       router.push(mode === "create" ? "/onboarding" : json.config.setupCompleted ? "/dashboard" : "/onboarding");
     } catch (err) {

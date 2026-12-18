@@ -422,9 +422,21 @@ export async function handleLiveSyncKvFallback(
     .filter((r) => r.seq > reqIvSeq && (isAllAdmin || allowedIds.has(r.employeeId)))
     .map(({ seq: _seq, ...rest }) => rest);
 
-  const screenshots: ScreenshotMeta[] = store.screenshots
+  let screenshots: ScreenshotMeta[] = store.screenshots
     .filter((s) => s.seq > reqShotSeq && (isAllAdmin || allowedIds.has(s.employeeId)))
     .map(({ seq: _seq, ...rest }) => rest);
+
+  const isFastBoot = searchParams.get("fast") === "1" && reqIvSeq === 0 && reqShotSeq === 0;
+  if (isFastBoot && screenshots.length > 0) {
+    const latestByEmp = new Map<string, ScreenshotMeta>();
+    for (const sh of screenshots) {
+      const prev = latestByEmp.get(sh.employeeId);
+      if (!prev || sh.capturedAt >= prev.capturedAt) {
+        latestByEmp.set(sh.employeeId, sh);
+      }
+    }
+    screenshots = Array.from(latestByEmp.values());
+  }
 
   const manualRequests: ManualTimeRequest[] = store.manualRequests
     .filter((m) => m.seq > reqManualSeq && (isAllAdmin || allowedIds.has(m.employeeId)))
@@ -433,7 +445,8 @@ export async function handleLiveSyncKvFallback(
   return {
     ok: true,
     unchanged: false,
-    hasMore: false,
+    ...(isFastBoot ? { fastBoot: true } : {}),
+    hasMore: isFastBoot && store.shotSeq > screenshots.length,
     relay: "kv_fallback",
     peers,
     intervals,
@@ -441,7 +454,7 @@ export async function handleLiveSyncKvFallback(
     manualRequests,
     cursors: {
       ivSeq: store.ivSeq,
-      shotSeq: store.shotSeq,
+      shotSeq: isFastBoot && store.shotSeq > screenshots.length ? 0 : store.shotSeq,
       manualSeq: store.manualSeq,
       dataVersion,
     },

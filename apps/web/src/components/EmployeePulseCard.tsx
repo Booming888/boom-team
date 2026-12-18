@@ -19,6 +19,7 @@ import {
 import {
   compareSemver,
   EmployeeHolisticSnapshot,
+  formatHm,
   formatHms,
   formatShortHm,
   OrgMember,
@@ -61,6 +62,7 @@ interface EmployeePulseCardProps {
   copiedEmpId?: string;
   onCopyPairLink?: (member: OrgMember, link: string) => void;
   onInspectScreenshot?: (shot: ScreenshotMeta) => void;
+  onQuickPeek?: (memberId: string) => void;
 }
 
 const TIMELINE_COLORS: Record<TimelineVisualCategory, string> = {
@@ -73,8 +75,7 @@ const TIMELINE_COLORS: Record<TimelineVisualCategory, string> = {
 
 function formatTimeHm(ts: number): string {
   if (!ts || !Number.isFinite(ts)) return "";
-  const d = new Date(ts * 1000);
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  return formatHm(ts);
 }
 
 export const EmployeePulseCard = React.memo(function EmployeePulseCard({
@@ -90,6 +91,7 @@ export const EmployeePulseCard = React.memo(function EmployeePulseCard({
   copiedEmpId,
   onCopyPairLink,
   onInspectScreenshot,
+  onQuickPeek,
 }: EmployeePulseCardProps) {
   const router = useRouter();
   const { tx } = useI18n();
@@ -223,15 +225,25 @@ export const EmployeePulseCard = React.memo(function EmployeePulseCard({
           ? tx("Sample Demo", "演示数据", "展示資料")
           : tx("Saved Locally", "本地缓存", "本地快取");
 
+  function warmProfileRoute() {
+    router.prefetch(profileHref);
+  }
+
   function handleCardSurfaceClick(e: React.MouseEvent<HTMLElement>) {
     const target = e.target as HTMLElement | null;
     if (target?.closest("[data-card-action], a, button")) return;
+    if (onQuickPeek) {
+      onQuickPeek(member.id);
+      return;
+    }
     router.push(profileHref);
   }
 
   return (
     <article
       data-testid={`employee-card-${member.id}`}
+      onMouseEnter={warmProfileRoute}
+      onTouchStart={warmProfileRoute}
       onClick={handleCardSurfaceClick}
       className="cv-card group cursor-pointer bg-white border border-[#E5E7EB] rounded-2xl overflow-hidden flex flex-col justify-between transition-colors hover:border-[#FF6600] hover:shadow-lg focus-within:ring-2 focus-within:ring-[#FF6600]"
     >
@@ -795,13 +807,30 @@ export const EmployeePulseCard = React.memo(function EmployeePulseCard({
           )}
         </div>
 
-        <Link
-          href={profileHref}
-          className="min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1 px-2 -mr-2 font-bold text-[#FF6600] hover:underline shrink-0"
-        >
-          {tx("Full Analytics", "深度分析", "深度分析")}
-          <ArrowUpRight className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-        </Link>
+        <div className="flex items-center gap-2 shrink-0">
+          {onQuickPeek && (
+            <button
+              type="button"
+              data-card-action="quick-peek"
+              data-testid={`employee-card-quick-peek-${member.id}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onQuickPeek(member.id);
+              }}
+              className="min-h-[44px] sm:min-h-[30px] inline-flex items-center px-2.5 py-1 rounded-lg bg-white border border-[#E5E7EB] font-bold text-[#111111] hover:border-[#FF4D00] hover:text-[#FF4D00] transition-colors"
+            >
+              {tx("Quick View", "秒开预览", "秒開預覽")}
+            </button>
+          )}
+          <Link
+            href={profileHref}
+            prefetch
+            className="min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1 px-2 -mr-2 font-bold text-[#FF6600] hover:underline shrink-0"
+          >
+            {tx("Full Analytics", "深度分析", "深度分析")}
+            <ArrowUpRight className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+          </Link>
+        </div>
       </div>
     </article>
   );

@@ -233,4 +233,31 @@ test("SignalingRoom creates indexes, avoids full scans, deduplicates repeated in
     qCountBeforeSecondLegacy,
     "Repeated legacy since=0 poll within cooldown must execute 0 SQL queries"
   );
+
+  // 10. Mobile/new-device fast=1 instant boot returns newest intervals + ONLY latest 1 screenshot per employee while keeping 0-cursors for backfill
+  await postAgentSync(room, empA, {
+    presence: { state: "active", currentApp: "Code.exe", todayActiveSec: 3900 },
+    intervals: [[now - 20, 60, "active", "Code.exe", "github.com", 1, null, null, "fast.ts", null, 0]],
+    thumbnails: [
+      { id: "shot_a_newer", capturedAt: now - 20, activeApp: "Code.exe", activeDomain: "github.com", isBlurred: false, thumbBase64: "AAA_NEW" },
+    ],
+  });
+  const fastPull = await getLiveSync(room, {
+    ivSeq: "0",
+    shotSeq: "0",
+    manualSeq: "0",
+    fast: "1",
+    sub: "mobile_owner",
+    role: "owner",
+    teamId: "default",
+  });
+  assert.equal(fastPull.ok, true);
+  assert.equal(fastPull.fastBoot, true);
+  assert.equal(fastPull.hasMore, true);
+  assert.equal(fastPull.cursors.ivSeq, 0);
+  assert.equal(fastPull.cursors.shotSeq, 0);
+  // emp_a has 2 screenshots stored ("shot_a_1" and "shot_a_newer"), emp_b has 1 ("shot_b_old") -> fastBoot returns only 1 latest per employee (2 total!)
+  assert.equal(fastPull.screenshots.length, 2);
+  const empAShot = fastPull.screenshots.find((s) => s.employeeId === "emp_a");
+  assert.equal(empAShot?.id, "shot_a_newer");
 });

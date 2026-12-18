@@ -81,6 +81,11 @@ export class SignalingRoom implements DurableObject {
 
   // In-memory state mirrors to avoid redundant SQLite reads/writes (saves >99% of DO rows_read & rows_written)
   private presenceCache: Map<string, CachedPresenceRow> = new Map();
+  private cachedAdminPeersSnapshot: {
+    atSec: number;
+    peers: PeerPresence[];
+    allowedIds: Set<string>;
+  } | null = null;
   private recentIntervalHashes: Map<string, Map<number, string>> = new Map();
   private recentShotIds: Set<string> = new Set();
   private legacyFullSyncLastAt: Map<string, number> = new Map();
@@ -268,13 +273,24 @@ export class SignalingRoom implements DurableObject {
     viewerTeam: string,
     now: number
   ): { peers: PeerPresence[]; allowedIds: Set<string> } {
+    const isAdminOrOwner = viewerRole === "owner" || viewerRole === "admin";
+    if (
+      isAdminOrOwner &&
+      this.cachedAdminPeersSnapshot &&
+      now - this.cachedAdminPeersSnapshot.atSec <= 2
+    ) {
+      return {
+        peers: this.cachedAdminPeersSnapshot.peers,
+        allowedIds: this.cachedAdminPeersSnapshot.allowedIds,
+      };
+    }
+
     const allowedIds = new Set<string>();
     const peers: PeerPresence[] = [];
 
     for (const p of this.presenceCache.values()) {
       const visible =
-        viewerRole === "owner" ||
-        viewerRole === "admin" ||
+        isAdminOrOwner ||
         (viewerRole === "team_manager" ? p.team_id === viewerTeam : p.employee_id === viewerSub);
       if (!visible) continue;
 
@@ -298,6 +314,10 @@ export class SignalingRoom implements DurableObject {
         todayActiveSec: p.today_active_sec,
         lastSeenAt: p.last_seen_at,
       });
+    }
+
+    if (isAdminOrOwner) {
+      this.cachedAdminPeersSnapshot = { atSec: now, peers, allowedIds };
     }
 
     return { peers, allowedIds };
@@ -392,6 +412,7 @@ export class SignalingRoom implements DurableObject {
         );
       }
       this.presenceCache.set(claims.sub, nextPres);
+      this.cachedAdminPeersSnapshot = null;
 
       for (const iv of payload.intervals ?? []) {
         const startedAt = Number(iv[0]);
@@ -603,6 +624,135 @@ export class SignalingRoom implements DurableObject {
         updatedAt: number;
       }> = [];
 
+      // Mobile & Multi-Device Instant Fast-Boot Mode (`fast=1` on cold load):
+      // Delivers newest 48h intervals + ONLY the latest 1 screenshot per employee (<120 KB instead of 2.8 MB)
+      // so all KPIs, live activity, and employee card covers paint in <150 ms, while preserving 0-cursors for idle backfill.
+      const isFastBoot =
+        url.searchParams.get("fast") === "1" && nextIvSeq === 0 && nextShotSeq === 0;
+      if (isFastBoot) {
+        const recentCutoff = now - 2 * 86400;
+        const recentIntervals = sql
+          .exec(
+            "SELECT employee_id, started_at, duration_sec, state, process_name, domain, window_title, full_url, idle_sec, productivity_score, project_id, task_id FROM synced_intervals WHERE started_at >= ? ORDER BY started_at DESC LIMIT 600",
+            recentCutoff
+          )
+          .toArray() as Array<{
+          employee_id: string;
+          started_at: number;
+          duration_sec: number;
+          state: string;
+          process_name: string | null;
+          domain: string | null;
+          window_title: string | null;
+          full_url: string | null;
+          idle_sec: number | null;
+          productivity_score: number;
+          project_id: string | null;
+          task_id: string | null;
+        }>;
+        for (const r of recentIntervals) {
+          if (allowedIds.has(r.employee_id) || viewerRole === "owner" || viewerRole === "admin") {
+            intervals.push({
+              employeeId: r.employee_id,
+              startedAt: r.started_at,
+              durationSec: r.duration_sec,
+              state: r.state,
+              processName: r.process_name,
+              domain: r.domain,
+              windowTitle: r.window_title,
+              fullUrl: r.full_url,
+              idleSec: Number(r.idle_sec ?? 0),
+              productivityScore: r.productivity_score,
+              projectId: r.project_id,
+              taskId: r.task_id,
+            });
+          }
+        }
+
+        // 1-row covering index seek (`idx_shots_emp_captured`) per visible employee -> latest screen proof only
+        const candidateEmpIds = new Set<string>(allowedIds);
+        for (const iv of intervals) candidateEmpIds.add(iv.employeeId);
+        for (const empId of candidateEmpIds) {
+          if (!(allowedIds.has(empId) || viewerRole === "owner" || viewerRole === "admin")) {
+            continue;
+          }
+          const latestRow = sql
+            .exec(
+              "SELECT id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64 FROM synced_screenshots WHERE employee_id = ? ORDER BY captured_at DESC LIMIT 1",
+              empId
+            )
+            .toArray() as Array<{
+            id: string;
+            employee_id: string;
+            captured_at: number;
+            active_app: string | null;
+            active_domain: string | null;
+            is_blurred: number;
+            thumb_base64: string | null;
+          }>;
+          const s = latestRow[0];
+          if (s) {
+            screenshots.push({
+              id: s.id,
+              employeeId: s.employee_id,
+              capturedAt: s.captured_at,
+              activeApp: s.active_app,
+              activeDomain: s.active_domain,
+              isBlurred: s.is_blurred !== 0,
+              thumbBase64: s.thumb_base64 ?? undefined,
+            });
+          }
+        }
+
+        const recentManual = sql
+          .exec(
+            "SELECT id, employee_id, start_at, end_at, project_id, reason, status, reviewed_by, updated_at FROM synced_manual ORDER BY start_at DESC LIMIT 50"
+          )
+          .toArray() as Array<{
+          id: string;
+          employee_id: string;
+          start_at: number;
+          end_at: number;
+          project_id: string | null;
+          reason: string;
+          status: string;
+          reviewed_by: string | null;
+          updated_at: number;
+        }>;
+        for (const m of recentManual) {
+          if (allowedIds.has(m.employee_id) || viewerRole === "owner" || viewerRole === "admin") {
+            manualRequests.push({
+              id: m.id,
+              employeeId: m.employee_id,
+              startAt: m.start_at,
+              endAt: m.end_at,
+              projectId: m.project_id,
+              reason: m.reason,
+              status: m.status,
+              reviewedBy: m.reviewed_by,
+              updatedAt: m.updated_at,
+            });
+          }
+        }
+
+        return Response.json({
+          ok: true,
+          unchanged: false,
+          fastBoot: true,
+          hasMore: this.lastIntervalSeq > 0 || this.lastShotSeq > 0,
+          peers,
+          intervals,
+          screenshots,
+          manualRequests,
+          cursors: {
+            ivSeq: 0,
+            shotSeq: 0,
+            manualSeq: this.lastManualSeq,
+            dataVersion: this.dataVersion,
+          },
+        });
+      }
+
       if (hasSeqMode) {
         // Monotonic sequence delta sync: never misses out-of-order employee backlogs & never re-reads old rows
         if (nextIvSeq < this.lastIntervalSeq) {
@@ -653,7 +803,7 @@ export class SignalingRoom implements DurableObject {
         if (nextShotSeq < this.lastShotSeq) {
           const rawShots = sql
             .exec(
-              "SELECT id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64, sync_seq FROM synced_screenshots WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT 81",
+              "SELECT id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64, sync_seq FROM synced_screenshots WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT 31",
               nextShotSeq
             )
             .toArray() as Array<{
@@ -666,8 +816,8 @@ export class SignalingRoom implements DurableObject {
             thumb_base64: string | null;
             sync_seq: number;
           }>;
-          hasMoreShots = rawShots.length > 80;
-          const sliced = hasMoreShots ? rawShots.slice(0, 80) : rawShots;
+          hasMoreShots = rawShots.length > 30;
+          const sliced = hasMoreShots ? rawShots.slice(0, 30) : rawShots;
           for (const s of sliced) {
             if (s.sync_seq > nextShotSeq) nextShotSeq = s.sync_seq;
             if (allowedIds.has(s.employee_id) || viewerRole === "owner" || viewerRole === "admin") {

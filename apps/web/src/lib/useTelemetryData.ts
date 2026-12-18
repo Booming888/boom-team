@@ -23,6 +23,8 @@ export interface TelemetryDataState {
   loading: boolean;
   intervals: StoredInterval[];
   screenshots: ScreenshotMeta[];
+  intervalsByEmployee: ReadonlyMap<string, StoredInterval[]>;
+  screenshotsByEmployee: ReadonlyMap<string, ScreenshotMeta[]>;
   manualRequests: ManualTimeRequest[];
   projects: Project[];
   tasks: TaskItem[];
@@ -30,10 +32,47 @@ export interface TelemetryDataState {
   watermarks: SyncWatermark[];
 }
 
+const EMPTY_INTERVALS_MAP: ReadonlyMap<string, StoredInterval[]> = new Map();
+const EMPTY_SCREENSHOTS_MAP: ReadonlyMap<string, ScreenshotMeta[]> = new Map();
+
+function buildIntervalsByEmployeeMap(
+  intervals: ReadonlyArray<StoredInterval>
+): ReadonlyMap<string, StoredInterval[]> {
+  const map = new Map<string, StoredInterval[]>();
+  for (let i = 0; i < intervals.length; i++) {
+    const iv = intervals[i]!;
+    const bucket = map.get(iv.employeeId);
+    if (bucket) {
+      bucket.push(iv);
+    } else {
+      map.set(iv.employeeId, [iv]);
+    }
+  }
+  return map;
+}
+
+function buildScreenshotsByEmployeeMap(
+  screenshots: ReadonlyArray<ScreenshotMeta>
+): ReadonlyMap<string, ScreenshotMeta[]> {
+  const map = new Map<string, ScreenshotMeta[]>();
+  for (let i = 0; i < screenshots.length; i++) {
+    const s = screenshots[i]!;
+    const bucket = map.get(s.employeeId);
+    if (bucket) {
+      bucket.push(s);
+    } else {
+      map.set(s.employeeId, [s]);
+    }
+  }
+  return map;
+}
+
 const INITIAL_TELEMETRY_STATE: TelemetryDataState = {
   loading: true,
   intervals: [],
   screenshots: [],
+  intervalsByEmployee: EMPTY_INTERVALS_MAP,
+  screenshotsByEmployee: EMPTY_SCREENSHOTS_MAP,
   manualRequests: [],
   projects: [],
   tasks: [],
@@ -90,10 +129,14 @@ function ensureDemoSnapshot(demoSandbox: DemoSandboxData, targetKey: string): vo
   loadedIvRange = { start: 0, end: Number.POSITIVE_INFINITY };
   loadedShotRange = { start: 0, end: Number.POSITIVE_INFINITY };
   inFlightSignature = "";
+  const ivCopy = [...demoSandbox.intervals];
+  const shotCopy = [...demoSandbox.screenshots];
   storeState = {
     loading: false,
-    intervals: [...demoSandbox.intervals],
-    screenshots: [...demoSandbox.screenshots],
+    intervals: ivCopy,
+    screenshots: shotCopy,
+    intervalsByEmployee: buildIntervalsByEmployeeMap(ivCopy),
+    screenshotsByEmployee: buildScreenshotsByEmployeeMap(shotCopy),
     manualRequests: [...demoSandbox.manualRequests],
     projects: [...demoSandbox.projects],
     tasks: [...demoSandbox.tasks],
@@ -196,6 +239,12 @@ function ensureRealSnapshot(targetKey: string, reqWindow: IndexedWindowRequest):
           loading: false,
           intervals,
           screenshots,
+          intervalsByEmployee: ivCovered
+            ? storeState.intervalsByEmployee
+            : buildIntervalsByEmployeeMap(intervals),
+          screenshotsByEmployee: shotCovered
+            ? storeState.screenshotsByEmployee
+            : buildScreenshotsByEmployeeMap(screenshots),
         };
         notifySubscribers();
         return;
@@ -226,6 +275,8 @@ function ensureRealSnapshot(targetKey: string, reqWindow: IndexedWindowRequest):
         loading: false,
         intervals,
         screenshots,
+        intervalsByEmployee: buildIntervalsByEmployeeMap(intervals),
+        screenshotsByEmployee: buildScreenshotsByEmployeeMap(screenshots),
         manualRequests,
         projects,
         tasks,
@@ -307,6 +358,8 @@ export function useTelemetryData(): TelemetryDataState {
       loading: false,
       intervals: demoSandbox.intervals,
       screenshots: demoSandbox.screenshots,
+      intervalsByEmployee: buildIntervalsByEmployeeMap(demoSandbox.intervals),
+      screenshotsByEmployee: buildScreenshotsByEmployeeMap(demoSandbox.screenshots),
       manualRequests: demoSandbox.manualRequests,
       projects: demoSandbox.projects,
       tasks: demoSandbox.tasks,

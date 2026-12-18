@@ -9,6 +9,7 @@ import {
 } from "@pulselite/protocol";
 import { commitBatchDeltaSync, commitDeltaSync, db, EmployeeDeltaBatch } from "./db";
 import { saveFullScreenshotToOpfs } from "./opfs";
+import { smartEdgeFetch } from "./orgApi";
 
 type Listeners = {
   onPeers?: (peers: PeerPresence[]) => void;
@@ -26,9 +27,9 @@ const ICE_CONFIG: RTCConfiguration = {
   iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
 };
 
-const EDGE_POLL_INTERVAL_MS = 60_000;
-const VISIBILITY_DEBOUNCE_MS = 10_000;
-const MAX_BACKOFF_MS = 300_000;
+const EDGE_POLL_INTERVAL_MS = 15_000;
+const VISIBILITY_DEBOUNCE_MS = 4_000;
+const MAX_BACKOFF_MS = 180_000;
 
 interface EdgeSyncCursor {
   ivSeq: number;
@@ -160,6 +161,8 @@ export class WebRTCSyncManager {
         }
       }
 
+      const useFastBootFirst = cursor.ivSeq === 0 && cursor.shotSeq === 0;
+
       while (hasMore && loops < 25) {
         loops += 1;
         hasMore = false;
@@ -170,9 +173,16 @@ export class WebRTCSyncManager {
           manualSeq: String(cursor.manualSeq),
           v: String(cursor.dataVersion),
         });
-        const res = await fetch(`${baseUrl}/api/org/live-sync?${qs.toString()}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        if (useFastBootFirst && loops === 1) {
+          qs.set("fast", "1");
+        }
+        const { res } = await smartEdgeFetch(
+          `/api/org/live-sync?${qs.toString()}`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+          },
+          baseUrl
+        );
         if (res.status === 429 || res.status >= 500) {
           this.backoffMs = Math.min(
             MAX_BACKOFF_MS,
@@ -268,7 +278,9 @@ export class WebRTCSyncManager {
           this.listeners.onDataCommitted?.();
         }
         if (hasMore) {
-          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          // Give mobile/iPad UI 120ms breathing room after fast-boot first paint before background history backfill
+          const yieldMs = useFastBootFirst && loops === 1 ? 120 : 0;
+          await new Promise<void>((resolve) => setTimeout(resolve, yieldMs));
         }
       }
 

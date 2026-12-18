@@ -44,14 +44,25 @@ function fromBase64Url(input: string): Uint8Array {
   return out;
 }
 
-async function importHmacKey(secret: string): Promise<CryptoKey> {
-  return crypto.subtle.importKey(
-    "raw",
-    textEncoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign", "verify"]
-  );
+const hmacKeyCache = new Map<string, Promise<CryptoKey>>();
+const verifiedJwtCache = new Map<string, { claims: JwtClaims; cachedUntilSec: number }>();
+
+function importHmacKey(secret: string): Promise<CryptoKey> {
+  let promise = hmacKeyCache.get(secret);
+  if (!promise) {
+    promise = crypto.subtle.importKey(
+      "raw",
+      textEncoder.encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign", "verify"]
+    );
+    if (hmacKeyCache.size > 32) {
+      hmacKeyCache.clear();
+    }
+    hmacKeyCache.set(secret, promise);
+  }
+  return promise;
 }
 
 function getSecret(env: Env): string {
@@ -82,12 +93,30 @@ export async function signJwt(
 }
 
 export async function verifyJwt(token: string, env: Env): Promise<JwtClaims | null> {
+  if (!token) return null;
+  let secret: string;
+  try {
+    secret = getSecret(env);
+  } catch {
+    return null;
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const cacheKey = `${secret.length}:${secret.slice(0, 8)}:${token}`;
+  const cached = verifiedJwtCache.get(cacheKey);
+  if (cached) {
+    if (now < cached.cachedUntilSec && cached.claims.exp >= now) {
+      return cached.claims;
+    }
+    verifiedJwtCache.delete(cacheKey);
+  }
+
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   const [headerB64, payloadB64, sigB64] = parts;
   const unsigned = `${headerB64}.${payloadB64}`;
   try {
-    const key = await importHmacKey(getSecret(env));
+    const key = await importHmacKey(secret);
     const sigBytes = fromBase64Url(sigB64);
     const sigBuffer = new ArrayBuffer(sigBytes.byteLength);
     new Uint8Array(sigBuffer).set(sigBytes);
@@ -99,8 +128,16 @@ export async function verifyJwt(token: string, env: Env): Promise<JwtClaims | nu
     );
     if (!valid) return null;
     const decoded = JSON.parse(textDecoder.decode(fromBase64Url(payloadB64))) as JwtClaims;
-    const now = Math.floor(Date.now() / 1000);
     if (!decoded.exp || decoded.exp < now) return null;
+
+    if (verifiedJwtCache.size >= 2000) {
+      const oldest = verifiedJwtCache.keys().next().value;
+      if (oldest !== undefined) verifiedJwtCache.delete(oldest);
+    }
+    verifiedJwtCache.set(cacheKey, {
+      claims: decoded,
+      cachedUntilSec: Math.min(decoded.exp, now + 60),
+    });
     return decoded;
   } catch {
     return null;

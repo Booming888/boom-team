@@ -9,16 +9,15 @@ import { WorkspaceProvider } from "@/lib/workspaceContext";
 
 const geistSans = Geist({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
   variable: "--font-geist-sans",
   display: "swap",
 });
 
 const geistMono = Geist_Mono({
   subsets: ["latin"],
-  weight: ["500", "600", "700"],
   variable: "--font-geist-mono",
   display: "swap",
+  preload: false,
 });
 
 export const viewport: Viewport = {

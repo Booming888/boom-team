@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowDown,
@@ -36,6 +37,7 @@ import {
   DEFAULT_CARD_PROPERTIES,
   EmployeePulseCard,
 } from "@/components/EmployeePulseCard";
+import { EmployeeQuickPeekDrawer } from "@/components/EmployeeQuickPeekDrawer";
 import { HelpTip } from "@/components/HelpTip";
 import { ScreenshotLightbox } from "@/components/ScreenshotLightbox";
 import { EmptyStateCard, KpiSkeletonGrid, TableSkeleton } from "@/components/StatePrimitives";
@@ -94,8 +96,21 @@ const LAYOUT_STORAGE_KEY = "boomteam_dash_layout_v2";
 const ROSTER_VIEW_STORAGE_KEY = "boomteam_roster_view_v1";
 const CARD_PROPS_STORAGE_KEY = "boomteam_card_props_v1";
 const CARD_DENSITY_STORAGE_KEY = "boomteam_card_density_v1";
+const DASH_KPI_CACHE_PREFIX = "boomteam_dash_kpi_v1:";
+
+interface CachedDashboardKpis {
+  prodSec: number;
+  meetSec: number;
+  idleSec: number;
+  unprodSec: number;
+  neutralSec: number;
+  totalSec: number;
+  teamProductivePct: number;
+  afterHoursSec: number;
+}
 
 export default function DashboardPage() {
+  const router = useRouter();
   const { tx } = useI18n();
   const { pushToast } = useToast();
   const {
@@ -119,7 +134,8 @@ export default function DashboardPage() {
   const {
     loading,
     intervals,
-    screenshots,
+    intervalsByEmployee,
+    screenshotsByEmployee,
     appRules,
     projects,
     watermarks: watermarkList,
@@ -130,6 +146,7 @@ export default function DashboardPage() {
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [layout, setLayout] = useState<WidgetPref[]>(DEFAULT_LAYOUT);
   const [previewShot, setPreviewShot] = useState<ScreenshotMeta | null>(null);
+  const [quickPeekEmpId, setQuickPeekEmpId] = useState<string | null>(null);
 
   // Roster interactive search, status filter, sort, Notion-style Card Properties, density, and persistent Cards [Default] / Table view
   const [rosterView, setRosterView] = useState<RosterViewMode>("cards");
@@ -167,6 +184,19 @@ export default function DashboardPage() {
       // Ignore storage error
     }
   }, []);
+
+  // Pre-warm core monitoring routes during browser idle time so tapping any employee or report opens in 0 ms
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      router.prefetch("/employee");
+      router.prefetch("/timeline");
+      router.prefetch("/timesheets");
+      router.prefetch("/screenshots");
+      router.prefetch("/team");
+      router.prefetch("/settings");
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [router]);
 
   useEffect(() => {
     if (!cardPropsOpen) return;
@@ -305,13 +335,46 @@ export default function DashboardPage() {
     ? computePeriodDelta(summary.totalTrackedSec, prevSummary.totalTrackedSec)
     : null;
 
-  const prodSec = summary.productiveSec + summary.manualSec;
-  const meetSec = summary.meetingSec;
-  const idleSec = summary.idleSec;
-  const unprodSec = summary.unproductiveSec;
-  const neutralSec = summary.neutralSec;
-  const totalSec = summary.totalTrackedSec;
-  const teamProductivePct = summary.productivityPct;
+  const kpiCacheKey = `${DASH_KPI_CACHE_PREFIX}${simulatorActive ? "demo" : session?.orgId || "local"}:${selectedEmployeeId}:${dateFrom}:${dateTo}:${calcScope}`;
+  const cachedKpis = useMemo<CachedDashboardKpis | null>(() => {
+    if (!loading || typeof sessionStorage === "undefined") return null;
+    try {
+      const raw = sessionStorage.getItem(kpiCacheKey);
+      return raw ? (JSON.parse(raw) as CachedDashboardKpis) : null;
+    } catch {
+      return null;
+    }
+  }, [loading, kpiCacheKey]);
+
+  useEffect(() => {
+    if (loading || typeof sessionStorage === "undefined") return;
+    try {
+      const snap: CachedDashboardKpis = {
+        prodSec: summary.productiveSec + summary.manualSec,
+        meetSec: summary.meetingSec,
+        idleSec: summary.idleSec,
+        unprodSec: summary.unproductiveSec,
+        neutralSec: summary.neutralSec,
+        totalSec: summary.totalTrackedSec,
+        teamProductivePct: summary.productivityPct,
+        afterHoursSec,
+      };
+      sessionStorage.setItem(kpiCacheKey, JSON.stringify(snap));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [loading, kpiCacheKey, summary, afterHoursSec]);
+
+  const useCachedWhileLoading = Boolean(loading && cachedKpis && summary.totalTrackedSec === 0);
+  const prodSec = useCachedWhileLoading ? cachedKpis!.prodSec : summary.productiveSec + summary.manualSec;
+  const meetSec = useCachedWhileLoading ? cachedKpis!.meetSec : summary.meetingSec;
+  const idleSec = useCachedWhileLoading ? cachedKpis!.idleSec : summary.idleSec;
+  const unprodSec = useCachedWhileLoading ? cachedKpis!.unprodSec : summary.unproductiveSec;
+  const neutralSec = useCachedWhileLoading ? cachedKpis!.neutralSec : summary.neutralSec;
+  const totalSec = useCachedWhileLoading ? cachedKpis!.totalSec : summary.totalTrackedSec;
+  const teamProductivePct = useCachedWhileLoading
+    ? cachedKpis!.teamProductivePct
+    : summary.productivityPct;
 
   const alerts = useMemo(
     () => computeProcrastinationAlerts(visibleMembers, filteredIntervals, workSchedule),
@@ -322,44 +385,8 @@ export default function DashboardPage() {
     [filteredIntervals, appRules]
   );
 
-  // Pre-compute historical per-employee analytics independently of livePeers, search, filter, or sort!
+  // Pre-compute historical per-employee analytics in O(1) per-employee Map lookups (decoupled from livePeers/search/filter/sort)
   const historicalByMemberId = useMemo(() => {
-    const intervalsByEmp = new Map<string, typeof intervals>();
-    for (let i = 0; i < intervals.length; i++) {
-      const iv = intervals[i];
-      if (!visibleIds.has(iv.employeeId)) continue;
-      const arr = intervalsByEmp.get(iv.employeeId);
-      if (arr) {
-        arr.push(iv);
-      } else {
-        intervalsByEmp.set(iv.employeeId, [iv]);
-      }
-    }
-
-    const rangeIntervalsByEmp = new Map<string, typeof filteredIntervals>();
-    for (let i = 0; i < filteredIntervals.length; i++) {
-      const iv = filteredIntervals[i];
-      const arr = rangeIntervalsByEmp.get(iv.employeeId);
-      if (arr) {
-        arr.push(iv);
-      } else {
-        rangeIntervalsByEmp.set(iv.employeeId, [iv]);
-      }
-    }
-
-    const shotsByEmp = new Map<string, ScreenshotMeta[]>();
-    for (let i = 0; i < screenshots.length; i++) {
-      const s = screenshots[i];
-      if (!visibleIds.has(s.employeeId)) continue;
-      if (!isInDateRange(s.capturedAt, dateFrom, dateTo, workSchedule.timezone)) continue;
-      const arr = shotsByEmp.get(s.employeeId);
-      if (arr) {
-        arr.push(s);
-      } else {
-        shotsByEmp.set(s.employeeId, [s]);
-      }
-    }
-
     const map = new Map<
       string,
       {
@@ -367,42 +394,46 @@ export default function DashboardPage() {
         productivityPct: number;
         holisticSnapshot: ReturnType<typeof buildEmployeeHolisticSnapshot>;
         latestScreenshot: ScreenshotMeta | null;
+        recentScreenshots: ScreenshotMeta[];
         screenshotCount: number;
       }
     >();
 
     for (const m of visibleMembers) {
-      const empRangeIntervals = rangeIntervalsByEmp.get(m.id) ?? [];
-      const empSummary = summarizeIntervals(empRangeIntervals, workSchedule);
+      const empAllIntervals = intervalsByEmployee.get(m.id) ?? [];
       const holisticSnapshot = buildEmployeeHolisticSnapshot(
-        intervalsByEmp.get(m.id) ?? [],
+        empAllIntervals,
         dateTo,
         dateFrom,
         dateTo,
         workSchedule
       );
-      const empShots = shotsByEmp.get(m.id) ?? [];
+      const rawEmpShots = screenshotsByEmployee.get(m.id) ?? [];
+      const empShots: ScreenshotMeta[] = [];
       let latestScreenshot: ScreenshotMeta | null = null;
-      for (let i = 0; i < empShots.length; i++) {
-        if (!latestScreenshot || empShots[i].capturedAt > latestScreenshot.capturedAt) {
-          latestScreenshot = empShots[i];
+      for (let i = 0; i < rawEmpShots.length; i++) {
+        const s = rawEmpShots[i]!;
+        if (!isInDateRange(s.capturedAt, dateFrom, dateTo, workSchedule.timezone)) continue;
+        empShots.push(s);
+        if (!latestScreenshot || s.capturedAt > latestScreenshot.capturedAt) {
+          latestScreenshot = s;
         }
       }
+      empShots.sort((a, b) => b.capturedAt - a.capturedAt);
       map.set(m.id, {
-        empTotalTrackedSec: empSummary.totalTrackedSec,
-        productivityPct: empSummary.productivityPct,
+        empTotalTrackedSec: holisticSnapshot.rangeTotalSec,
+        productivityPct: holisticSnapshot.utilizationPct,
         holisticSnapshot,
         latestScreenshot,
+        recentScreenshots: empShots.slice(0, 6),
         screenshotCount: empShots.length,
       });
     }
     return map;
   }, [
-    intervals,
-    screenshots,
-    visibleIds,
+    intervalsByEmployee,
+    screenshotsByEmployee,
     visibleMembers,
-    filteredIntervals,
     dateFrom,
     dateTo,
     workSchedule,
@@ -410,6 +441,10 @@ export default function DashboardPage() {
 
   const handleInspectScreenshot = useCallback((shot: ScreenshotMeta) => {
     setPreviewShot(shot);
+  }, []);
+
+  const handleQuickPeek = useCallback((memberId: string) => {
+    setQuickPeekEmpId(memberId);
   }, []);
 
   const handleCopyPairLink = useCallback(
@@ -502,6 +537,40 @@ export default function DashboardPage() {
     sortCol,
     sortDir,
   ]);
+
+  const quickPeekIdx = useMemo(
+    () => (quickPeekEmpId ? rosterRows.findIndex((r) => r.member.id === quickPeekEmpId) : -1),
+    [quickPeekEmpId, rosterRows]
+  );
+  const quickPeekItem = useMemo(() => {
+    if (quickPeekIdx < 0) return null;
+    const row = rosterRows[quickPeekIdx];
+    if (!row) return null;
+    const hist = historicalByMemberId.get(row.member.id);
+    return {
+      ...row,
+      recentScreenshots: hist?.recentScreenshots ?? [],
+    };
+  }, [quickPeekIdx, rosterRows, historicalByMemberId]);
+
+  const handleQuickPeekPrev = useCallback(() => {
+    if (rosterRows.length < 2 || quickPeekIdx < 0) return;
+    const prevIdx = (quickPeekIdx - 1 + rosterRows.length) % rosterRows.length;
+    setQuickPeekEmpId(rosterRows[prevIdx]!.member.id);
+  }, [rosterRows, quickPeekIdx]);
+
+  const handleQuickPeekNext = useCallback(() => {
+    if (rosterRows.length < 2 || quickPeekIdx < 0) return;
+    const nextIdx = (quickPeekIdx + 1) % rosterRows.length;
+    setQuickPeekEmpId(rosterRows[nextIdx]!.member.id);
+  }, [rosterRows, quickPeekIdx]);
+
+  const handleQuickPeekIntervalReport = useCallback(
+    (memberId: string) => {
+      openAiSummaryChat({ employeeId: memberId, horizon: "daily", autoSend: true });
+    },
+    [openAiSummaryChat]
+  );
 
   function toggleSort(col: SortCol) {
     if (sortCol === col) {
@@ -776,7 +845,7 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {loading ? (
+          {loading && visibleMembers.length === 0 ? (
             <div className="space-y-5">
               <KpiSkeletonGrid count={4} />
               <TableSkeleton rows={5} cols={6} />
@@ -1331,6 +1400,7 @@ export default function DashboardPage() {
                               copiedEmpId={copiedEmpId === m.id ? copiedEmpId : ""}
                               onInspectScreenshot={handleInspectScreenshot}
                               onCopyPairLink={handleCopyPairLink}
+                              onQuickPeek={handleQuickPeek}
                             />
                           );
                         }
@@ -1397,29 +1467,47 @@ export default function DashboardPage() {
                                 : "";
 
                               return (
-                                <tr key={m.id} className="hover:bg-[#F3F4F6]/60 transition-colors">
+                                <tr
+                                  key={m.id}
+                                  onClick={(e) => {
+                                    const target = e.target as HTMLElement | null;
+                                    if (target?.closest("a, button")) return;
+                                    handleQuickPeek(m.id);
+                                  }}
+                                  className="cursor-pointer hover:bg-[#F3F4F6]/60 transition-colors"
+                                >
                                   <td className="px-5 py-3.5">
-                                    <Link
-                                      href={`/employee?id=${encodeURIComponent(m.id)}`}
-                                      className="flex items-center gap-3 group"
-                                    >
-                                      <div className="w-8 h-8 rounded-full bg-[#09090B] text-[#FF6600] font-bold text-xs grid place-items-center shrink-0">
-                                        {m.displayName.slice(0, 2).toUpperCase()}
-                                      </div>
-                                      <div>
-                                        <div className="font-semibold text-[#09090B] group-hover:text-[#FF6600] group-hover:underline">
-                                          {m.displayName}{" "}
-                                          {m.employeeCode && (
-                                            <span className="ml-1 px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 font-mono text-[10px]">
-                                              {m.employeeCode}
-                                            </span>
-                                          )}
+                                    <div className="flex items-center justify-between gap-2">
+                                      <Link
+                                        href={`/employee?id=${encodeURIComponent(m.id)}`}
+                                        prefetch
+                                        className="flex items-center gap-3 group"
+                                      >
+                                        <div className="w-8 h-8 rounded-full bg-[#09090B] text-[#FF6600] font-bold text-xs grid place-items-center shrink-0">
+                                          {m.displayName.slice(0, 2).toUpperCase()}
                                         </div>
-                                        <div className="text-xs text-zinc-500">
-                                          {m.teamId} · {m.role} · <span className="text-[#FF6600]">{tx("View Details", "查看详情", "查看詳情")}</span>
+                                        <div>
+                                          <div className="font-semibold text-[#09090B] group-hover:text-[#FF6600] group-hover:underline">
+                                            {m.displayName}{" "}
+                                            {m.employeeCode && (
+                                              <span className="ml-1 px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 font-mono text-[10px]">
+                                                {m.employeeCode}
+                                              </span>
+                                            )}
+                                          </div>
+                                          <div className="text-xs text-zinc-500">
+                                            {m.teamId} · {m.role} · <span className="text-[#FF6600]">{tx("Full Profile", "完整档案", "完整檔案")}</span>
+                                          </div>
                                         </div>
-                                      </div>
-                                    </Link>
+                                      </Link>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleQuickPeek(m.id)}
+                                        className="px-2 py-1 rounded-md border border-[#E5E7EB] bg-white text-[11px] font-bold text-[#111111] hover:border-[#FF4D00] hover:text-[#FF4D00] shrink-0"
+                                      >
+                                        {tx("Quick View", "秒开预览", "秒開預覽")}
+                                      </button>
+                                    </div>
                                   </td>
                                   <td className="px-5 py-3.5">
                                     <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${badgeCls}`}>
@@ -1534,6 +1622,20 @@ export default function DashboardPage() {
           onAdded={refreshVault}
         />
       )}
+
+      <EmployeeQuickPeekDrawer
+        item={quickPeekItem}
+        currentIndex={Math.max(0, quickPeekIdx)}
+        totalCount={rosterRows.length}
+        timeZone={workSchedule.timezone}
+        workStart={workSchedule.workStart}
+        workEnd={workSchedule.workEnd}
+        onClose={() => setQuickPeekEmpId(null)}
+        onPrev={handleQuickPeekPrev}
+        onNext={handleQuickPeekNext}
+        onInspectScreenshot={handleInspectScreenshot}
+        onOpenIntervalReport={handleQuickPeekIntervalReport}
+      />
 
       <ScreenshotLightbox
         screenshot={previewShot}

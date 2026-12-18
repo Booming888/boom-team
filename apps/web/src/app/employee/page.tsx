@@ -84,7 +84,11 @@ function EmployeeProfileContent() {
     bumpDemoVersion,
   } = useWorkspace();
   const livePeers = useLivePeers();
-  const { loading, intervals: allIntervals, screenshots: allShots } = useTelemetryData();
+  const {
+    loading,
+    intervalsByEmployee,
+    screenshotsByEmployee,
+  } = useTelemetryData();
 
   const requestedId = searchParams.get("id") || "";
   const member =
@@ -163,14 +167,11 @@ function EmployeeProfileContent() {
 
   const empIntervalsAll24h = useMemo(() => {
     if (!member) return [];
-    return allIntervals
-      .filter(
-        (iv) =>
-          iv.employeeId === member.id &&
-          isInDateRange(iv.startedAt, dateFrom, dateTo, workSchedule.timezone)
-      )
+    const memberIntervals = intervalsByEmployee.get(member.id) ?? [];
+    return memberIntervals
+      .filter((iv) => isInDateRange(iv.startedAt, dateFrom, dateTo, workSchedule.timezone))
       .sort((a, b) => b.startedAt - a.startedAt);
-  }, [allIntervals, member, dateFrom, dateTo, workSchedule.timezone]);
+  }, [intervalsByEmployee, member, dateFrom, dateTo, workSchedule.timezone]);
 
   const empIntervals = useMemo(() => {
     if (workSchedule.scope === "working_hours") {
@@ -183,14 +184,11 @@ function EmployeeProfileContent() {
 
   const empShots = useMemo(() => {
     if (!member) return [];
-    return allShots
-      .filter(
-        (s) =>
-          s.employeeId === member.id &&
-          isInDateRange(s.capturedAt, dateFrom, dateTo, workSchedule.timezone)
-      )
+    const memberShots = screenshotsByEmployee.get(member.id) ?? [];
+    return memberShots
+      .filter((s) => isInDateRange(s.capturedAt, dateFrom, dateTo, workSchedule.timezone))
       .sort((a, b) => b.capturedAt - a.capturedAt);
-  }, [allShots, member, dateFrom, dateTo, workSchedule.timezone]);
+  }, [screenshotsByEmployee, member, dateFrom, dateTo, workSchedule.timezone]);
 
   // Aggregate KPI metrics across selected range via centralized exact analytics engine
   const metrics = useMemo(() => {
@@ -467,7 +465,7 @@ ${JSON.stringify(payload, null, 2)}`;
     setTimeout(() => setCopiedPrompt(false), 2500);
   }
 
-  if (loading) {
+  if (loading && !member) {
     return (
       <div className="space-y-5">
         <KpiSkeletonGrid count={4} />

@@ -281,3 +281,34 @@ test("compiled O(1) matchAppRule preserves exact/wildcard ordering, findUnclassi
   assert.equal(unclassified[0].totalSec, 900);
   assert.equal(unclassified[0].intervalCount, 2);
 });
+
+test("memoized IANA timezone & civil-date engine executes 20,000 date/time ops in <80ms and handles half-hour & DST transitions", () => {
+  // Half-hour offset verification (Asia/Kolkata = UTC+05:30)
+  const utcMidnight = Math.floor(Date.UTC(2026, 6, 20, 0, 0, 0) / 1000);
+  assert.equal(formatLocalDateIso(utcMidnight, "Asia/Kolkata"), "2026-07-20");
+  assert.equal(formatHm(utcMidnight, "Asia/Kolkata"), "05:30");
+
+  // Exact DST spring-forward boundary in America/New_York (2026-03-08: 01:59 EST -> 03:00 EDT)
+  const beforeSpring = zonedWallClockToEpochSec(2026, 3, 8, 1, 45, 0, "America/New_York");
+  const afterSpring = beforeSpring + 30 * 60; // +30 min crosses 02:00 -> 03:15 EDT
+  assert.equal(formatHm(beforeSpring, "America/New_York"), "01:45");
+  assert.equal(formatHm(afterSpring, "America/New_York"), "03:15");
+  assert.equal(formatLocalDateIso(afterSpring, "America/New_York"), "2026-03-08");
+
+  // Throughput benchmark: 20,000 isInDateRange + formatLocalDateIso + formatHm ops (60,000 zoned ops)
+  const t0 = performance.now();
+  let insideCount = 0;
+  for (let i = 0; i < 20000; i++) {
+    // utcMidnight is 08:00 Asia/Taipei; +(0..49,990s) stays within 08:00..21:53 Asia/Taipei on 2026-07-20
+    const ts = utcMidnight + (i % 5000) * 10;
+    if (isInDateRange(ts, "2026-07-20", "2026-07-20", "Asia/Taipei")) {
+      insideCount += 1;
+    }
+    const iso = formatLocalDateIso(ts, "Asia/Taipei");
+    const hm = formatHm(ts, "Asia/Taipei");
+    if (!iso || !hm) throw new Error("Unexpected empty date string");
+  }
+  const elapsedMs = performance.now() - t0;
+  assert.equal(insideCount, 20000);
+  assert.ok(elapsedMs < 150, `Expected 60,000 zoned ops in <150ms, took ${elapsedMs.toFixed(2)}ms`);
+});

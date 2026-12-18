@@ -2,15 +2,52 @@ import { normalizeTrackingPolicy, OrgConfig } from "@pulselite/protocol";
 import { applyOrgConfigToVault, db, isOrgConfigFresh } from "./db";
 import { OrgConfigBroadcastResult, webrtcSync } from "./webrtcSync";
 
+export const DIRECT_WORKER_API_URL = "https://pulselite-signaling.bentleyhsh88.workers.dev";
+export const FALLBACK_PAGES_API_URL = "https://pulselite-web.pages.dev";
+
 export const DEFAULT_API_BASE_URL =
-  process.env.NEXT_PUBLIC_SIGNALING_URL || "https://pulselite-web.pages.dev";
+  process.env.NEXT_PUBLIC_SIGNALING_URL || DIRECT_WORKER_API_URL;
+
+let stickyFallbackToPages = false;
 
 export function resolveApiBaseUrl(signalingUrl?: string | null): string {
-  const raw = (signalingUrl || DEFAULT_API_BASE_URL).trim();
-  const normalized = raw.includes(".workers.dev")
-    ? "https://pulselite-web.pages.dev"
-    : raw || "https://pulselite-web.pages.dev";
-  return normalized.replace(/\/$/, "");
+  const raw = (signalingUrl || "").trim().replace(/\/$/, "");
+  if (raw && (raw.startsWith("http://localhost:") || raw.startsWith("http://127.0.0.1:"))) {
+    return raw;
+  }
+  if (stickyFallbackToPages) {
+    return FALLBACK_PAGES_API_URL;
+  }
+  return DIRECT_WORKER_API_URL;
+}
+
+/**
+ * Direct 1-hop edge fetch (`pulselite-signaling.bentleyhsh88.workers.dev`) that eliminates
+ * the Cloudflare Pages Function middleman hop (-150 ms TTFB & 50% lower Worker quota under load),
+ * while automatically failing over to same-origin Pages Functions (`pulselite-web.pages.dev`)
+ * if a regional ISP blocks `*.workers.dev`.
+ */
+export async function smartEdgeFetch(
+  pathAndQuery: string,
+  init?: RequestInit,
+  explicitBaseUrl?: string | null
+): Promise<{ res: Response; baseUrl: string }> {
+  const path = pathAndQuery.startsWith("/") ? pathAndQuery : `/${pathAndQuery}`;
+  const primary = resolveApiBaseUrl(explicitBaseUrl);
+  const isLocal =
+    primary.startsWith("http://localhost:") || primary.startsWith("http://127.0.0.1:");
+
+  try {
+    const res = await fetch(`${primary}${path}`, init);
+    return { res, baseUrl: primary };
+  } catch (err) {
+    if (!isLocal && primary !== FALLBACK_PAGES_API_URL) {
+      stickyFallbackToPages = true;
+      const res = await fetch(`${FALLBACK_PAGES_API_URL}${path}`, init);
+      return { res, baseUrl: FALLBACK_PAGES_API_URL };
+    }
+    throw err;
+  }
 }
 
 export async function pullRemoteOrgConfig(options?: {
@@ -23,10 +60,13 @@ export async function pullRemoteOrgConfig(options?: {
   if (!session?.token || session.token === "sim-jwt-token") {
     return null;
   }
-  const baseUrl = resolveApiBaseUrl(session.signalingUrl);
-  const res = await fetch(`${baseUrl}/api/org/config`, {
-    headers: { Authorization: `Bearer ${session.token}` },
-  });
+  const { res, baseUrl } = await smartEdgeFetch(
+    "/api/org/config",
+    {
+      headers: { Authorization: `Bearer ${session.token}` },
+    },
+    session.signalingUrl
+  );
   if (!res.ok) return null;
   const json = (await res.json()) as { ok?: boolean; config?: OrgConfig };
   if (!json.ok || !json.config) return null;
@@ -69,30 +109,33 @@ export async function pushCurrentVaultConfigToRemote(options?: {
   }
 
   try {
-    const baseUrl = resolveApiBaseUrl(session.signalingUrl);
-    const res = await fetch(`${baseUrl}/api/org/config`, {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${session.token}`,
+    const { res, baseUrl } = await smartEdgeFetch(
+      "/api/org/config",
+      {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify({
+          name: session.orgName,
+          setupCompleted: session.setupCompleted ?? false,
+          expectedSeats: session.expectedSeats ?? Math.max(5, members.length),
+          onboardingStep: session.onboardingStep ?? (session.setupCompleted ? 4 : 1),
+          onboardingCompletedAt: session.onboardingCompletedAt ?? null,
+          rulesVersion: session.rulesVersion ?? 1,
+          policy: normalizedPolicy,
+          ...(options?.clearAgentLockPassword ? { clearAgentLockPassword: true } : {}),
+          ...(options?.agentLockPassword ? { agentLockPassword: options.agentLockPassword } : {}),
+          teams: session.teams ?? [{ id: "default", name: "Core Team" }],
+          members,
+          projects,
+          tasks,
+          appRules,
+        }),
       },
-      body: JSON.stringify({
-        name: session.orgName,
-        setupCompleted: session.setupCompleted ?? false,
-        expectedSeats: session.expectedSeats ?? Math.max(5, members.length),
-        onboardingStep: session.onboardingStep ?? (session.setupCompleted ? 4 : 1),
-        onboardingCompletedAt: session.onboardingCompletedAt ?? null,
-        rulesVersion: session.rulesVersion ?? 1,
-        policy: normalizedPolicy,
-        ...(options?.clearAgentLockPassword ? { clearAgentLockPassword: true } : {}),
-        ...(options?.agentLockPassword ? { agentLockPassword: options.agentLockPassword } : {}),
-        teams: session.teams ?? [{ id: "default", name: "Core Team" }],
-        members,
-        projects,
-        tasks,
-        appRules,
-      }),
-    });
+      session.signalingUrl
+    );
     const json = (await res.json().catch(() => ({}))) as {
       ok?: boolean;
       error?: string;

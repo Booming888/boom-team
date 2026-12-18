@@ -1017,7 +1017,7 @@ export async function handleOrgRoutes(
       role: claims.role,
       teamId: claims.teamId,
     });
-    for (const key of ["ivSeq", "shotSeq", "manualSeq", "v"]) {
+    for (const key of ["ivSeq", "shotSeq", "manualSeq", "v", "fast"]) {
       const val = url.searchParams.get(key);
       if (val !== null) doParams.set(key, val);
     }
@@ -1030,7 +1030,7 @@ export async function handleOrgRoutes(
         if (doResp.ok) {
           const doJson = (await doResp.json().catch(() => null)) as Record<string, unknown> | null;
           if (doJson && doJson.ok) {
-            if (doJson.unchanged === true) {
+            if (doJson.unchanged === true || url.searchParams.get("fast") === "1") {
               return respond(doJson);
             }
             const merged = await mergeAndMirrorHealthyDoLiveSync(env, claims.orgId, doJson);

@@ -162,6 +162,13 @@ export const GLOBAL_PHRASE_CATALOG: Readonly<Record<string, GlobalFiveTuple>> = 
   "Free Local AI Summary": ["Resumen IA local gratuito", "Résumé IA local gratuit", "無料ローカル AI 要約", "สรุป AI ในเครื่องฟรี", "Tóm tắt AI cục bộ miễn phí"],
   "Search": ["Buscar", "Rechercher", "検索", "ค้นหา", "Tìm kiếm"],
   "Quick Search": ["Búsqueda rápida", "Recherche rapide", "クイック検索", "ค้นหาด่วน", "Tìm kiếm nhanh"],
+  "Quick View": ["Vista rápida", "Aperçu rapide", "即座にプレビュー", "ดูด่วนทันที", "Xem nhanh"],
+  "Active Now": ["Activo ahora", "Actif maintenant", "稼働中", "กำลังทำงาน", "Đang làm việc"],
+  "Live Workstation Activity": ["Actividad en vivo", "Activité du poste en direct", "現在のリアルタイム画面", "หน้าต่างที่ใช้งานล่าสุด", "Hoạt động máy tính trực tiếp"],
+  "Recent Screen Proofs": ["Capturas recientes", "Captures d'écran récentes", "最新の画面証跡", "ภาพหน้าจอล่าสุด", "Ảnh chụp màn hình gần đây"],
+  "Interval Summary": ["Resumen por intervalo", "Résumé par créneau", "時間帯レポート", "สรุปตามช่วงเวลา", "Tóm tắt khung giờ"],
+  "Full Audit & Evidence Log": ["Auditoría y registro completo", "Audit complet et preuves", "詳細ログと全証跡を開く", "ดูบันทึกหลักฐานฉบับเต็ม", "Nhật ký kiểm tra & bằng chứng"],
+  "Full Profile": ["Perfil completo", "Profil complet", "詳細プロフィール", "โปรไฟล์ฉบับเต็ม", "Hồ sơ chi tiết"],
   "Notifications": ["Notificaciones", "Notifications", "通知・アラート", "การแจ้งเตือน", "Thông báo"],
   "Attention Needed": ["Atención requerida", "Attention requise", "要確認アラート", "รายการที่ต้องตรวจสอบ", "Cần chú ý"],
   "All clear — no alerts or pending approvals.": [
