@@ -78,9 +78,6 @@ const TRAY_PHRASES: Readonly<Record<string, GlobalFive>> = {
   "Synced": ["Sincr.", "Synchro", "同期済", "ซิงก์แล้ว", "Đã đồng bộ"],
   "Ready": ["Listo", "Prêt", "待機中", "พร้อม", "Sẵn sàng"],
   "Up to date": ["Actualizado", "À jour", "最新版です", "เป็นเวอร์ชันล่าสุด", "Đã mới nhất"],
-  "Re-Pair": ["Revincular", "Réappairer", "再ペアリング", "จับคู่ใหม่", "Ghép nối lại"],
-  "Manager Password Required to Re-Pair": ["Contraseña requerida para revincular", "Mot de passe requis pour réappairer", "再ペアリングには管理者パスワードが必要です", "ต้องใช้รหัสผู้ดูแลเพื่อจับคู่ใหม่", "Cần mật khẩu quản lý để ghép nối lại"],
-  "Unlock & Re-Pair": ["Desbloquear y revincular", "Déverrouiller et réappairer", "認証して再ペアリング", "ปลดล็อกและจับคู่ใหม่", "Mở khóa & Ghép nối lại"],
 };
 
 interface AgentSnapshot {
@@ -118,21 +115,25 @@ function fmtHms(sec: number): string {
   return [h, m, r].map((v) => String(v).padStart(2, "0")).join(":");
 }
 
-function TrayBrandMark() {
+/**
+ * Official CAD-exact BOOM TEAM Modular BT Symbol (#FF4D00 BOOM Orange + #111111 / #FFFFFF).
+ */
+function TrayModularBtMark({ isDark }: { isDark: boolean }) {
+  const btFill = isDark ? "#FFFFFF" : "#111111";
   return (
-    <svg width="26" height="26" viewBox="0 0 256 256" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
-      <rect x="6" y="6" width="244" height="244" rx="54" fill="#0B0D13" />
-      <rect x="9" y="9" width="238" height="238" rx="51" stroke="#FFFFFF" strokeOpacity="0.2" strokeWidth="5" />
-      <path fill="#FFFFFF" fillRule="evenodd" clipRule="evenodd" d="M32 46H59.5C66.4 46 71.5 51.1 71.5 58V67C71.5 72.2 68.4 76.2 63.8 78.2C69.4 80.1 73 84.8 73 91V103.5C73 110.4 67.6 116 60.5 116H32V46ZM43 55.5V74H57.5C60.2 74 61.5 72.5 61.5 69.8V59.8C61.5 57.1 60.2 55.5 57.5 55.5H43ZM43 83.5V106.5H59C61.8 106.5 63 104.9 63 102V88C63 85.1 61.8 83.5 59 83.5H43Z" />
-      <path fill="#FFFFFF" fillRule="evenodd" clipRule="evenodd" d="M94.5 46H110.5C117.4 46 123 51.6 123 58.5V103.5C123 110.4 117.4 116 110.5 116H94.5C87.6 116 82 110.4 82 103.5V58.5C82 51.6 87.6 46 94.5 46ZM93 58.5V103.5C93 104.9 94.1 106 95.5 106H109.5C110.9 106 112 104.9 112 103.5V58.5C112 57.1 110.9 56 109.5 56H95.5C94.1 56 93 57.1 93 58.5Z" />
-      <path fill="#FFFFFF" fillRule="evenodd" clipRule="evenodd" d="M145.5 46H161.5C168.4 46 174 51.6 174 58.5V103.5C174 110.4 168.4 116 161.5 116H145.5C138.6 116 133 110.4 133 103.5V58.5C133 51.6 138.6 46 145.5 46ZM144 58.5V103.5C144 104.9 145.1 106 146.5 106H160.5C161.9 106 163 104.9 163 103.5V58.5C163 57.1 161.9 56 160.5 56H146.5C145.1 56 144 57.1 144 58.5Z" />
-      <path fill="#FFFFFF" d="M183 46H193.2L203.5 78.5L213.8 46H224V116H214.2V71.5L207.4 98H199.6L192.8 71.5V116H183V46Z" />
-      <path fill="#FF6600" d="M32 132H73V142.5H58V202H47V142.5H32V132Z" />
-      <path fill="#FF6600" d="M82 132H123V142H93V161.5H118V171.5H93V192H123V202H82V132Z" />
-      <path fill="#FF6600" fillRule="evenodd" clipRule="evenodd" d="M147.8 132H159.2L174 202H163L160.2 186.5H146.8L144 202H133L147.8 132ZM148.6 176.5H158.4L153.5 148.5L148.6 176.5Z" />
-      <path fill="#FF6600" d="M183 132H193.2L203.5 164.5L213.8 132H224V202H214.2V157.5L207.4 184H199.6L192.8 157.5V202H183V132Z" />
-      <rect x="32" y="218" width="134" height="7" rx="3.5" fill="#FF6600" />
-      <rect x="176" y="218" width="48" height="7" rx="3.5" fill="#FFFFFF" fillOpacity="0.55" />
+    <svg width="24" height="24" viewBox="0 0 256 256" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <path
+        d="M 42 44 L 92 44 C 100.8 44 108 51.2 108 60 L 108 82 C 108 100.8 92.8 116 74 116 L 42 116 C 29.8 116 20 106.2 20 94 L 20 66 C 20 53.8 29.8 44 42 44 Z"
+        fill="#FF4D00"
+      />
+      <path
+        d="M 138 44 L 200 44 C 219.9 44 236 60.1 236 80 C 236 99.9 219.9 116 200 116 L 154 116 C 126.5 116 108 134.5 108 162 L 108 194 C 108 203.9 99.9 212 90 212 L 40 212 C 28.9 212 20 203.1 20 192 L 20 166 C 20 147.2 35.2 132 54 132 L 78 132 C 105.5 132 124 113.5 124 86 L 124 58 C 124 50.3 130.3 44 138 44 Z"
+        fill={btFill}
+      />
+      <path
+        d="M 160 132 L 196 132 C 218.1 132 236 149.9 236 172 C 236 194.1 218.1 212 196 212 L 138 212 C 131.4 212 126 206.6 126 200 L 126 166 C 126 147.2 141.2 132 160 132 Z"
+        fill={btFill}
+      />
     </svg>
   );
 }
@@ -177,7 +178,7 @@ function TrayApp() {
   const [manualStart, setManualStart] = useState("12:30");
   const [manualEnd, setManualEnd] = useState("13:00");
   const [manualReason, setManualReason] = useState("");
-  const [unlockAction, setUnlockAction] = useState<"pause" | "quit" | "repair" | null>(null);
+  const [unlockAction, setUnlockAction] = useState<"pause" | "quit" | null>(null);
   const [unlockInput, setUnlockInput] = useState("");
   const [unlockErr, setUnlockErr] = useState("");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -246,18 +247,14 @@ function TrayApp() {
   useEffect(() => {
     void refresh();
     const t = setInterval(() => void refresh(), 1000);
-    const unlistenQuit = listen("boomteam://unlock-quit", () => {
+    const unlistenPromise = listen("boomteam://unlock-quit", () => {
       setUnlockAction("quit");
       setUnlockInput("");
       setUnlockErr("");
     });
-    const unlistenRepair = listen("boomteam://re-pair", () => {
-      void requestRepairWorkstation();
-    });
     return () => {
       clearInterval(t);
-      void unlistenQuit.then((fn) => fn());
-      void unlistenRepair.then((fn) => fn());
+      void unlistenPromise.then((fn) => fn());
     };
   }, []);
 
@@ -371,23 +368,6 @@ function TrayApp() {
     }
   }
 
-  async function requestRepairWorkstation() {
-    try {
-      await invoke("unpair_workstation", { password: null });
-      setPairSuccessMsg("");
-      setErr("");
-      await refresh();
-    } catch (e) {
-      if (String(e).includes("LOCKED_PASSWORD_REQUIRED")) {
-        setUnlockAction("repair");
-        setUnlockInput("");
-        setUnlockErr("");
-      } else {
-        setErr(String(e));
-      }
-    }
-  }
-
   async function handleUnlockSubmit(e: React.FormEvent) {
     e.preventDefault();
     setUnlockErr("");
@@ -397,13 +377,6 @@ function TrayApp() {
         await invoke("toggle_pause", { password: unlockInput });
         setUnlockAction(null);
         setUnlockInput("");
-        await refresh();
-      } else if (unlockAction === "repair") {
-        await invoke("unpair_workstation", { password: unlockInput });
-        setUnlockAction(null);
-        setUnlockInput("");
-        setPairSuccessMsg("");
-        setErr("");
         await refresh();
       } else if (unlockAction === "quit") {
         await invoke("quit_with_password", { password: unlockInput });
@@ -440,27 +413,31 @@ function TrayApp() {
     await refresh();
   }
 
+  // Official BOOM TEAM Design Tokens (Modular Intelligence v1.0)
   const palette = isDark
     ? {
-        bg: "#0D0F15",
-        card: "#161923",
-        border: "#262B3A",
-        ink: "#F4F4F5",
-        muted: "#A1A1AA",
-        inputBg: "#181C27",
-        glassBg: "rgba(255, 255, 255, 0.08)",
-        glassBorder: "rgba(255, 255, 255, 0.16)",
+        bg: "#111111",
+        panel: "#181818",
+        elevated: "#202020",
+        border: "#303030",
+        ink: "#FFFFFF",
+        muted: "#A3A3A3",
+        glassBg: "rgba(32, 32, 32, 0.78)",
+        glassBorder: "rgba(255, 255, 255, 0.14)",
       }
     : {
         bg: "#FFFFFF",
-        card: "#F8F9FC",
-        border: "#E4E4E7",
-        ink: "#09090B",
-        muted: "#71717A",
-        inputBg: "#FFFFFF",
-        glassBg: "rgba(248, 249, 252, 0.78)",
-        glassBorder: "rgba(9, 9, 11, 0.12)",
+        panel: "#F7F7F5",
+        elevated: "#FFFFFF",
+        border: "#EAEAEA",
+        ink: "#111111",
+        muted: "#737373",
+        glassBg: "rgba(247, 247, 245, 0.85)",
+        glassBorder: "rgba(17, 17, 17, 0.10)",
       };
+
+  const fontSans = "'Geist', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  const fontMono = "'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace";
 
   if (!snap) {
     return (
@@ -472,6 +449,7 @@ function TrayApp() {
           boxSizing: "border-box",
           background: palette.bg,
           color: palette.muted,
+          fontFamily: fontSans,
           fontSize: 13,
         }}
       >
@@ -483,31 +461,33 @@ function TrayApp() {
   const pillColor =
     snap.state === "paused"
       ? {
-          bg: isDark ? "rgba(245, 158, 11, 0.18)" : "#FEF3C7",
-          fg: isDark ? "#FCD34D" : "#B45309",
+          bg: isDark ? "rgba(242, 169, 0, 0.18)" : "#FEF3C7",
+          fg: isDark ? "#FCD34D" : "#92400E",
           text: tx("Paused", "暂停休息", "暫停休息"),
         }
       : snap.state === "offline"
         ? {
-            bg: isDark ? "#1E2230" : "#F1F5F9",
-            fg: isDark ? "#A1A1AA" : "#475569",
+            bg: isDark ? "#202020" : "#F7F7F5",
+            fg: palette.muted,
             text: tx("Offline", "已离线", "已離線"),
           }
         : {
-            bg: isDark ? "rgba(34, 197, 94, 0.18)" : "#DCFCE7",
-            fg: isDark ? "#4ADE80" : "#15803D",
+            bg: isDark ? "rgba(22, 163, 106, 0.18)" : "#DCFCE7",
+            fg: isDark ? "#34D399" : "#16A36A",
             text: tx("Tracking", "工作中", "工作中"),
           };
 
   const vaultMb = (snap.vaultBytes / (1024 * 1024)).toFixed(1);
   const availTasks = snap.tasks.filter((t) => !snap.selectedProjectId || t.projectId === snap.selectedProjectId);
   const inputStyle: React.CSSProperties = {
-    padding: 8,
-    fontSize: 12,
-    borderRadius: 7,
+    padding: "9px 11px",
+    fontSize: 12.5,
+    borderRadius: 10,
     border: `1px solid ${palette.border}`,
-    background: palette.inputBg,
+    background: palette.elevated,
     color: palette.ink,
+    fontFamily: fontSans,
+    outline: "none",
     colorScheme: isDark ? "dark" : "light",
   };
 
@@ -521,51 +501,51 @@ function TrayApp() {
         display: "flex",
         flexDirection: "column",
         justifyContent: "space-between",
-        padding: 14,
+        padding: 16,
         boxSizing: "border-box",
-        fontFamily: "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+        fontFamily: fontSans,
       }}
     >
-      {/* Top Bar: Squared BOOM / TEAM Brand + Glass Language Dropdown + Theme Toggle */}
+      {/* Top Bar: Official Modular BT Symbol + BOOM TEAM + Glass Language Dropdown + Theme Toggle */}
       <div
         style={{
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
           borderBottom: `1px solid ${palette.border}`,
-          paddingBottom: 8,
-          gap: 6,
+          paddingBottom: 10,
+          gap: 8,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
-          <TrayBrandMark />
+        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+          <TrayModularBtMark isDark={isDark} />
           <span
             style={{
               fontWeight: 800,
-              fontSize: 12.5,
-              letterSpacing: "0.04em",
+              fontSize: 13.5,
+              letterSpacing: "-0.03em",
               color: palette.ink,
               whiteSpace: "nowrap",
             }}
           >
-            BOOM <span style={{ color: "#FF6600" }}>TEAM</span>
+            BOOM TEAM
           </span>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
           <div
             style={{
               display: "inline-flex",
               alignItems: "center",
-              gap: 3,
+              gap: 4,
               background: palette.glassBg,
               border: `1px solid ${palette.glassBorder}`,
               backdropFilter: "blur(12px)",
               borderRadius: 8,
-              padding: "3px 6px",
+              padding: "4px 7px",
             }}
           >
-            <Globe size={11} color="#FF6600" />
+            <Globe size={11} color="#FF4D00" />
             <select
               aria-label="Language"
               value={lang}
@@ -574,8 +554,9 @@ function TrayApp() {
                 border: "none",
                 background: "transparent",
                 color: palette.ink,
-                fontSize: 10.5,
-                fontWeight: 700,
+                fontSize: 11,
+                fontWeight: 600,
+                fontFamily: fontSans,
                 outline: "none",
                 cursor: "pointer",
                 colorScheme: isDark ? "dark" : "light",
@@ -594,8 +575,8 @@ function TrayApp() {
             onClick={toggleTheme}
             aria-label="Toggle Theme"
             style={{
-              width: 26,
-              height: 26,
+              width: 28,
+              height: 28,
               borderRadius: 8,
               background: palette.glassBg,
               border: `1px solid ${palette.glassBorder}`,
@@ -607,48 +588,36 @@ function TrayApp() {
               padding: 0,
             }}
           >
-            {isDark ? <Sun size={12} color="#FF8533" /> : <Moon size={12} color={palette.muted} />}
+            {isDark ? <Sun size={13} color="#FF4D00" /> : <Moon size={13} color={palette.muted} />}
           </button>
         </div>
       </div>
 
       {/* Org & Status Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontWeight: 700, fontSize: 13, color: palette.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {snap.paired ? snap.orgName : "BOOM TEAM"}
+          <div
+            style={{
+              fontWeight: 700,
+              fontSize: 13.5,
+              color: palette.ink,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {snap.paired ? snap.orgName : "Make Every Hour Count."}
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: palette.muted }}>
-            <span>{snap.employeeName}</span>
-            {snap.paired && (
-              <button
-                type="button"
-                onClick={() => void requestRepairWorkstation()}
-                title={tx("Re-Pair", "重新配对账号", "重新配對帳號")}
-                style={{
-                  border: `1px solid ${palette.border}`,
-                  background: palette.card,
-                  color: "#FF6600",
-                  borderRadius: 5,
-                  padding: "1px 5px",
-                  fontSize: 10,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                {tx("Re-Pair", "切换/重配", "切換/重配")}
-              </button>
-            )}
-          </div>
+          <div style={{ fontSize: 11.5, color: palette.muted }}>{snap.employeeName}</div>
         </div>
         <span
           style={{
             background: pillColor.bg,
             color: pillColor.fg,
-            padding: "4px 8px",
+            padding: "4px 9px",
             borderRadius: 999,
             fontSize: 11,
-            fontWeight: 700,
+            fontWeight: 600,
             whiteSpace: "nowrap",
           }}
         >
@@ -657,11 +626,11 @@ function TrayApp() {
       </div>
 
       {!snap.paired ? (
-        <form onSubmit={(e) => void handlePair(e)} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: palette.ink }}>
+        <form onSubmit={(e) => void handlePair(e)} style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+          <div style={{ fontSize: 14, fontWeight: 700, letterSpacing: "-0.015em", color: palette.ink }}>
             {tx("Connect to Your Company", "连接至您的公司", "連線至您的公司")}
           </div>
-          <div style={{ fontSize: 11, color: palette.muted, lineHeight: 1.4 }}>
+          <div style={{ fontSize: 11.5, color: palette.muted, lineHeight: 1.45 }}>
             {tx(
               "Enter the Company Account ID and your Employee ID assigned by your manager.",
               "请输入管理员提供的「公司账号 ID」与您的「员工编号」。",
@@ -673,7 +642,7 @@ function TrayApp() {
             onChange={(e) => setPairCode(e.target.value.toUpperCase())}
             placeholder={tx("Company Account ID (e.g. 880100)", "公司账号 ID（如 880100）", "公司帳號 ID（如 880100）")}
             maxLength={24}
-            style={{ ...inputStyle, fontFamily: "monospace", textTransform: "uppercase" }}
+            style={{ ...inputStyle, fontFamily: fontMono, textTransform: "uppercase" }}
             required
           />
           <input
@@ -681,26 +650,28 @@ function TrayApp() {
             onChange={(e) => setPairEmpId(e.target.value)}
             placeholder={tx("Employee ID (e.g. EMP-001)", "员工编号（如 EMP-001）", "員工編號（如 EMP-001）")}
             maxLength={64}
-            style={{ ...inputStyle, fontFamily: "monospace" }}
+            style={{ ...inputStyle, fontFamily: fontMono }}
             required
           />
           {pairSuccessMsg && (
-            <div style={{ fontSize: 11, color: isDark ? "#4ADE80" : "#15803D", fontWeight: 700 }}>
+            <div style={{ fontSize: 11.5, color: "#16A36A", fontWeight: 600 }}>
               {pairSuccessMsg}
             </div>
           )}
-          {err && <div style={{ fontSize: 11, color: isDark ? "#FCA5A5" : "#DC2626" }}>{err}</div>}
+          {err && <div style={{ fontSize: 11.5, color: "#E5484D" }}>{err}</div>}
           <button
             type="submit"
             disabled={pairing}
             style={{
-              background: "#FF6600",
+              background: "#FF4D00",
               color: "#FFFFFF",
               border: "none",
-              borderRadius: 8,
-              padding: "10px 12px",
-              fontSize: 12,
-              fontWeight: 700,
+              borderRadius: 10,
+              minHeight: 40,
+              padding: "10px 14px",
+              fontSize: 13,
+              fontWeight: 600,
+              fontFamily: fontSans,
               cursor: pairing ? "wait" : "pointer",
               opacity: pairing ? 0.75 : 1,
               display: "flex",
@@ -717,13 +688,11 @@ function TrayApp() {
         </form>
       ) : unlockAction ? (
         <form onSubmit={(e) => void handleUnlockSubmit(e)} style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 700, color: palette.ink }}>
-            <Lock size={14} color="#FF6600" />
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 700, color: palette.ink }}>
+            <Lock size={14} color="#FF4D00" />
             {unlockAction === "quit"
               ? tx("Manager Password Required to Quit", "退出后台需输入管理密码", "退出背景需輸入管理密碼")
-              : unlockAction === "repair"
-                ? tx("Manager Password Required to Re-Pair", "重新配对需输入管理密码", "重新配對需輸入管理密碼")
-                : tx("Manager Password Required to Pause", "暂停追踪需输入管理密码", "暫停追蹤需輸入管理密碼")}
+              : tx("Manager Password Required to Pause", "暂停追踪需输入管理密码", "暫停追蹤需輸入管理密碼")}
           </div>
           <input
             type="password"
@@ -735,11 +704,11 @@ function TrayApp() {
             required
           />
           {unlockErr && (
-            <div style={{ fontSize: 11, color: isDark ? "#FCA5A5" : "#DC2626", fontWeight: 600 }}>
+            <div style={{ fontSize: 11.5, color: "#E5484D", fontWeight: 600 }}>
               {unlockErr}
             </div>
           )}
-          <div style={{ display: "flex", gap: 6 }}>
+          <div style={{ display: "flex", gap: 8 }}>
             <button
               type="button"
               onClick={() => {
@@ -749,12 +718,13 @@ function TrayApp() {
               }}
               style={{
                 flex: 1,
+                minHeight: 38,
                 padding: 8,
-                borderRadius: 7,
+                borderRadius: 10,
                 border: `1px solid ${palette.border}`,
-                background: palette.card,
+                background: palette.panel,
                 color: palette.ink,
-                fontSize: 12,
+                fontSize: 12.5,
                 fontWeight: 600,
                 cursor: "pointer",
               }}
@@ -765,52 +735,53 @@ function TrayApp() {
               type="submit"
               style={{
                 flex: 1,
+                minHeight: 38,
                 padding: 8,
-                borderRadius: 7,
+                borderRadius: 10,
                 border: "none",
-                background: "#FF6600",
+                background: "#FF4D00",
                 color: "#FFF",
-                fontSize: 12,
-                fontWeight: 700,
+                fontSize: 12.5,
+                fontWeight: 600,
                 cursor: "pointer",
               }}
             >
               {unlockAction === "quit"
                 ? tx("Unlock & Quit", "验证并退出", "驗證並退出")
-                : unlockAction === "repair"
-                  ? tx("Unlock & Re-Pair", "验证并重配", "驗證並重配")
-                  : tx("Unlock & Pause", "验证并暂停", "驗證並暫停")}
+                : tx("Unlock & Pause", "验证并暂停", "驗證並暫停")}
             </button>
           </div>
         </form>
       ) : manualOpen ? (
         <form onSubmit={(e) => void handleManualSubmit(e)} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ fontSize: 12, fontWeight: 700 }}>
+          <div style={{ fontSize: 12.5, fontWeight: 700 }}>
             {tx("Submit Offline Time", "补录离线工作时间", "補登離線工作時間")}
           </div>
           <div style={{ display: "flex", gap: 6 }}>
-            <input type="time" value={manualStart} onChange={(e) => setManualStart(e.target.value)} style={{ ...inputStyle, flex: 1, padding: 6 }} />
-            <input type="time" value={manualEnd} onChange={(e) => setManualEnd(e.target.value)} style={{ ...inputStyle, flex: 1, padding: 6 }} />
+            <input type="time" value={manualStart} onChange={(e) => setManualStart(e.target.value)} style={{ ...inputStyle, flex: 1, padding: 7 }} />
+            <input type="time" value={manualEnd} onChange={(e) => setManualEnd(e.target.value)} style={{ ...inputStyle, flex: 1, padding: 7 }} />
           </div>
           <textarea
             value={manualReason}
             onChange={(e) => setManualReason(e.target.value)}
             rows={3}
             placeholder={tx("Reason...", "工作说明...", "工作說明...")}
-            style={{ ...inputStyle, padding: 6 }}
+            style={{ ...inputStyle, padding: 8 }}
             required
           />
-          <div style={{ display: "flex", gap: 6 }}>
+          <div style={{ display: "flex", gap: 8 }}>
             <button
               type="button"
               onClick={() => setManualOpen(false)}
               style={{
                 flex: 1,
+                minHeight: 38,
                 padding: 7,
-                borderRadius: 7,
+                borderRadius: 10,
                 border: `1px solid ${palette.border}`,
-                background: palette.card,
+                background: palette.panel,
                 color: palette.ink,
+                fontWeight: 600,
                 cursor: "pointer",
               }}
             >
@@ -820,12 +791,13 @@ function TrayApp() {
               type="submit"
               style={{
                 flex: 1,
+                minHeight: 38,
                 padding: 7,
-                borderRadius: 7,
+                borderRadius: 10,
                 border: "none",
-                background: "#FF6600",
+                background: "#FF4D00",
                 color: "#FFF",
-                fontWeight: 700,
+                fontWeight: 600,
                 cursor: "pointer",
               }}
             >
@@ -837,21 +809,30 @@ function TrayApp() {
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div
             style={{
-              background: palette.card,
+              background: palette.panel,
               border: `1px solid ${palette.border}`,
-              borderRadius: 10,
-              padding: "10px 14px",
+              borderRadius: 14,
+              padding: "12px 14px",
               textAlign: "center",
             }}
           >
-            <div style={{ fontSize: 10, fontWeight: 700, color: palette.muted, textTransform: "uppercase" }}>
+            <div
+              style={{
+                fontSize: 10.5,
+                fontWeight: 600,
+                letterSpacing: "0.06em",
+                color: palette.muted,
+                textTransform: "uppercase",
+              }}
+            >
               {tx("Today Tracked", "今日累计工时", "今日累計工時")}
             </div>
             <div
               style={{
-                fontSize: 28,
-                fontWeight: 800,
-                fontFamily: "JetBrains Mono, monospace",
+                fontSize: 30,
+                fontWeight: 700,
+                fontFamily: fontMono,
+                letterSpacing: "-0.04em",
                 fontVariantNumeric: "tabular-nums",
                 color: palette.ink,
                 marginTop: 2,
@@ -859,7 +840,7 @@ function TrayApp() {
             >
               {fmtHms(snap.todayActiveSec)}
             </div>
-            <div style={{ fontSize: 11, color: palette.muted, marginTop: 2 }}>
+            <div style={{ fontSize: 11.5, color: palette.muted, marginTop: 2 }}>
               {snap.currentApp || tx("Idle", "空闲", "閒置")} {snap.currentDomain ? `· ${snap.currentDomain}` : ""}
             </div>
           </div>
@@ -867,7 +848,7 @@ function TrayApp() {
           <select
             value={snap.selectedProjectId || ""}
             onChange={(e) => void handleProjectChange(e.target.value)}
-            style={{ ...inputStyle, padding: 6 }}
+            style={{ ...inputStyle, padding: "7px 10px" }}
           >
             <option value="">{tx("Auto-Match Project", "自动匹配项目", "自動匹配專案")}</option>
             {snap.projects.map((p) => (
@@ -878,7 +859,7 @@ function TrayApp() {
           <select
             value={snap.selectedTaskId || ""}
             onChange={(e) => void handleTaskChange(e.target.value)}
-            style={{ ...inputStyle, padding: 6 }}
+            style={{ ...inputStyle, padding: "7px 10px" }}
           >
             <option value="">{tx("No Specific Task", "不指定任务", "不指定任務")}</option>
             {availTasks.map((t) => (
@@ -891,12 +872,13 @@ function TrayApp() {
               type="button"
               onClick={() => void handleTogglePause()}
               style={{
+                minHeight: 38,
                 padding: "7px 10px",
-                borderRadius: 7,
-                border: `1px solid ${palette.border}`,
-                background: snap.state === "paused" ? "#FF6600" : palette.card,
+                borderRadius: 10,
+                border: `1px solid ${snap.state === "paused" ? "#FF4D00" : palette.border}`,
+                background: snap.state === "paused" ? "#FF4D00" : palette.panel,
                 color: snap.state === "paused" ? "#FFFFFF" : palette.ink,
-                fontSize: 12,
+                fontSize: 12.5,
                 fontWeight: 600,
                 display: "flex",
                 alignItems: "center",
@@ -913,12 +895,13 @@ function TrayApp() {
               type="button"
               onClick={() => setManualOpen(true)}
               style={{
+                minHeight: 38,
                 padding: "7px 10px",
-                borderRadius: 7,
+                borderRadius: 10,
                 border: `1px solid ${palette.border}`,
-                background: palette.card,
+                background: palette.panel,
                 color: palette.ink,
-                fontSize: 12,
+                fontSize: 12.5,
                 fontWeight: 600,
                 display: "flex",
                 alignItems: "center",
@@ -935,12 +918,13 @@ function TrayApp() {
             type="button"
             onClick={() => void invoke("open_web_dashboard")}
             style={{
-              padding: "8px 10px",
-              borderRadius: 7,
+              minHeight: 38,
+              padding: "8px 12px",
+              borderRadius: 10,
               border: isDark ? `1px solid ${palette.border}` : "none",
-              background: isDark ? "#232838" : "#09090B",
+              background: isDark ? "#202020" : "#111111",
               color: "#FFFFFF",
-              fontSize: 12,
+              fontSize: 12.5,
               fontWeight: 600,
               display: "flex",
               alignItems: "center",
@@ -960,13 +944,13 @@ function TrayApp() {
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          fontSize: 10.5,
+          fontSize: 11,
           color: palette.muted,
           borderTop: `1px solid ${palette.border}`,
-          paddingTop: 7,
+          paddingTop: 8,
         }}
       >
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontFamily: fontMono }}>
           <HardDrive size={11} /> {tx("Vault", "本地缓存", "本地快取")}: {vaultMb} MB
         </span>
 
@@ -977,10 +961,10 @@ function TrayApp() {
           style={{
             border: "none",
             background: "transparent",
-            color: snap.updateAvailable ? "#FF6600" : palette.muted,
-            fontSize: 10.5,
-            fontFamily: "JetBrains Mono, monospace",
-            fontWeight: 700,
+            color: snap.updateAvailable ? "#FF4D00" : palette.muted,
+            fontSize: 11,
+            fontFamily: fontMono,
+            fontWeight: 600,
             display: "inline-flex",
             alignItems: "center",
             gap: 4,
@@ -988,11 +972,11 @@ function TrayApp() {
             padding: 0,
           }}
         >
-          <RefreshCw size={10} style={{ opacity: checkingUpdate ? 0.5 : 0.8 }} />
-          {updateMsg || (snap.updateAvailable ? `↑ v${snap.updateAvailable}` : `v${snap.agentVersion || "1.2.0"}`)}
+          <RefreshCw size={10} style={{ opacity: checkingUpdate ? 0.5 : 0.85 }} />
+          {updateMsg || (snap.updateAvailable ? `↑ v${snap.updateAvailable}` : `v${snap.agentVersion || "1.2.1"}`)}
         </button>
 
-        <span>
+        <span style={{ fontFamily: fontMono }}>
           {snap.lastSyncAt
             ? `${tx("Synced", "已同步", "已同步")} ${new Date(snap.lastSyncAt * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
             : tx("Ready", "待同步", "待同步")}

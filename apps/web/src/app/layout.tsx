@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, JetBrains_Mono, Space_Grotesk } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { AppErrorBoundary } from "@/components/AppErrorBoundary";
 import { ToastProvider } from "@/components/ToastProvider";
@@ -7,24 +7,17 @@ import { LanguageProvider } from "@/lib/i18n";
 import { ThemeProvider } from "@/lib/theme";
 import { WorkspaceProvider } from "@/lib/workspaceContext";
 
-const brandFont = Space_Grotesk({
+const geistSans = Geist({
   subsets: ["latin"],
-  weight: ["600", "700"],
-  variable: "--font-brand",
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-geist-sans",
   display: "swap",
 });
 
-const sansFont = Inter({
-  subsets: ["latin", "vietnamese"],
-  weight: ["400", "500", "600", "700", "800", "900"],
-  variable: "--font-sans",
-  display: "swap",
-});
-
-const monoFont = JetBrains_Mono({
+const geistMono = Geist_Mono({
   subsets: ["latin"],
-  weight: ["500", "600", "700", "800"],
-  variable: "--font-mono",
+  weight: ["500", "600", "700"],
+  variable: "--font-geist-mono",
   display: "swap",
 });
 
@@ -33,15 +26,15 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#F8F9FC" },
-    { media: "(prefers-color-scheme: dark)", color: "#09090B" },
+    { media: "(prefers-color-scheme: light)", color: "#FFFFFF" },
+    { media: "(prefers-color-scheme: dark)", color: "#111111" },
   ],
 };
 
 export const metadata: Metadata = {
-  title: "BOOM TEAM — Global Team Productivity & Activity Intelligence",
+  title: "BOOM TEAM — Make Every Hour Count.",
   description:
-    "Privacy-first, zero-cloud-storage workforce intelligence with live pulse cards, 24-hour timelines, attendance reports, and smart meeting detection.",
+    "Understand how time is spent. Help teams work better with real-time activity intelligence, 24-hour timelines, attendance reports, and 100% local data ownership.",
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },
@@ -66,9 +59,9 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${brandFont.variable} ${sansFont.variable} ${monoFont.variable}`}
+      className={`${geistSans.variable} ${geistMono.variable}`}
     >
-      <body className="antialiased min-h-dvh-safe bg-[var(--canvas)] text-[var(--ink)] font-sans overflow-x-clip transition-colors duration-150">
+      <body className="antialiased min-h-dvh-safe bg-[var(--bt-app-bg)] text-[var(--bt-text)] font-sans overflow-x-clip transition-colors duration-150">
         <ThemeProvider>
           <LanguageProvider>
             <ToastProvider>

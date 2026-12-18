@@ -2,81 +2,176 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --canvas: #F8F9FC;
-  --surface: #FFFFFF;
-  --surface-subtle: #F3F4F6;
-  --rail-bg: #09090B;
-  --ink: #09090B;
-  --ink-secondary: #3F3F46;
-  --ink-muted: #52525B;
-  --border: #E5E7EB;
-  --hover: #F3F4F6;
-  --yc: #FF6600;
-  --yc-hover: #E55A00;
-  --yc-soft: #FFF3EB;
-  --glass-bg: rgba(255, 255, 255, 0.68);
-  --glass-popover-bg: rgba(255, 255, 255, 0.92);
-  --glass-border: rgba(9, 9, 11, 0.10);
-  --semantic-positive: #22C55E;
-  --semantic-positive-bg: #DCFCE7;
-  --semantic-meeting: #0EA5E9;
-  --semantic-meeting-bg: #E0F2FE;
-  --semantic-neutral: #818CF8;
-  --semantic-neutral-bg: #E0E7FF;
-  --semantic-idle: #F59E0B;
-  --semantic-idle-bg: #FEF3C7;
-  --semantic-alert: #EF4444;
-  --semantic-alert-bg: #FEE2E2;
+/* =========================================================================
+   BOOM TEAM Official Design Tokens — Modular Intelligence v1.0
+   Source: BOOM_TEAM_Brand_Identity_Guidelines.pdf & boom-team-tokens.css
+   ========================================================================= */
+:root,
+[data-theme="light"] {
   color-scheme: light;
+
+  /* Core Official Brand Palette */
+  --bt-black: #111111;
+  --bt-white: #FFFFFF;
+  --bt-orange: #FF4D00;
+  --bt-orange-hover: #E04400;
+  --bt-dark-surface: #181818;
+  --bt-elevated-dark: #202020;
+  --bt-warm-surface: #F7F7F5;
+  --bt-border: #EAEAEA;
+  --bt-text-secondary: #737373;
+  --bt-text-muted: #A3A3A3;
+  --bt-success: #16A36A;
+  --bt-warning: #F2A900;
+  --bt-error: #E5484D;
+
+  /* Theme Semantic Surfaces */
+  --bt-app-bg: #FFFFFF;
+  --bt-panel: #F7F7F5;
+  --bt-card: #FFFFFF;
+  --bt-text: #111111;
+
+  /* Legacy Alias Bridge (100% backward compatibility) */
+  --canvas: #F7F7F5;
+  --surface: #FFFFFF;
+  --surface-subtle: #F7F7F5;
+  --rail-bg: #111111;
+  --ink: #111111;
+  --ink-secondary: #525252;
+  --ink-muted: #737373;
+  --border: #EAEAEA;
+  --hover: #F2F2EF;
+  --yc: #FF4D00;
+  --yc-hover: #E04400;
+  --yc-soft: #FFF1EB;
+
+  /* Frosted Glass Controls */
+  --glass-bg: rgba(255, 255, 255, 0.72);
+  --glass-popover-bg: rgba(255, 255, 255, 0.95);
+  --glass-border: rgba(17, 17, 17, 0.10);
+
+  /* Typography & Geometry Rhythm */
+  --bt-font-sans: var(--font-geist-sans), "Geist", Inter, ui-sans-serif, system-ui, sans-serif;
+  --bt-font-mono: var(--font-geist-mono), "Geist Mono", ui-monospace, SFMono-Regular, monospace;
+  --bt-radius-sm: 6px;
+  --bt-radius-md: 10px;
+  --bt-radius-lg: 14px;
+  --bt-radius-xl: 18px;
+  --bt-control-height: 40px;
+  --bt-transition: 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* Dynamic Viewport-Adaptive Fluid Type Scale */
+  --text-fluid-hero: clamp(2.15rem, 4.4vw + 0.85rem, 3.75rem);
+  --text-fluid-display: clamp(1.65rem, 2.5vw + 0.85rem, 2.65rem);
+  --text-fluid-title: clamp(1.25rem, 1.1vw + 0.92rem, 1.75rem);
+  --text-fluid-section: clamp(1.02rem, 0.5vw + 0.88rem, 1.25rem);
+  --text-fluid-body: clamp(0.875rem, 0.22vw + 0.81rem, 1rem);
+  --text-fluid-kpi: clamp(1.6rem, 1.7vw + 1rem, 2.25rem);
 }
 
-html.dark {
-  --canvas: #09090B;
-  --surface: #12141C;
-  --surface-subtle: #191C26;
-  --rail-bg: #07080B;
-  --ink: #F4F4F5;
-  --ink-secondary: #D4D4D8;
-  --ink-muted: #A1A1AA;
-  --border: #262A36;
-  --hover: #1E2230;
-  --yc: #FF6600;
-  --yc-hover: #FF771A;
-  --yc-soft: rgba(255, 102, 0, 0.15);
-  --glass-bg: rgba(25, 28, 38, 0.68);
-  --glass-popover-bg: rgba(15, 17, 24, 0.94);
-  --glass-border: rgba(255, 255, 255, 0.14);
-  --semantic-positive: #4ADE80;
-  --semantic-positive-bg: rgba(34, 197, 94, 0.16);
-  --semantic-meeting: #38BDF8;
-  --semantic-meeting-bg: rgba(14, 165, 233, 0.16);
-  --semantic-neutral: #A5B4FC;
-  --semantic-neutral-bg: rgba(129, 140, 248, 0.16);
-  --semantic-idle: #FBBF24;
-  --semantic-idle-bg: rgba(245, 158, 11, 0.16);
-  --semantic-alert: #F87171;
-  --semantic-alert-bg: rgba(239, 68, 68, 0.16);
+html.dark,
+[data-theme="dark"] {
   color-scheme: dark;
+
+  --bt-app-bg: #111111;
+  --bt-panel: #181818;
+  --bt-card: #181818;
+  --bt-border: #303030;
+  --bt-text: #FFFFFF;
+  --bt-text-secondary: #A3A3A3;
+
+  --canvas: #111111;
+  --surface: #181818;
+  --surface-subtle: #202020;
+  --rail-bg: #111111;
+  --ink: #FFFFFF;
+  --ink-secondary: #D4D4D4;
+  --ink-muted: #A3A3A3;
+  --border: #303030;
+  --hover: #242424;
+  --yc: #FF4D00;
+  --yc-hover: #FF621F;
+  --yc-soft: rgba(255, 77, 0, 0.15);
+
+  --glass-bg: rgba(24, 24, 24, 0.74);
+  --glass-popover-bg: rgba(20, 20, 20, 0.96);
+  --glass-border: rgba(255, 255, 255, 0.14);
 }
 
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 body {
-  background-color: var(--canvas);
-  color: var(--ink);
-  font-family: var(--font-sans), Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: var(--bt-app-bg);
+  color: var(--bt-text);
+  font-family: var(--bt-font-sans);
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Fluid Typography Helpers (Dynamic Screen Scaling) */
+.fluid-hero {
+  font-size: var(--text-fluid-hero);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  font-weight: 700;
+}
+
+.fluid-display {
+  font-size: var(--text-fluid-display);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+}
+
+.fluid-title {
+  font-size: var(--text-fluid-title);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  font-weight: 700;
+}
+
+.fluid-section {
+  font-size: var(--text-fluid-section);
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  font-weight: 600;
+}
+
+.fluid-body {
+  font-size: var(--text-fluid-body);
+  line-height: 1.55;
+}
+
+.fluid-kpi {
+  font-family: var(--bt-font-mono);
+  font-size: var(--text-fluid-kpi);
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Glassmorphic utility controls & floating dropdown popovers */
 .glass-control {
   background-color: var(--glass-bg);
   border-color: var(--glass-border);
-  color: var(--ink);
+  color: var(--bt-text);
   backdrop-filter: blur(14px) saturate(160%);
   -webkit-backdrop-filter: blur(14px) saturate(160%);
 }
@@ -84,104 +179,164 @@ body {
 .glass-popover {
   background-color: var(--glass-popover-bg);
   border-color: var(--glass-border);
-  color: var(--ink);
+  color: var(--bt-text);
   backdrop-filter: blur(22px) saturate(180%);
   -webkit-backdrop-filter: blur(22px) saturate(180%);
 }
 
 /* =========================================================================
-   Calibrated Dark Mode Surface, Typography, Form & Semantic Badge System
-   Guarantees WCAG 2.2 AA contrast across all cards, tables, modals & pills.
+   Unified BOOM TEAM Brand Token Harmonization (Light & Dark Themes)
+   Maps legacy hex classes cleanly onto Official Brand Tokens:
+   #FF4D00 BOOM Orange, #111111 Jet Black, #181818 Dark Surface,
+   #F7F7F5 Warm Neutral, #EAEAEA / #303030 Borders, #16A36A / #F2A900 / #E5484D
    ========================================================================= */
-html.dark .bg-\[\#F8F9FC\],
-html.dark .bg-\[\#FAFAFA\] {
-  background-color: #0E1016;
+.bg-\[\#FF6600\],
+.bg-\[\#FF4D00\] {
+  background-color: #FF4D00;
+}
+.hover\:bg-\[\#E55A00\]:hover,
+.hover\:bg-\[\#e55b00\]:hover,
+.hover\:bg-\[\#E04400\]:hover {
+  background-color: #E04400;
+}
+.text-\[\#FF6600\],
+.text-\[\#FF4D00\] {
+  color: #FF4D00;
+}
+.border-\[\#FF6600\],
+.border-\[\#FF4D00\] {
+  border-color: #FF4D00;
+}
+.hover\:border-\[\#FF6600\]:hover,
+.hover\:border-\[\#FF4D00\]:hover {
+  border-color: #FF4D00;
 }
 
-/* Nested subtle panels inside dark cards get slight elevation for clear hierarchy */
+/* Light Theme Warm Neutral & Jet Black Token Normalization */
+html:not(.dark) .bg-\[\#F8F9FC\],
+html:not(.dark) .bg-\[\#FAFAFA\],
+html:not(.dark) .bg-\[\#F7F7F5\] {
+  background-color: #F7F7F5;
+}
+
+html:not(.dark) .border-\[\#E5E7EB\],
+html:not(.dark) .border-\[\#E4E4E7\],
+html:not(.dark) .border-\[\#EAEAEA\] {
+  border-color: #EAEAEA;
+}
+
+html:not(.dark) .text-\[\#09090B\],
+html:not(.dark) .text-\[\#111111\] {
+  color: #111111;
+}
+
+html:not(.dark) .bg-\[\#09090B\],
+html:not(.dark) .bg-\[\#111111\] {
+  background-color: #111111;
+}
+
+/* Dark Theme Complete Semantic Surface Hierarchy (#111111 -> #181818 -> #202020) */
+html.dark .bg-\[\#F8F9FC\],
+html.dark .bg-\[\#FAFAFA\],
+html.dark .bg-\[\#F7F7F5\] {
+  background-color: #111111;
+}
+
 html.dark .bg-white .bg-\[\#F8F9FC\],
 html.dark .bg-white .bg-\[\#FAFAFA\],
+html.dark .bg-white .bg-\[\#F7F7F5\],
 html.dark .bg-\[\#FFFFFF\] .bg-\[\#F8F9FC\],
+html.dark .bg-\[\#FFFFFF\] .bg-\[\#F7F7F5\],
 html.dark .bg-\[\#F1F5F9\],
 html.dark .bg-\[\#F3F4F6\],
 html.dark .bg-zinc-50,
 html.dark .bg-zinc-100,
 html.dark .bg-slate-50,
 html.dark .bg-slate-100 {
-  background-color: #191C26;
+  background-color: #202020;
 }
 
 html.dark .bg-white,
 html.dark .bg-\[\#FFFFFF\] {
-  background-color: #12141C;
+  background-color: #181818;
 }
 
 html.dark .bg-white\/95 {
-  background-color: rgba(18, 20, 28, 0.94);
+  background-color: rgba(24, 24, 24, 0.95);
 }
 
 html.dark .bg-zinc-200,
 html.dark .bg-zinc-200\/70 {
-  background-color: #272B38;
+  background-color: #2A2A2A;
 }
 
 /* Active dark buttons inside dark cards stay distinctly elevated */
 html.dark button.bg-\[\#09090B\],
-html.dark a.bg-\[\#09090B\] {
-  background-color: #232736;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+html.dark a.bg-\[\#09090B\],
+html.dark button.bg-\[\#111111\],
+html.dark a.bg-\[\#111111\] {
+  background-color: #262626;
+  box-shadow: inset 0 0 0 1px #3A3A3A;
 }
 html.dark button.bg-\[\#09090B\]:hover,
-html.dark a.bg-\[\#09090B\]:hover {
-  background-color: #2D3245;
+html.dark a.bg-\[\#09090B\]:hover,
+html.dark button.bg-\[\#111111\]:hover,
+html.dark a.bg-\[\#111111\]:hover {
+  background-color: #303030;
 }
 
 /* Primary & secondary readable ink contrast in Dark Mode */
 html.dark .text-\[\#09090B\],
+html.dark .text-\[\#111111\],
 html.dark .text-zinc-900,
 html.dark .text-zinc-800,
 html.dark .text-slate-900,
 html.dark .text-slate-800 {
-  color: #F4F4F5;
+  color: #FFFFFF;
 }
 
 html.dark .text-zinc-700,
 html.dark .text-slate-700 {
-  color: #D4D4D8;
+  color: #D4D4D4;
 }
 
 html.dark .text-zinc-600,
 html.dark .text-zinc-500,
+html.dark .text-\[\#737373\],
 html.dark .text-slate-600,
 html.dark .text-slate-500 {
-  color: #A1A1AA;
+  color: #A3A3A3;
 }
 
-/* Borders & table dividers */
+/* Borders & table dividers (#303030 in Dark Mode per Section 08) */
 html.dark .border-\[\#E5E7EB\],
 html.dark .border-\[\#E4E4E7\],
+html.dark .border-\[\#EAEAEA\],
 html.dark .border-\[\#E5E7EB\]\/90,
 html.dark .border-\[\#E5E7EB\]\/80,
 html.dark .border-zinc-200,
 html.dark .border-slate-200 {
-  border-color: #262A36;
+  border-color: #303030;
 }
 
 html.dark .divide-\[\#E5E7EB\] > :not([hidden]) ~ :not([hidden]),
+html.dark .divide-\[\#EAEAEA\] > :not([hidden]) ~ :not([hidden]),
 html.dark .divide-zinc-200 > :not([hidden]) ~ :not([hidden]) {
-  border-color: #262A36;
+  border-color: #303030;
 }
 
 /* Hover states */
 html.dark .hover\:bg-\[\#F8F9FC\]:hover,
+html.dark .hover\:bg-\[\#F7F7F5\]:hover,
 html.dark .hover\:bg-\[\#F3F4F6\]:hover,
 html.dark .hover\:bg-\[\#F3F4F6\]\/60:hover,
 html.dark .hover\:bg-zinc-50:hover,
 html.dark .hover\:bg-zinc-100:hover {
-  background-color: #1E2230;
+  background-color: #242424;
 }
 
-html.dark .hover\:text-\[\#09090B\]:hover {
+html.dark .hover\:text-\[\#09090B\]:hover,
+html.dark .hover\:text-\[\#111111\]:hover {
   color: #FFFFFF;
 }
 
@@ -189,47 +344,49 @@ html.dark .hover\:text-\[\#09090B\]:hover {
 html.dark input:not([type="checkbox"]):not([type="radio"]):not(.bg-transparent),
 html.dark select:not(.bg-transparent),
 html.dark textarea:not(.bg-transparent) {
-  background-color: #171A24;
-  color: #F4F4F5;
-  border-color: #2B3040;
+  background-color: #202020;
+  color: #FFFFFF;
+  border-color: #303030;
 }
 
 html.dark select option {
-  background-color: #12141C;
-  color: #F4F4F5;
+  background-color: #181818;
+  color: #FFFFFF;
 }
 
 /* Semantic Status Tints & High-Contrast Text in Dark Mode */
 html.dark .bg-\[\#FFF3EB\],
+html.dark .bg-\[\#FFF1EB\],
 html.dark .bg-\[\#FFF3EB\]\/70,
 html.dark .bg-\[\#FFF3EB\]\/50,
 html.dark .bg-orange-50 {
-  background-color: rgba(255, 102, 0, 0.15);
+  background-color: rgba(255, 77, 0, 0.15);
 }
 html.dark .border-\[\#FFD5B8\],
 html.dark .border-orange-200 {
-  border-color: rgba(255, 102, 0, 0.38);
+  border-color: rgba(255, 77, 0, 0.38);
 }
 html.dark .text-\[\#C2410C\] {
-  color: #FF8C42;
+  color: #FF7A40;
 }
 html.dark .hover\:bg-orange-100:hover,
 html.dark .hover\:bg-orange-50:hover {
-  background-color: rgba(255, 102, 0, 0.24);
+  background-color: rgba(255, 77, 0, 0.24);
 }
 
 html.dark .bg-\[\#DCFCE7\],
 html.dark .bg-\[\#DCFCE7\]\/70,
 html.dark .bg-emerald-50 {
-  background-color: rgba(34, 197, 94, 0.16);
+  background-color: rgba(22, 163, 106, 0.17);
 }
 html.dark .border-emerald-200 {
-  border-color: rgba(34, 197, 94, 0.36);
+  border-color: rgba(22, 163, 106, 0.38);
 }
 html.dark .text-\[\#15803D\],
+html.dark .text-\[\#16A36A\],
 html.dark .text-emerald-800,
 html.dark .text-emerald-700 {
-  color: #4ADE80;
+  color: #34D399;
 }
 
 html.dark .bg-\[\#E0F2FE\],
@@ -246,10 +403,10 @@ html.dark .text-sky-800 {
 
 html.dark .bg-\[\#FEF3C7\],
 html.dark .bg-amber-50 {
-  background-color: rgba(245, 158, 11, 0.16);
+  background-color: rgba(242, 169, 0, 0.16);
 }
 html.dark .border-amber-200 {
-  border-color: rgba(245, 158, 11, 0.36);
+  border-color: rgba(242, 169, 0, 0.36);
 }
 html.dark .text-\[\#92400E\],
 html.dark .text-amber-900,
@@ -259,11 +416,11 @@ html.dark .text-amber-800 {
 
 html.dark .bg-\[\#FEE2E2\],
 html.dark .bg-rose-50 {
-  background-color: rgba(239, 68, 68, 0.16);
+  background-color: rgba(229, 72, 77, 0.16);
 }
 html.dark .border-rose-200,
 html.dark .border-rose-300 {
-  border-color: rgba(239, 68, 68, 0.38);
+  border-color: rgba(229, 72, 77, 0.38);
 }
 html.dark .text-\[\#B91C1C\],
 html.dark .text-rose-900,
@@ -272,7 +429,7 @@ html.dark .text-rose-700 {
   color: #FCA5A5;
 }
 
-/* Dynamic viewport height (100dvh) with 100vh fallback to prevent iOS Safari toolbar jump glitches */
+/* Dynamic viewport height (100dvh) with 100vh fallback */
 .min-h-dvh-safe {
   min-height: 100vh;
   min-height: 100dvh;
@@ -283,27 +440,22 @@ html.dark .text-rose-700 {
   height: 100dvh;
 }
 
-/* Dynamic hardware safe-area utilities (Dynamic Island, notch, and bottom home indicator) */
+/* Dynamic hardware safe-area utilities */
 .pt-safe {
   padding-top: env(safe-area-inset-top, 0px);
 }
-
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
-
 .pl-safe {
   padding-left: env(safe-area-inset-left, 0px);
 }
-
 .pr-safe {
   padding-right: env(safe-area-inset-right, 0px);
 }
-
 .pb-safe-sheet {
   padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
 }
-
 .pb-safe-main {
   padding-bottom: calc(5.75rem + env(safe-area-inset-bottom, 0px));
 }
@@ -319,7 +471,6 @@ html.dark .text-rose-700 {
   max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1rem);
 }
 
-/* Touch ergonomics: eliminate 300ms tap delay & provide crisp 60fps tactile press feedback */
 button,
 a,
 input,
@@ -328,14 +479,14 @@ textarea,
 label,
 [role="button"] {
   touch-action: manipulation;
+  transition-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
 button:active:not(:disabled),
 a[href]:active {
-  opacity: 0.9;
+  opacity: 0.92;
 }
 
-/* Hide scrollbars on horizontal mobile pill strips while preserving smooth touch scrolling */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -353,7 +504,6 @@ a[href]:active {
   }
 }
 
-/* Enforce >= 44x44px hit targets on coarse touch pointers for interactive controls */
 @media (max-width: 1023px) {
   .touch-target {
     min-height: 44px;
@@ -366,58 +516,12 @@ a:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid var(--yc);
+  outline: 2px solid var(--bt-orange);
   outline-offset: 2px;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
-}
-
-@keyframes dashMove {
-  0% {
-    stroke-dashoffset: 36;
-  }
-  100% {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes floatSlow {
-  0%, 100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-6px);
-  }
-}
-
-@keyframes pingSoft {
-  0% {
-    transform: scale(0.95);
-    opacity: 0.9;
-  }
-  70% {
-    transform: scale(1.25);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(1.25);
-    opacity: 0;
-  }
-}
-
-.animate-dash {
-  stroke-dasharray: 6 6;
-  animation: dashMove 1.4s linear infinite;
-}
-
-.animate-float {
-  animation: floatSlow 4.5s ease-in-out infinite;
-}
-
-.animate-ping-soft {
-  animation: pingSoft 2.2s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 
 @media print {
@@ -428,6 +532,6 @@ textarea:focus-visible {
   }
   body {
     background: #FFFFFF !important;
-    color: #09090B !important;
+    color: #111111 !important;
   }
 }

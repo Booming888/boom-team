@@ -13,12 +13,12 @@ interface Props {
 }
 
 const STATE_COLORS: Record<string, string> = {
-  productive: "#22C55E",
+  productive: "#16A36A",
   meeting: "#0EA5E9",
   manual_approved: "#8B5CF6",
-  neutral: "#818CF8",
-  idle: "#F59E0B",
-  unproductive: "#EF4444",
+  neutral: "#737373",
+  idle: "#F2A900",
+  unproductive: "#E5484D",
 };
 
 function resolveBucketColor(iv: StoredInterval): { color: string; label: string } {
@@ -88,15 +88,15 @@ export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
 
     const applyChartOptions = () => {
       const compact = el.clientWidth < 480;
-      const primaryAxisInk = isDark ? "#F4F4F5" : "#09090B";
-      const mutedAxisInk = isDark ? "#A1A1AA" : "#52525B";
-      const splitColor = isDark ? "#232733" : "#F3F4F6";
+      const primaryAxisInk = isDark ? "#FFFFFF" : "#111111";
+      const mutedAxisInk = isDark ? "#A3A3A3" : "#737373";
+      const splitColor = isDark ? "#303030" : "#EAEAEA";
       chart.setOption({
         tooltip: {
           trigger: "item",
           confine: true,
-          backgroundColor: isDark ? "rgba(18, 20, 28, 0.96)" : "rgba(255, 255, 255, 0.97)",
-          borderColor: isDark ? "#2E3344" : "#E5E7EB",
+          backgroundColor: isDark ? "rgba(24, 24, 24, 0.96)" : "rgba(255, 255, 255, 0.98)",
+          borderColor: isDark ? "#303030" : "#EAEAEA",
           textStyle: { color: primaryAxisInk },
           formatter: (params: unknown) => {
             const p = params as {

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-export const LATEST_AGENT_VERSION = "1.2.0";
+export const LATEST_AGENT_VERSION = "1.2.1";
 export const GITHUB_REPO_SLUG = "Booming888/boom-team";
 
 export interface AgentReleaseAssets {

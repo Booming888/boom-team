@@ -1,39 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
-  <defs>
-    <linearGradient id="bt-bg" x1="128" y1="8" x2="128" y2="248" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#14161D" />
-      <stop offset="100%" stop-color="#08090C" />
-    </linearGradient>
-    <radialGradient id="bt-glow" cx="50%" cy="84%" r="48%">
-      <stop offset="0%" stop-color="#FF6600" stop-opacity="0.24" />
-      <stop offset="100%" stop-color="#FF6600" stop-opacity="0" />
-    </radialGradient>
-  </defs>
-  <rect x="8" y="8" width="240" height="240" rx="54" fill="url(#bt-bg)" />
-  <rect x="8" y="8" width="240" height="240" rx="54" fill="url(#bt-glow)" />
-  <rect x="10.5" y="10.5" width="235" height="235" rx="51.5" stroke="#FFFFFF" stroke-opacity="0.17" stroke-width="3" />
-
-  <!-- ROW 1: B O O M (Flush-aligned x=32..224, y=46..116, h=70) -->
-  <!-- B (x=32..73) -->
-  <path fill="#FFFFFF" fill-rule="evenodd" clip-rule="evenodd" d="M32 46H59.5C66.4 46 71.5 51.1 71.5 58V67C71.5 72.2 68.4 76.2 63.8 78.2C69.4 80.1 73 84.8 73 91V103.5C73 110.4 67.6 116 60.5 116H32V46ZM43 55.5V74H57.5C60.2 74 61.5 72.5 61.5 69.8V59.8C61.5 57.1 60.2 55.5 57.5 55.5H43ZM43 83.5V106.5H59C61.8 106.5 63 104.9 63 102V88C63 85.1 61.8 83.5 59 83.5H43Z" />
-  <!-- O #1 (x=82..123) -->
-  <path fill="#FFFFFF" fill-rule="evenodd" clip-rule="evenodd" d="M94.5 46H110.5C117.4 46 123 51.6 123 58.5V103.5C123 110.4 117.4 116 110.5 116H94.5C87.6 116 82 110.4 82 103.5V58.5C82 51.6 87.6 46 94.5 46ZM93 58.5V103.5C93 104.9 94.1 106 95.5 106H109.5C110.9 106 112 104.9 112 103.5V58.5C112 57.1 110.9 56 109.5 56H95.5C94.1 56 93 57.1 93 58.5Z" />
-  <!-- O #2 (x=133..174) -->
-  <path fill="#FFFFFF" fill-rule="evenodd" clip-rule="evenodd" d="M145.5 46H161.5C168.4 46 174 51.6 174 58.5V103.5C174 110.4 168.4 116 161.5 116H145.5C138.6 116 133 110.4 133 103.5V58.5C133 51.6 138.6 46 145.5 46ZM144 58.5V103.5C144 104.9 145.1 106 146.5 106H160.5C161.9 106 163 104.9 163 103.5V58.5C163 57.1 161.9 56 160.5 56H146.5C145.1 56 144 57.1 144 58.5Z" />
-  <!-- M (x=183..224) -->
-  <path fill="#FFFFFF" d="M183 46H193.2L203.5 78.5L213.8 46H224V116H214.2V71.5L207.4 98H199.6L192.8 71.5V116H183V46Z" />
-
-  <!-- ROW 2: T E A M (Flush-aligned x=32..224, y=132..202, h=70) -->
-  <!-- T (x=32..73) -->
-  <path fill="#FF6600" d="M32 132H73V142.5H58V202H47V142.5H32V132Z" />
-  <!-- E (x=82..123) -->
-  <path fill="#FF6600" d="M82 132H123V142H93V161.5H118V171.5H93V192H123V202H82V132Z" />
-  <!-- A (x=133..174) -->
-  <path fill="#FF6600" fill-rule="evenodd" clip-rule="evenodd" d="M147.8 132H159.2L174 202H163L160.2 186.5H146.8L144 202H133L147.8 132ZM148.6 176.5H158.4L153.5 148.5L148.6 176.5Z" />
-  <!-- M (x=183..224) -->
-  <path fill="#FF6600" d="M183 132H193.2L203.5 164.5L213.8 132H224V202H214.2V157.5L207.4 184H199.6L192.8 157.5V202H183V132Z" />
-
-  <!-- Precision Squared Telemetry Bar (x=32..224) -->
-  <rect x="32" y="218" width="134" height="5" rx="2.5" fill="#FF6600" />
-  <rect x="176" y="218" width="48" height="5" rx="2.5" fill="#FFFFFF" fill-opacity="0.48" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none" role="img" aria-label="BOOM TEAM App Icon">
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="#111111"/>
+  
+  <g transform="translate(30.72 30.72) scale(0.76)">
+    <path d="M 42 44 L 92 44 C 100.8 44 108 51.2 108 60 L 108 82 C 108 100.8 92.8 116 74 116 L 42 116 C 29.8 116 20 106.2 20 94 L 20 66 C 20 53.8 29.8 44 42 44 Z" fill="#FF4D00"/>
+    <path d="M 138 44 L 200 44 C 219.9 44 236 60.1 236 80 C 236 99.9 219.9 116 200 116 L 154 116 C 126.5 116 108 134.5 108 162 L 108 194 C 108 203.9 99.9 212 90 212 L 40 212 C 28.9 212 20 203.1 20 192 L 20 166 C 20 147.2 35.2 132 54 132 L 78 132 C 105.5 132 124 113.5 124 86 L 124 58 C 124 50.3 130.3 44 138 44 Z" fill="#FFFFFF"/>
+    <path d="M 160 132 L 196 132 C 218.1 132 236 149.9 236 172 C 236 194.1 218.1 212 196 212 L 138 212 C 131.4 212 126 206.6 126 200 L 126 166 C 126 147.2 141.2 132 160 132 Z" fill="#FFFFFF"/>
+  </g>
 </svg>

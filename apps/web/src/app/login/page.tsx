@@ -182,17 +182,17 @@ function LoginContent() {
 
   return (
     <AppShell>
-      <div className="max-w-md mx-auto mt-3 sm:mt-8 bg-white border border-[#E4E4E7] rounded-2xl p-5 sm:p-6 space-y-5 shadow-sm">
+      <div className="max-w-md mx-auto mt-2 sm:mt-8 bg-white dark:bg-[#181818] border border-[#EAEAEA] dark:border-[#303030] rounded-[14px] p-4 sm:p-6 space-y-4 shadow-xs">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <BrandLogo iconSize={34} tone="adaptive" showSubtitle />
-          <div className="flex items-center gap-1.5">
+          <BrandLogo iconSize={28} tone="adaptive" showSubtitle subtitle="Make Every Hour Count." />
+          <div className="hidden lg:flex items-center gap-1.5">
             <ThemeToggle />
             <LanguageSwitcher />
           </div>
         </div>
 
         <div>
-          <h1 className="text-xl sm:text-2xl font-black text-[#09090B]">
+          <h1 className="fluid-title text-[#111111] dark:text-white">
             {mode === "create"
               ? tx("Create Your Company Account", "创建您的公司管理账号", "建立您的公司管理帳號")
               : mode === "join"

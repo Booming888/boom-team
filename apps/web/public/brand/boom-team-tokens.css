@@ -1,0 +1,50 @@
+/* BOOM TEAM design tokens — version 1.0 */
+:root {
+  color-scheme: light;
+  --bt-black: #111111;
+  --bt-white: #FFFFFF;
+  --bt-orange: #FF4D00;
+  --bt-dark-surface: #181818;
+  --bt-warm-surface: #F7F7F5;
+  --bt-border: #EAEAEA;
+  --bt-text-secondary: #737373;
+  --bt-text-muted: #A3A3A3;
+  --bt-success: #16A36A;
+  --bt-warning: #F2A900;
+  --bt-error: #E5484D;
+  --bt-font-sans: "Geist", Inter, ui-sans-serif, system-ui, sans-serif;
+  --bt-font-mono: "Geist Mono", ui-monospace, SFMono-Regular, monospace;
+  --bt-radius-sm: 6px;
+  --bt-radius-md: 10px;
+  --bt-radius-lg: 14px;
+  --bt-radius-xl: 18px;
+  --bt-space-1: 4px; --bt-space-2: 8px; --bt-space-3: 12px;
+  --bt-space-4: 16px; --bt-space-5: 20px; --bt-space-6: 24px;
+  --bt-space-8: 32px; --bt-space-10: 40px; --bt-space-12: 48px;
+  --bt-control-height: 40px;
+  --bt-transition: 180ms cubic-bezier(.2,.7,.2,1);
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bt-app-bg: #111111;
+  --bt-panel: #181818;
+  --bt-border: #303030;
+  --bt-text: #FFFFFF;
+  --bt-text-secondary: #A3A3A3;
+}
+[data-theme="light"], :root {
+  --bt-app-bg: #FFFFFF;
+  --bt-panel: #F7F7F5;
+  --bt-text: #111111;
+}
+* { box-sizing: border-box; }
+body { font-family: var(--bt-font-sans); color: var(--bt-text); background: var(--bt-app-bg); }
+.button-primary {
+  min-height: var(--bt-control-height); padding: 0 16px; border: 1px solid var(--bt-orange);
+  border-radius: var(--bt-radius-md); background: var(--bt-orange); color: #fff;
+  font: 600 14px/1 var(--bt-font-sans); transition: transform var(--bt-transition), filter var(--bt-transition);
+}
+.button-primary:hover { filter: brightness(.96); }
+.button-primary:active { transform: translateY(1px); }
+.card { background: var(--bt-white); border: 1px solid var(--bt-border); border-radius: var(--bt-radius-lg); }
+.metric-value { font: 700 32px/1.1 var(--bt-font-mono); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }

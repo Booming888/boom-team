@@ -109,7 +109,7 @@ export function ThemeToggle({ darkSurface = false }: { darkSurface?: boolean }) 
 
   const surfaceCls = darkSurface
     ? "bg-white/10 hover:bg-white/15 border-white/15 text-zinc-100"
-    : "glass-control hover:border-[#FF6600]/60";
+    : "glass-control hover:border-[#FF4D00]/60";
 
   return (
     <button
@@ -122,9 +122,9 @@ export function ThemeToggle({ darkSurface = false }: { darkSurface?: boolean }) 
       className={`inline-flex items-center justify-center w-11 h-11 sm:w-9 sm:h-9 rounded-xl sm:rounded-lg border backdrop-blur-xl transition-all shadow-xs shrink-0 ${surfaceCls}`}
     >
       {isDark ? (
-        <Sun className="w-4 h-4 text-[#FF8533]" />
+        <Sun className="w-4 h-4 text-[#FF4D00]" />
       ) : (
-        <Moon className="w-4 h-4 text-zinc-600 dark:text-zinc-300" />
+        <Moon className="w-4 h-4 text-[#737373] dark:text-[#A3A3A3]" />
       )}
     </button>
   );
@@ -160,10 +160,10 @@ export function SetupThemeSelector() {
             aria-checked={active}
             data-testid={`setup-theme-${opt.id}`}
             onClick={() => setTheme(opt.id)}
-            className={`min-h-[42px] px-3.5 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-2 transition-all ${
+            className={`min-h-[42px] px-3.5 py-2 rounded-[10px] border text-xs font-bold inline-flex items-center gap-2 transition-all ${
               active
-                ? "bg-[#FF6600] text-white border-[#FF6600] shadow-xs"
-                : "glass-control hover:border-[#FF6600]/60"
+                ? "bg-[#FF4D00] text-white border-[#FF4D00] shadow-xs"
+                : "glass-control hover:border-[#FF4D00]/60"
             }`}
           >
             <Icon className="w-3.5 h-3.5 shrink-0" />

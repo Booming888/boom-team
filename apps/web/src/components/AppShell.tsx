@@ -143,15 +143,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           title={sidebarCollapsed ? item.label : undefined}
           aria-current={active ? "page" : undefined}
           onClick={() => setMobileOpen(false)}
-          className={`flex items-center min-h-[44px] lg:min-h-[40px] ${
+          className={`relative flex items-center min-h-[44px] lg:min-h-[38px] ${
             sidebarCollapsed ? "lg:justify-center lg:px-2" : "px-3.5"
-          } gap-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all ${
+          } gap-3 py-2 rounded-[8px] text-[13px] font-medium transition-colors ${
             active
-              ? "bg-[#FF6600] text-white shadow-sm shadow-orange-500/20"
-              : "text-zinc-300 hover:bg-zinc-900 hover:text-white"
+              ? "bg-[#202020] text-white font-semibold"
+              : "text-[#A3A3A3] hover:bg-[#181818] hover:text-white"
           }`}
         >
-          <Icon className="w-4 h-4 shrink-0" />
+          {active && (
+            <span
+              aria-hidden="true"
+              className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[#FF4D00]"
+            />
+          )}
+          <Icon className={`w-4 h-4 shrink-0 ${active ? "text-[#FF4D00]" : ""}`} />
           <span className={`truncate ${sidebarCollapsed ? "lg:hidden" : ""}`}>{item.label}</span>
         </Link>
       );
@@ -159,9 +165,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const showTopBanner = simulatorActive || Boolean(session && !trial.isPaid);
+  const hideUtilityTopBar = pathname === "/login" && !session && !simulatorActive;
 
   return (
-    <div className="min-h-dvh-safe flex flex-col bg-[#F8F9FC] text-[#09090B]">
+    <div className="min-h-dvh-safe flex flex-col bg-[#F7F7F5] dark:bg-[#111111] text-[#111111] dark:text-white">
       {/* Conditional Top Status Banner (Isolated Demo Mode OR Trial Status) */}
       {showTopBanner && (
         <div
@@ -238,14 +245,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       <div className="flex-1 flex flex-col lg:flex-row min-w-0">
-        {/* Mobile Sticky Top Header (Safe-Area Aware + >=44pt Hit Targets) */}
+        {/* Mobile Sticky Top Header (Single Consolidated Navigation Affordance + >=44pt Hit Targets) */}
         <header
           className={`lg:hidden sticky top-0 z-30 ${
             showTopBanner ? "" : "pt-safe"
-          } min-h-[56px] px-3 sm:px-4 py-1.5 bg-[#09090B] text-white border-b border-zinc-800 flex items-center justify-between gap-2 no-print`}
+          } min-h-[56px] px-3.5 sm:px-4 py-1.5 bg-[#111111] text-white border-b border-[#262626] flex items-center justify-between gap-2 no-print`}
         >
           <Link href="/" className="min-h-[44px] inline-flex items-center gap-2 min-w-0 pr-1">
-            <BrandLogo iconSize={32} compact tone="dark-bg" />
+            <BrandLogo iconSize={28} compact tone="dark-bg" />
           </Link>
           <div className="flex items-center gap-1.5 shrink-0">
             <ThemeToggle darkSurface />
@@ -253,7 +260,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setMobileOpen(!mobileOpen)}
-              className="w-11 h-11 rounded-xl bg-zinc-900 border border-zinc-700 grid place-items-center text-white shrink-0"
+              className="w-11 h-11 rounded-[10px] bg-[#181818] border border-[#303030] grid place-items-center text-white shrink-0"
               aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
               aria-expanded={mobileOpen}
             >
@@ -275,12 +282,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           data-testid="app-sidebar"
           className={`${
             sidebarCollapsed ? "lg:w-[72px]" : "lg:w-[244px]"
-          } w-[272px] max-w-[84vw] shrink-0 bg-[#09090B] text-white border-r border-zinc-800/90 flex flex-col justify-between fixed lg:sticky top-0 h-dvh-safe pt-safe pb-safe z-50 lg:z-30 transition-transform duration-200 overflow-y-auto overscroll-contain no-print ${
+          } w-[272px] max-w-[84vw] shrink-0 bg-[#111111] text-white border-r border-[#262626] flex flex-col justify-between fixed lg:sticky top-0 h-dvh-safe pt-safe pb-safe z-50 lg:z-30 transition-transform duration-200 overflow-y-auto overscroll-contain no-print ${
             mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
           }`}
         >
           <div>
-            <div className="min-h-[64px] px-4 flex items-center justify-between gap-2 border-b border-zinc-800/80">
+            <div className="min-h-[64px] px-4 flex items-center justify-between gap-2 border-b border-[#262626]">
               <Link
                 href="/"
                 onClick={() => setMobileOpen(false)}
@@ -289,9 +296,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }`}
               >
                 <BrandLogo
-                  iconSize={36}
+                  iconSize={30}
                   showWordmark={!sidebarCollapsed}
                   showSubtitle={!sidebarCollapsed}
+                  subtitle="Make Every Hour Count."
                   tone="dark-bg"
                 />
               </Link>
@@ -501,8 +509,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Main Content Area */}
         <div className="flex-1 min-w-0 flex flex-col">
-          <TopFilterBar />
-          <main className="flex-1 p-3 sm:p-6 pb-safe-main max-w-[1440px] w-full mx-auto min-w-0">
+          {!hideUtilityTopBar && <TopFilterBar />}
+          <main className="flex-1 p-3.5 sm:p-6 pb-safe-main max-w-[1440px] w-full mx-auto min-w-0">
             {children}
           </main>
         </div>

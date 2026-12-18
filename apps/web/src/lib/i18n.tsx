@@ -153,7 +153,7 @@ export function LanguageSwitcher({
         onClick={() => setOpen((v) => !v)}
         className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-2.5 py-1 rounded-xl sm:rounded-lg border backdrop-blur-xl text-xs font-bold transition-all shadow-xs select-none ${triggerTone}`}
       >
-        <Globe className="w-3.5 h-3.5 text-[#FF6600] shrink-0" />
+        <Globe className="w-3.5 h-3.5 text-[#FF4D00] shrink-0" />
         <span className="tracking-tight whitespace-nowrap">
           {currentLangMeta.shortLabel}
         </span>
@@ -195,9 +195,9 @@ export function LanguageSwitcher({
                     setLang(opt.id);
                     setOpen(false);
                   }}
-                  className={`w-full min-h-[38px] sm:min-h-[34px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left text-xs transition-colors ${
+                  className={`w-full min-h-[38px] sm:min-h-[34px] px-2.5 py-1.5 rounded-[10px] flex items-center justify-between gap-2 text-left text-xs transition-colors ${
                     active
-                      ? "bg-[#FF6600] text-white font-bold shadow-xs"
+                      ? "bg-[#FF4D00] text-white font-bold shadow-xs"
                       : "hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
                   }`}
                 >
@@ -250,17 +250,17 @@ export function SetupLanguageSelector({ compact = false }: { compact?: boolean }
             onClick={() => setLang(opt.id)}
             className={`min-h-[44px] ${
               compact ? "px-2.5 py-1.5" : "px-3 py-2"
-            } rounded-xl border text-left flex items-center justify-between gap-1.5 transition-all ${
+            } rounded-[10px] border text-left flex items-center justify-between gap-1.5 transition-all ${
               active
-                ? "bg-[#FF6600]/12 border-[#FF6600] text-[#FF6600] font-bold shadow-xs"
-                : "bg-white/70 dark:bg-zinc-900/70 border-[#E5E7EB] dark:border-zinc-800 hover:border-[#FF6600]/60"
+                ? "bg-[#FF4D00]/12 border-[#FF4D00] text-[#FF4D00] font-bold shadow-xs"
+                : "bg-white/70 dark:bg-[#202020]/70 border-[#EAEAEA] dark:border-[#303030] hover:border-[#FF4D00]/60"
             }`}
           >
             <span className="min-w-0">
               <span className="block text-xs font-bold truncate">{opt.nativeName}</span>
               <span className="block text-[10px] opacity-65 truncate">{opt.englishName}</span>
             </span>
-            {active && <Check className="w-3.5 h-3.5 text-[#FF6600] shrink-0" />}
+            {active && <Check className="w-3.5 h-3.5 text-[#FF4D00] shrink-0" />}
           </button>
         );
       })}

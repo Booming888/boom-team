@@ -102,22 +102,19 @@ export async function sendVerificationOtpEmail(
   const formattedCode = `${code.slice(0, 3)} ${code.slice(3)}`;
 
   const html = `
-    <div style="font-family:Inter,Arial,sans-serif;max-width:480px;margin:0 auto;padding:28px;border:1px solid #e5e7eb;border-radius:16px;background:#ffffff;">
+    <div style="font-family:'Geist',Inter,Arial,sans-serif;max-width:480px;margin:0 auto;padding:28px;border:1px solid #eaeaea;border-radius:14px;background:#ffffff;">
       <div style="display:flex;align-items:center;gap:10px;">
-        <div style="display:inline-block;background:#09090b;padding:6px 9px;border-radius:10px;line-height:1.05;text-align:center;font-family:'Space Grotesk',Inter,Arial,sans-serif;font-weight:800;letter-spacing:0.06em;">
-          <div style="color:#ffffff;font-size:10px;">BOOM</div>
-          <div style="color:#ff6600;font-size:10px;">TEAM</div>
-        </div>
-        <div style="font-weight:800;font-size:16px;color:#09090b;letter-spacing:0.03em;">
-          BOOM <span style="color:#ff6600;">TEAM</span> <span style="color:#71717a;font-size:11px;font-weight:600;">by BOOM TECH</span>
+        <img src="https://pulselite-web.pages.dev/brand/app-icon-dark-512.png" alt="BOOM TEAM" width="32" height="32" style="border-radius:8px;display:block;" />
+        <div style="font-weight:800;font-size:16px;color:#111111;letter-spacing:-0.02em;">
+          BOOM TEAM <span style="color:#737373;font-size:11px;font-weight:500;">· Make Every Hour Count.</span>
         </div>
       </div>
-      <h2 style="font-size:19px;color:#09090b;margin:18px 0 8px;">${copy.heading}</h2>
-      <p style="font-size:13px;color:#52525b;line-height:1.6;margin:0 0 18px;">${copy.bodyNote}</p>
-      <div style="margin:20px 0;padding:18px;text-align:center;background:#09090b;color:#ff6600;font-size:32px;font-weight:900;letter-spacing:8px;border-radius:12px;font-family:'JetBrains Mono',monospace;">
+      <h2 style="font-size:19px;color:#111111;margin:18px 0 8px;">${copy.heading}</h2>
+      <p style="font-size:13.5px;color:#737373;line-height:1.6;margin:0 0 18px;">${copy.bodyNote}</p>
+      <div style="margin:20px 0;padding:18px;text-align:center;background:#111111;color:#ff4d00;font-size:32px;font-weight:800;letter-spacing:8px;border-radius:12px;font-family:'Geist Mono',monospace;">
         ${formattedCode}
       </div>
-      <p style="font-size:11px;color:#71717a;margin-top:16px;">
+      <p style="font-size:11px;color:#a3a3a3;margin-top:16px;">
         ${copy.footerNote}
       </p>
     </div>

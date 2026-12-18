@@ -43,16 +43,16 @@ export function TeamComparisonChart({ members, intervals, targetHours = 8 }: Pro
     const el = chartRef.current;
     const applyOptions = () => {
       const compact = el.clientWidth < 480;
-      const primaryAxisInk = isDark ? "#F4F4F5" : "#09090B";
-      const mutedAxisInk = isDark ? "#A1A1AA" : "#52525B";
-      const splitColor = isDark ? "#232733" : "#F3F4F6";
+      const primaryAxisInk = isDark ? "#FFFFFF" : "#111111";
+      const mutedAxisInk = isDark ? "#A3A3A3" : "#737373";
+      const splitColor = isDark ? "#303030" : "#EAEAEA";
       chart.setOption({
         tooltip: {
           trigger: "axis",
           confine: true,
           axisPointer: { type: "shadow" },
-          backgroundColor: isDark ? "rgba(18, 20, 28, 0.96)" : "rgba(255, 255, 255, 0.97)",
-          borderColor: isDark ? "#2E3344" : "#E5E7EB",
+          backgroundColor: isDark ? "rgba(24, 24, 24, 0.96)" : "rgba(255, 255, 255, 0.98)",
+          borderColor: isDark ? "#303030" : "#EAEAEA",
           textStyle: { color: primaryAxisInk },
           formatter: (params: unknown) => {
             const arr = Array.isArray(params)
@@ -70,7 +70,7 @@ export function TeamComparisonChart({ members, intervals, targetHours = 8 }: Pro
             return `<div style="font-size:12px;max-width:250px;white-space:normal;">
               <div style="font-weight:700;margin-bottom:4px;">${row.member.displayName} (${formatHms(row.totalSec)} · ${row.productivityPct}%)</div>
               ${lines.join("<br/>")}
-              <div style="margin-top:4px;color:#FF6600;font-size:11px;">Tap bar to inspect details →</div>
+              <div style="margin-top:4px;color:#FF4D00;font-size:11px;">Tap bar to inspect details →</div>
             </div>`;
           },
         },
@@ -103,17 +103,17 @@ export function TeamComparisonChart({ members, intervals, targetHours = 8 }: Pro
             name: tx("Productive", "高效", "高效"),
             type: "bar",
             stack: "total",
-            itemStyle: { color: "#22C55E" },
+            itemStyle: { color: "#16A36A" },
             data: ordered.map((s) => s.prodHr),
             markLine:
               targetHours > 0
                 ? {
                     symbol: ["none", "none"],
                     silent: true,
-                    lineStyle: { color: "#FF6600", type: "dashed", width: 1.5 },
+                    lineStyle: { color: "#FF4D00", type: "dashed", width: 1.5 },
                     label: {
                       formatter: compact ? `${targetHours}h` : `${targetHours}h ${tx("Target", "标准工时", "標準工時")}`,
-                      color: "#FF6600",
+                      color: "#FF4D00",
                       fontSize: 10,
                       fontWeight: 700,
                       position: "insideEndTop",
@@ -133,21 +133,21 @@ export function TeamComparisonChart({ members, intervals, targetHours = 8 }: Pro
             name: tx("Neutral", "中性", "中性"),
             type: "bar",
             stack: "total",
-            itemStyle: { color: "#818CF8" },
+            itemStyle: { color: "#737373" },
             data: ordered.map((s) => s.neutHr),
           },
           {
             name: tx("Idle", "无操作", "無操作"),
             type: "bar",
             stack: "total",
-            itemStyle: { color: "#F59E0B" },
+            itemStyle: { color: "#F2A900" },
             data: ordered.map((s) => s.idleHr),
           },
           {
             name: tx("Unproductive", "分心", "分心"),
             type: "bar",
             stack: "total",
-            itemStyle: { color: "#EF4444" },
+            itemStyle: { color: "#E5484D" },
             data: ordered.map((s) => s.unprodHr),
           },
         ],

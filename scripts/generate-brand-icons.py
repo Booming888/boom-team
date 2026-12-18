@@ -1,297 +1,316 @@
 """
-BOOM TEAM Brand Icon Master Generator
-Generates pixel-exact, supersampled (2048x2048 -> Lanczos) desktop & web icons
-featuring the high-tech squared-align BOOM (top) / TEAM (bottom) geometric mark.
-Both rows are mathematically flush-aligned to x=[256..1792] (exact 1536px width).
+BOOM TEAM Official Brand Identity Master Asset Generator (CAD-Exact Vector Geometry)
+Constructs laser-precise mathematical SVG Bezier & Arc paths matching the official
+BOOM TEAM Modular BT Brand Identity Sheet (`#FF4D00` BOOM Orange, `#111111` Jet Black,
+`#FFFFFF` Pure White, `#F7F7F5` Warm Neutral, `#EAEAEA` Border), uploads the complete
+brand asset suite into `apps/web/public/brand/`, and generates supersampled native
+Desktop & Web PWA icons (`icon.ico`, `32x32`, `128x128`, `256x256`, `512x512`).
 """
 
+import json
+import math
+import shutil
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
+BRAND_KIT_DIR = Path(r"C:\my_projects\BOOM_TEAM_Brand_Identity_Kit")
 TAURI_ICONS = ROOT / "apps" / "agent" / "src-tauri" / "icons"
 WEB_PUBLIC = ROOT / "apps" / "web" / "public"
+WEB_BRAND_DIR = WEB_PUBLIC / "brand"
+WEB_APP_ICON_SVG = ROOT / "apps" / "web" / "src" / "app" / "icon.svg"
+
+BT_ORANGE = "#FF4D00"
+BT_ORANGE_RGB = (255, 77, 0, 255)
+BT_BLACK = "#111111"
+BT_BLACK_RGB = (17, 17, 17, 255)
+BT_WHITE = "#FFFFFF"
+BT_WHITE_RGB = (255, 255, 255, 255)
+BT_BORDER_RGB = (234, 234, 234, 255)
+
+# Exact kappa for 90-degree circular cubic Bezier approximation
+K = 0.5522847498
+
+# ============================================================================
+# Pure CAD SVG Paths in 256x256 ViewBox (Measured 1:1 from Official Brand Sheet)
+# Grid:
+#   Left col: x = [20 .. 108] (w=88) | Gutter = 16 | Right col: x = [124 .. 236] (w=112)
+#   Top row:  y = [44 .. 116] (h=72) | Gutter = 16 | Bot row:   y = [132 .. 212] (h=80)
+# ============================================================================
+
+# 1. Top-Left BOOM Orange Module:
+#    TL r=22, TR r=16, BR sweeping r=34, BL r=22
+ORANGE_D = (
+    "M 42 44 "
+    "L 92 44 "
+    "C 100.8 44 108 51.2 108 60 "
+    "L 108 82 "
+    "C 108 100.8 92.8 116 74 116 "
+    "L 42 116 "
+    "C 29.8 116 20 106.2 20 94 "
+    "L 20 66 "
+    "C 20 53.8 29.8 44 42 44 Z"
+)
+
+# 2. Connected Diagonal Modular BT Bridge (Top-Right D-bowl + fluid concave bridge + Bottom-Left module):
+BRIDGE_D = (
+    "M 138 44 "
+    "L 200 44 "
+    "C 219.9 44 236 60.1 236 80 "
+    "C 236 99.9 219.9 116 200 116 "
+    "L 154 116 "
+    "C 126.5 116 108 134.5 108 162 "
+    "L 108 194 "
+    "C 108 203.9 99.9 212 90 212 "
+    "L 40 212 "
+    "C 28.9 212 20 203.1 20 192 "
+    "L 20 166 "
+    "C 20 147.2 35.2 132 54 132 "
+    "L 78 132 "
+    "C 105.5 132 124 113.5 124 86 "
+    "L 124 58 "
+    "C 124 50.3 130.3 44 138 44 Z"
+)
+
+# 3. Bottom-Right Modular B Lower Bowl:
+#    TL sweeping r=34 (parallel to bridge channel!), TR/BR full D-pill r=40, BL crisp r=12
+LOBE_D = (
+    "M 160 132 "
+    "L 196 132 "
+    "C 218.1 132 236 149.9 236 172 "
+    "C 236 194.1 218.1 212 196 212 "
+    "L 138 212 "
+    "C 131.4 212 126 206.6 126 200 "
+    "L 126 166 "
+    "C 126 147.2 141.2 132 160 132 Z"
+)
 
 
-def draw_B(draw: ImageDraw.ImageDraw, x: float, y: float, w: float, h: float, s: float, fill: tuple):
-    r = w * 0.34
-    mid_y = y + h * 0.48
-    # Left stem
-    draw.rectangle([x, y, x + s, y + h], fill=fill)
-    # Top bowl
-    draw.rounded_rectangle([x, y, x + w * 0.96, mid_y + s * 0.45], radius=r, fill=fill)
-    draw.rounded_rectangle(
-        [x + s, y + s * 0.9, x + w * 0.96 - s * 0.95, mid_y - s * 0.45],
-        radius=max(4, r * 0.42),
-        fill=(0, 0, 0, 0),
-    )
-    # Wait: pasting transparent over RGBA doesn't cut out unless drawn on isolated glyph mask!
-
-
-def make_glyph_mask(size: int) -> tuple[Image.Image, Image.Image]:
-    """
-    Returns two 1-channel ('L') masks at `size x size`:
-      - top_mask: 'BOOM' flush-justified across [x0..x1]
-      - bot_mask: 'TEAM' flush-justified across [x0..x1]
-    Guaranteed 100% mathematical squared alignment (left edge x0, right edge x1).
-    """
-    top = Image.new("L", (size, size), 0)
-    bot = Image.new("L", (size, size), 0)
-    dt = ImageDraw.Draw(top)
-    db = ImageDraw.Draw(bot)
-
-    # Exact square bounding box inside the icon:
-    # Horizontal span: [256 .. 1792] -> width = 1536 (75% of 2048)
-    # Vertical span:   [388 .. 1660] -> height = 1272, centered with precision gap
-    x0 = round(size * 0.125)
-    x1 = size - x0
-    span_w = x1 - x0  # 1536 at 2048
-
-    gap_x = round(size * 0.036)  # 74px inter-letter gap -> 4 letters + 3 gaps = 1536
-    gw = (span_w - 3 * gap_x) / 4.0  # exact glyph width so letter 4 ends at x1!
-
-    row_h = round(size * 0.275)  # 563px tall per row
-    row_gap = round(size * 0.064)  # 131px vertical separation
-    total_h = row_h * 2 + row_gap
-    y_top = (size - total_h) // 2 - round(size * 0.012)
-    y_bot = y_top + row_h + row_gap
-
-    s = round(gw * 0.255)  # crisp bold architectural stroke
-
-    def gx(idx: int) -> tuple[int, int]:
-        lx = round(x0 + idx * (gw + gap_x))
-        rx = x1 if idx == 3 else round(x0 + idx * (gw + gap_x) + gw)
-        return lx, rx
-
-    # ---- ROW 1: B - O - O - M ----
-    # 1. 'B'
-    bx0, bx1 = gx(0)
-    bw = bx1 - bx0
-    mid = y_top + round(row_h * 0.485)
-    rad_top = round(bw * 0.24)
-    rad_bot = round(bw * 0.25)
-    dt.rounded_rectangle([bx0, y_top, bx0 + round(bw * 0.95), mid + s // 2], radius=rad_top, fill=255)
-    dt.rounded_rectangle([bx0, mid - s // 2, bx1, y_top + row_h], radius=rad_bot, fill=255)
-    dt.rectangle([bx0, y_top, bx0 + s, y_top + row_h], fill=255)
-    # Cut inner counters of B
-    in_r = max(4, round(s * 0.32))
-    dt.rounded_rectangle(
-        [bx0 + s, y_top + round(s * 0.88), bx0 + round(bw * 0.95) - s, mid - round(s * 0.42)],
-        radius=in_r,
-        fill=0,
-    )
-    dt.rounded_rectangle(
-        [bx0 + s, mid + round(s * 0.44), bx1 - s, y_top + row_h - round(s * 0.88)],
-        radius=in_r,
-        fill=0,
-    )
-
-    # 2 & 3. 'O', 'O' (squared tech stadium / super-rounded geometric O)
-    for idx in (1, 2):
-        ox0, ox1 = gx(idx)
-        ow = ox1 - ox0
-        orad = round(ow * 0.30)
-        irad = max(4, round((ow - 2 * s) * 0.24))
-        dt.rounded_rectangle([ox0, y_top, ox1, y_top + row_h], radius=orad, fill=255)
-        dt.rounded_rectangle([ox0 + s, y_top + s, ox1 - s, y_top + row_h - s], radius=irad, fill=0)
-
-    # 4. 'M' (flush right at x1 — razor-sharp architectural geometric M)
-    def draw_M(d: ImageDraw.ImageDraw, mx0: int, mx1: int, my0: int, mh: int):
-        ms = round(s * 0.86)
-        mcx = (mx0 + mx1) / 2.0
-        # Fill full outer M silhouette, then carve clean lower & upper V counters!
-        d.rectangle([mx0, my0, mx1, my0 + mh], fill=255)
-        # Carve top V notch
-        top_v_depth = my0 + round(mh * 0.48)
-        d.polygon(
-            [
-                (mx0 + round(ms * 1.05), my0 - 2),
-                (mx1 - round(ms * 1.05), my0 - 2),
-                (round(mcx), top_v_depth),
-            ],
-            fill=0,
+def eval_cubic_bezier(p0, p1, p2, p3, steps=48):
+    pts = []
+    for i in range(1, steps + 1):
+        t = i / steps
+        mt = 1.0 - t
+        x = (
+            mt**3 * p0[0]
+            + 3 * mt**2 * t * p1[0]
+            + 3 * mt * t**2 * p2[0]
+            + t**3 * p3[0]
         )
-        # Carve bottom-left and bottom-right leg counters under the V chevron
-        apex_low = my0 + round(mh * 0.80)
-        d.polygon(
-            [
-                (mx0 + ms, my0 + round(mh * 0.34)),
-                (round(mcx - ms * 0.44), apex_low),
-                (round(mcx - ms * 0.44), my0 + mh + 2),
-                (mx0 + ms, my0 + mh + 2),
-            ],
-            fill=0,
+        y = (
+            mt**3 * p0[1]
+            + 3 * mt**2 * t * p1[1]
+            + 3 * mt * t**2 * p2[1]
+            + t**3 * p3[1]
         )
-        d.polygon(
-            [
-                (mx1 - ms, my0 + round(mh * 0.34)),
-                (round(mcx + ms * 0.44), apex_low),
-                (round(mcx + ms * 0.44), my0 + mh + 2),
-                (mx1 - ms, my0 + mh + 2),
-            ],
-            fill=0,
+        pts.append((x, y))
+    return pts
+
+
+def svg_path_to_polygon(d: str, scale: float = 1.0, offset: tuple[float, float] = (0.0, 0.0)):
+    """Evaluates M / L / C / Z SVG path commands to high-density polygon vertices."""
+    tokens = d.replace("Z", " Z ").split()
+    i = 0
+    curr = (0.0, 0.0)
+    poly = []
+    while i < len(tokens):
+        cmd = tokens[i]
+        if cmd == "M":
+            curr = (float(tokens[i + 1]), float(tokens[i + 2]))
+            poly.append(curr)
+            i += 3
+        elif cmd == "L":
+            curr = (float(tokens[i + 1]), float(tokens[i + 2]))
+            poly.append(curr)
+            i += 3
+        elif cmd == "C":
+            p1 = (float(tokens[i + 1]), float(tokens[i + 2]))
+            p2 = (float(tokens[i + 3]), float(tokens[i + 4]))
+            p3 = (float(tokens[i + 5]), float(tokens[i + 6]))
+            poly.extend(eval_cubic_bezier(curr, p1, p2, p3, steps=64))
+            curr = p3
+            i += 7
+        elif cmd == "Z":
+            i += 1
+        else:
+            i += 1
+    ox, oy = offset
+    return [(x * scale + ox, y * scale + oy) for (x, y) in poly]
+
+
+def build_symbol_svg(orange_fill: str, bt_fill: str) -> str:
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none" role="img" aria-label="BOOM TEAM">
+  <path d="{ORANGE_D}" fill="{orange_fill}"/>
+  <path d="{BRIDGE_D}" fill="{bt_fill}"/>
+  <path d="{LOBE_D}" fill="{bt_fill}"/>
+</svg>
+"""
+
+
+def build_app_icon_svg(dark: bool = True) -> str:
+    bg = BT_BLACK if dark else BT_WHITE
+    bt_fill = BT_WHITE if dark else BT_BLACK
+    border = (
+        ""
+        if dark
+        else '<rect x="10" y="10" width="236" height="236" rx="54" stroke="#EAEAEA" stroke-width="4"/>'
+    )
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none" role="img" aria-label="BOOM TEAM App Icon">
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="{bg}"/>
+  {border}
+  <g transform="translate(30.72 30.72) scale(0.76)">
+    <path d="{ORANGE_D}" fill="{BT_ORANGE}"/>
+    <path d="{BRIDGE_D}" fill="{bt_fill}"/>
+    <path d="{LOBE_D}" fill="{bt_fill}"/>
+  </g>
+</svg>
+"""
+
+
+def build_horizontal_svg(dark: bool = False) -> str:
+    ink = BT_WHITE if dark else BT_BLACK
+    sub = "#A3A3A3" if dark else "#737373"
+    div = "#303030" if dark else "#EAEAEA"
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 180" fill="none" role="img" aria-label="BOOM TEAM — Make Every Hour Count.">
+  <g transform="translate(12 11) scale(0.62)">
+    <path d="{ORANGE_D}" fill="{BT_ORANGE}"/>
+    <path d="{BRIDGE_D}" fill="{ink}"/>
+    <path d="{LOBE_D}" fill="{ink}"/>
+  </g>
+  <line x1="196" y1="26" x2="196" y2="154" stroke="{div}" stroke-width="2"/>
+  <text x="224" y="100" font-family="'Geist', 'Inter', system-ui, sans-serif" font-size="72" font-weight="800" letter-spacing="-1.5" fill="{ink}">BOOM TEAM</text>
+  <text x="226" y="142" font-family="'Geist', 'Inter', system-ui, sans-serif" font-size="24" font-weight="400" letter-spacing="4.2" fill="{sub}">Make Every Hour Count.</text>
+</svg>
+"""
+
+
+def build_stacked_svg(dark: bool = False) -> str:
+    ink = BT_WHITE if dark else BT_BLACK
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 340" fill="none" role="img" aria-label="BOOM TEAM Stacked Logo">
+  <g transform="translate(62 12) scale(0.765)">
+    <path d="{ORANGE_D}" fill="{BT_ORANGE}"/>
+    <path d="{BRIDGE_D}" fill="{ink}"/>
+    <path d="{LOBE_D}" fill="{ink}"/>
+  </g>
+  <text x="160" y="252" text-anchor="middle" font-family="'Geist', 'Inter', system-ui, sans-serif" font-size="56" font-weight="800" letter-spacing="-1" fill="{ink}">BOOM</text>
+  <text x="160" y="308" text-anchor="middle" font-family="'Geist', 'Inter', system-ui, sans-serif" font-size="56" font-weight="800" letter-spacing="1.5" fill="{BT_ORANGE}">TEAM</text>
+</svg>
+"""
+
+
+def render_app_icon_raster(dark: bool = True, compact_small: bool = False) -> Image.Image:
+    M = 2048
+    canvas = Image.new("RGBA", (M, M), (0, 0, 0, 0))
+
+    pad = round(M * (0.02 if compact_small else 0.03125))
+    rad = round((M - 2 * pad) * 0.233)
+
+    sq_mask = Image.new("L", (M, M), 0)
+    sd = ImageDraw.Draw(sq_mask)
+    sd.rounded_rectangle([pad, pad, M - pad, M - pad], radius=rad, fill=255)
+
+    bg_layer = Image.new("RGBA", (M, M), BT_BLACK_RGB if dark else BT_WHITE_RGB)
+    canvas.paste(bg_layer, (0, 0), sq_mask)
+
+    if not dark:
+        border_layer = Image.new("RGBA", (M, M), (0, 0, 0, 0))
+        bd = ImageDraw.Draw(border_layer)
+        bw = round(M * 0.015)
+        bd.rounded_rectangle(
+            [pad + bw // 2, pad + bw // 2, M - pad - bw // 2, M - pad - bw // 2],
+            radius=rad - bw // 2,
+            outline=BT_BORDER_RGB,
+            width=bw,
         )
-        # Carve center bottom gap below chevron apex
-        d.rectangle(
-            [round(mcx - ms * 0.45), apex_low, round(mcx + ms * 0.45), my0 + mh + 2],
-            fill=0,
-        )
+        canvas = Image.alpha_composite(canvas, border_layer)
 
-    mx0, mx1 = gx(3)
-    draw_M(dt, mx0, mx1, y_top, row_h)
+    inner_ratio = 0.82 if compact_small else 0.76
+    unit_scale = (M * inner_ratio) / 256.0
+    off = (M - 256.0 * unit_scale) / 2.0
 
-    # ---- ROW 2: T - E - A - M ----
-    # 1. 'T' (flush left at x0)
-    tx0, tx1 = gx(0)
-    tcx = (tx0 + tx1) // 2
-    db.rectangle([tx0, y_bot, tx1, y_bot + s], fill=255)
-    db.rectangle([tcx - s // 2, y_bot, tcx - s // 2 + s, y_bot + row_h], fill=255)
+    draw = ImageDraw.Draw(canvas)
+    bt_rgba = BT_WHITE_RGB if dark else BT_BLACK_RGB
 
-    # 2. 'E'
-    ex0, ex1 = gx(1)
-    ew = ex1 - ex0
-    emid = y_bot + (row_h - round(s * 0.92)) // 2
-    bar_h = round(s * 0.92)
-    db.rectangle([ex0, y_bot, ex0 + s, y_bot + row_h], fill=255)
-    db.rectangle([ex0, y_bot, ex1, y_bot + bar_h], fill=255)
-    db.rectangle([ex0, emid, ex0 + round(ew * 0.86), emid + bar_h], fill=255)
-    db.rectangle([ex0, y_bot + row_h - bar_h, ex1, y_bot + row_h], fill=255)
+    draw.polygon(svg_path_to_polygon(ORANGE_D, unit_scale, (off, off)), fill=BT_ORANGE_RGB)
+    draw.polygon(svg_path_to_polygon(BRIDGE_D, unit_scale, (off, off)), fill=bt_rgba)
+    draw.polygon(svg_path_to_polygon(LOBE_D, unit_scale, (off, off)), fill=bt_rgba)
 
-    # 3. 'A' (architectural flat-apex A with clean crossbar)
-    ax0, ax1 = gx(2)
-    aw = ax1 - ax0
-    acx = (ax0 + ax1) / 2.0
-    top_cap = round(s * 1.15)
-    leg_w = round(s * 0.98)
-    db.polygon(
-        [
-            (round(acx - top_cap / 2), y_bot),
-            (round(acx + top_cap / 2), y_bot),
-            (ax1, y_bot + row_h),
-            (ax1 - leg_w, y_bot + row_h),
-            (round(acx + top_cap * 0.12), y_bot + round(s * 0.95)),
-            (round(acx - top_cap * 0.12), y_bot + round(s * 0.95)),
-            (ax0 + leg_w, y_bot + row_h),
-            (ax0, y_bot + row_h),
-        ],
-        fill=255,
-    )
-    cross_y = y_bot + round(row_h * 0.58)
-    db.rectangle(
-        [ax0 + round(aw * 0.18), cross_y, ax1 - round(aw * 0.18), cross_y + round(s * 0.86)],
-        fill=255,
-    )
-
-    # 4. 'M' (flush right at x1 — exact vertical alignment with BOOM's M!)
-    bmx0, bmx1 = gx(3)
-    draw_M(db, bmx0, bmx1, y_bot, row_h)
-
-    return top, bot
-
-
-def render_master_icon(master_size: int = 2048, compact_small: bool = False) -> Image.Image:
-    canvas = Image.new("RGBA", (master_size, master_size), (0, 0, 0, 0))
-
-    # Outer squircle inset (subtle margin for macOS/Windows taskbar optical balance)
-    pad = round(master_size * (0.02 if compact_small else 0.035))
-    x0, y0 = pad, pad
-    x1, y1 = master_size - pad, master_size - pad
-    radius = round((x1 - x0) * 0.225)
-
-    # Base obsidian body with subtle high-tech vertical carbon gradient
-    bg = Image.new("RGBA", (master_size, master_size), (0, 0, 0, 0))
-    grad = Image.new("RGBA", (master_size, master_size), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(grad)
-    for y in range(y0, y1):
-        t = (y - y0) / max(1, (y1 - y0))
-        # Top: #14161D -> Bottom: #08090C
-        r = round(20 * (1 - t) + 8 * t)
-        g = round(22 * (1 - t) + 9 * t)
-        b = round(29 * (1 - t) + 12 * t)
-        gd.line([(x0, y), (x1, y)], fill=(r, g, b, 255))
-
-    squircle_mask = Image.new("L", (master_size, master_size), 0)
-    sd = ImageDraw.Draw(squircle_mask)
-    sd.rounded_rectangle([x0, y0, x1, y1], radius=radius, fill=255)
-    bg.paste(grad, (0, 0), squircle_mask)
-
-    # Subtle ambient Boom Orange radial glow at bottom-center for high-tech depth
-    if not compact_small:
-        glow = Image.new("RGBA", (master_size, master_size), (0, 0, 0, 0))
-        gld = ImageDraw.Draw(glow)
-        gx0 = round(master_size * 0.18)
-        gx1 = round(master_size * 0.82)
-        gy0 = round(master_size * 0.56)
-        gy1 = round(master_size * 1.04)
-        gld.ellipse([gx0, gy0, gx1, gy1], fill=(255, 102, 0, 48))
-        glow = glow.filter(ImageFilter.GaussianBlur(radius=round(master_size * 0.08)))
-        glow_clipped = Image.new("RGBA", (master_size, master_size), (0, 0, 0, 0))
-        glow_clipped.paste(glow, (0, 0), squircle_mask)
-        bg = Image.alpha_composite(bg, glow_clipped)
-
-    # Precision aerospace hairline border + telemetry bar composited on separate RGBA layer
-    overlay = Image.new("RGBA", (master_size, master_size), (0, 0, 0, 0))
-    od = ImageDraw.Draw(overlay)
-    border_w = max(6, round(master_size * (0.022 if compact_small else 0.012)))
-    inset = border_w // 2
-    od.rounded_rectangle(
-        [x0 + inset, y0 + inset, x1 - inset, y1 - inset],
-        radius=max(8, radius - inset),
-        outline=(255, 255, 255, 44) if not compact_small else (255, 102, 0, 150),
-        width=border_w,
-    )
-
-    # Segmented high-tech telemetry pulse bar aligned to exact squared text width [bar_x0..bar_x1]
-    bar_x0 = round(master_size * 0.125)
-    bar_x1 = master_size - bar_x0
-    bar_y = round(master_size * 0.852)
-    bar_h = round(master_size * (0.026 if compact_small else 0.018))
-    seg1_end = bar_x0 + round((bar_x1 - bar_x0) * 0.70)
-    seg2_start = bar_x0 + round((bar_x1 - bar_x0) * 0.75)
-    od.rounded_rectangle([bar_x0, bar_y, seg1_end, bar_y + bar_h], radius=bar_h // 2, fill=(255, 102, 0, 255))
-    od.rounded_rectangle([seg2_start, bar_y, bar_x1, bar_y + bar_h], radius=bar_h // 2, fill=(255, 255, 255, 120))
-
-    overlay_clipped = Image.new("RGBA", (master_size, master_size), (0, 0, 0, 0))
-    overlay_clipped.paste(overlay, (0, 0), squircle_mask)
-    bg = Image.alpha_composite(bg, overlay_clipped)
-
-    # Composite squared-align BOOM (pure crisp white) and TEAM (Signal Orange #FF6600)
-    top_mask, bot_mask = make_glyph_mask(master_size)
-
-    white_layer = Image.new("RGBA", (master_size, master_size), (255, 255, 255, 255))
-    orange_layer = Image.new("RGBA", (master_size, master_size), (255, 102, 0, 255))
-
-    canvas = Image.alpha_composite(canvas, bg)
-    canvas.paste(white_layer, (0, 0), top_mask)
-    canvas.paste(orange_layer, (0, 0), bot_mask)
     return canvas
 
 
 def main():
     TAURI_ICONS.mkdir(parents=True, exist_ok=True)
     WEB_PUBLIC.mkdir(parents=True, exist_ok=True)
+    WEB_BRAND_DIR.mkdir(parents=True, exist_ok=True)
 
-    master_hi = render_master_icon(2048, compact_small=False)
-    master_sm = render_master_icon(2048, compact_small=True)
+    # 1. Write complete official SVG & CSS/PDF brand kit into apps/web/public/brand/
+    (WEB_BRAND_DIR / "boom-team-symbol.svg").write_text(
+        build_symbol_svg(BT_ORANGE, BT_BLACK), encoding="utf-8"
+    )
+    (WEB_BRAND_DIR / "boom-team-symbol-dark.svg").write_text(
+        build_symbol_svg(BT_ORANGE, BT_WHITE), encoding="utf-8"
+    )
+    (WEB_BRAND_DIR / "boom-team-symbol-black.svg").write_text(
+        build_symbol_svg(BT_BLACK, BT_BLACK), encoding="utf-8"
+    )
+    (WEB_BRAND_DIR / "boom-team-symbol-white.svg").write_text(
+        build_symbol_svg(BT_WHITE, BT_WHITE), encoding="utf-8"
+    )
+    (WEB_BRAND_DIR / "boom-team-app-icon-dark.svg").write_text(
+        build_app_icon_svg(dark=True), encoding="utf-8"
+    )
+    (WEB_BRAND_DIR / "boom-team-app-icon-light.svg").write_text(
+        build_app_icon_svg(dark=False), encoding="utf-8"
+    )
+    (WEB_BRAND_DIR / "boom-team-horizontal.svg").write_text(
+        build_horizontal_svg(dark=False), encoding="utf-8"
+    )
+    (WEB_BRAND_DIR / "boom-team-horizontal-dark.svg").write_text(
+        build_horizontal_svg(dark=True), encoding="utf-8"
+    )
+    (WEB_BRAND_DIR / "boom-team-stacked.svg").write_text(
+        build_stacked_svg(dark=False), encoding="utf-8"
+    )
+    (WEB_BRAND_DIR / "boom-team-stacked-dark.svg").write_text(
+        build_stacked_svg(dark=True), encoding="utf-8"
+    )
 
-    # Tauri Desktop Application Icons
-    master_hi.resize((512, 512), Image.Resampling.LANCZOS).save(TAURI_ICONS / "icon.png", "PNG")
-    master_hi.resize((256, 256), Image.Resampling.LANCZOS).save(TAURI_ICONS / "128x128@2x.png", "PNG")
-    master_hi.resize((128, 128), Image.Resampling.LANCZOS).save(TAURI_ICONS / "128x128.png", "PNG")
-    master_sm.resize((32, 32), Image.Resampling.LANCZOS).save(TAURI_ICONS / "32x32.png", "PNG")
+    if (BRAND_KIT_DIR / "boom-team-tokens.css").exists():
+        shutil.copy2(BRAND_KIT_DIR / "boom-team-tokens.css", WEB_BRAND_DIR / "boom-team-tokens.css")
+    if (BRAND_KIT_DIR / "BOOM_TEAM_Brand_Identity_Guidelines.pdf").exists():
+        shutil.copy2(
+            BRAND_KIT_DIR / "BOOM_TEAM_Brand_Identity_Guidelines.pdf",
+            WEB_BRAND_DIR / "BOOM_TEAM_Brand_Identity_Guidelines.pdf",
+        )
 
-    # Multi-resolution Windows .ico (16, 24, 32, 48, 64, 128, 256)
-    ico_base = master_hi.resize((256, 256), Image.Resampling.LANCZOS)
-    ico_sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
-    ico_base.save(TAURI_ICONS / "icon.ico", format="ICO", sizes=ico_sizes)
+    # 2. Next.js SVG App Favicon
+    WEB_APP_ICON_SVG.write_text(build_app_icon_svg(dark=True), encoding="utf-8")
 
-    # Web PWA & Browser Icons
-    master_hi.resize((512, 512), Image.Resampling.LANCZOS).save(WEB_PUBLIC / "icon-512.png", "PNG")
-    master_hi.resize((192, 192), Image.Resampling.LANCZOS).save(WEB_PUBLIC / "icon-192.png", "PNG")
-    master_hi.resize((180, 180), Image.Resampling.LANCZOS).save(WEB_PUBLIC / "apple-touch-icon.png", "PNG")
+    # 3. Supersampled Desktop & Web PWA Icons (16, 24, 32, 48, 64, 128, 180, 192, 256, 512)
+    master_dark = render_app_icon_raster(dark=True, compact_small=False)
+    master_dark_sm = render_app_icon_raster(dark=True, compact_small=True)
+    master_light = render_app_icon_raster(dark=False, compact_small=False)
+
+    master_dark.resize((512, 512), Image.Resampling.LANCZOS).save(TAURI_ICONS / "icon.png", "PNG")
+    master_dark.resize((256, 256), Image.Resampling.LANCZOS).save(TAURI_ICONS / "128x128@2x.png", "PNG")
+    master_dark.resize((128, 128), Image.Resampling.LANCZOS).save(TAURI_ICONS / "128x128.png", "PNG")
+    master_dark_sm.resize((32, 32), Image.Resampling.LANCZOS).save(TAURI_ICONS / "32x32.png", "PNG")
+
+    ico_base = master_dark.resize((256, 256), Image.Resampling.LANCZOS)
+    ico_base.save(
+        TAURI_ICONS / "icon.ico",
+        format="ICO",
+        sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
+    )
+
+    master_dark.resize((512, 512), Image.Resampling.LANCZOS).save(WEB_PUBLIC / "icon-512.png", "PNG")
+    master_dark.resize((192, 192), Image.Resampling.LANCZOS).save(WEB_PUBLIC / "icon-192.png", "PNG")
+    master_dark.resize((180, 180), Image.Resampling.LANCZOS).save(WEB_PUBLIC / "apple-touch-icon.png", "PNG")
+    master_dark.resize((512, 512), Image.Resampling.LANCZOS).save(WEB_BRAND_DIR / "app-icon-dark-512.png", "PNG")
+    master_light.resize((512, 512), Image.Resampling.LANCZOS).save(WEB_BRAND_DIR / "app-icon-light-512.png", "PNG")
     ico_base.save(WEB_PUBLIC / "favicon.ico", format="ICO", sizes=[(16, 16), (32, 32), (48, 48)])
 
-    print("Generated all BOOM TEAM desktop and web icons successfully.")
+    print("CAD-exact BOOM TEAM Modular BT assets generated successfully.")
 
 
 if __name__ == "__main__":
