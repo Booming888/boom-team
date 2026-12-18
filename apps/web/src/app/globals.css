@@ -46,8 +46,8 @@
   --yc-soft: #FFF1EB;
 
   /* Frosted Glass Controls */
-  --glass-bg: rgba(255, 255, 255, 0.72);
-  --glass-popover-bg: rgba(255, 255, 255, 0.95);
+  --glass-bg: rgba(255, 255, 255, 0.88);
+  --glass-popover-bg: rgba(255, 255, 255, 0.96);
   --glass-border: rgba(17, 17, 17, 0.10);
 
   /* Typography & Geometry Rhythm */
@@ -93,7 +93,7 @@ html.dark,
   --yc-hover: #FF621F;
   --yc-soft: rgba(255, 77, 0, 0.15);
 
-  --glass-bg: rgba(24, 24, 24, 0.74);
+  --glass-bg: rgba(24, 24, 24, 0.88);
   --glass-popover-bg: rgba(20, 20, 20, 0.96);
   --glass-border: rgba(255, 255, 255, 0.14);
 }
@@ -101,7 +101,6 @@ html.dark,
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
-  scroll-behavior: smooth;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -167,21 +166,25 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Glassmorphic utility controls & floating dropdown popovers */
+/* Glassmorphic utility controls (zero continuous scroll blur overdraw) & floating popovers */
 .glass-control {
   background-color: var(--glass-bg);
   border-color: var(--glass-border);
   color: var(--bt-text);
-  backdrop-filter: blur(14px) saturate(160%);
-  -webkit-backdrop-filter: blur(14px) saturate(160%);
 }
 
 .glass-popover {
   background-color: var(--glass-popover-bg);
   border-color: var(--glass-border);
   color: var(--bt-text);
-  backdrop-filter: blur(22px) saturate(180%);
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+}
+
+/* Offscreen layout & paint skipping for smooth 60/120fps card grid scrolling */
+.cv-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 340px;
 }
 
 /* =========================================================================

@@ -77,7 +77,7 @@ function formatTimeHm(ts: number): string {
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
-export function EmployeePulseCard({
+export const EmployeePulseCard = React.memo(function EmployeePulseCard({
   member,
   peer,
   watermark,
@@ -233,7 +233,7 @@ export function EmployeePulseCard({
     <article
       data-testid={`employee-card-${member.id}`}
       onClick={handleCardSurfaceClick}
-      className="group cursor-pointer bg-white border border-[#E5E7EB] rounded-2xl overflow-hidden flex flex-col justify-between transition-all hover:border-[#FF6600] hover:shadow-lg focus-within:ring-2 focus-within:ring-[#FF6600]"
+      className="cv-card group cursor-pointer bg-white border border-[#E5E7EB] rounded-2xl overflow-hidden flex flex-col justify-between transition-colors hover:border-[#FF6600] hover:shadow-lg focus-within:ring-2 focus-within:ring-[#FF6600]"
     >
       <div>
         {/* 0. Notion-Style Card Cover (Latest Screen Capture Preview OR Semantic Top Accent Rail) */}
@@ -805,4 +805,4 @@ export function EmployeePulseCard({
       </div>
     </article>
   );
-}
+});

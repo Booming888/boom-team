@@ -2,22 +2,15 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Bot,
+  BellRing,
   Check,
-  ChevronDown,
-  ChevronUp,
   Clock,
   Copy,
-  Cpu,
   Download,
   Eraser,
-  HardDriveDownload,
-  Loader2,
   Send,
   ShieldCheck,
   Sparkles,
-  Square,
-  Trash2,
   Users,
   X,
   Zap,
@@ -26,52 +19,37 @@ import {
   AiSummaryHorizon,
   buildWorkspaceAiDigest,
   detectAiPromptIntent,
+  formatLocalDateIso,
   formatShortHm,
+  generateDeterministicAiResponse,
 } from "@/lib/db";
 import { useI18n } from "@/lib/i18n";
-import {
-  ChatTurnHistoryItem,
-  DEFAULT_OLLAMA_BASE_URL,
-  DEFAULT_WEBLLM_MODEL_ID,
-  FREE_OPEN_SOURCE_WEBLLM_MODELS,
-  LocalAiRuntimeMode,
-  WebGpuSupportInfo,
-  checkWebLlmModelCached,
-  clearWebLlmModelCache,
-  getLoadedWebLlmModelId,
-  interruptWebLlmGeneration,
-  loadWebLlmModel,
-  probeOllamaModels,
-  probeWebGpuSupport,
-  runLocalAiChatTurn,
-  unloadWebLlmModel,
-} from "@/lib/localAiEngine";
 import { useTelemetryData } from "@/lib/useTelemetryData";
-import { useWorkspace } from "@/lib/workspaceContext";
+import { useLivePeers, useWorkspace } from "@/lib/workspaceContext";
 import { useToast } from "./ToastProvider";
+
+type AutoNotifyCadence = "1h" | "4h" | "8h" | "daily" | "off";
 
 interface StoredChatMessage {
   id: string;
   role: "user" | "assistant";
+  kind?: "auto_notification" | "manual_report";
   content: string;
   createdAt: number;
   horizon?: AiSummaryHorizon;
   windowRange?: string;
   engineLabel?: string;
   elapsedMs?: number;
-  tokensPerSec?: number | null;
 }
 
-interface PersistedAiPrefs {
-  mode: LocalAiRuntimeMode;
-  webllmModelId: string;
-  ollamaBaseUrl: string;
-  ollamaModelName: string;
+interface PersistedSummaryPrefs {
   horizon: AiSummaryHorizon;
+  autoCadence: AutoNotifyCadence;
 }
 
-const AI_PREFS_STORAGE_KEY = "boomteam_local_ai_prefs_v1";
-const AI_HISTORY_STORAGE_KEY = "boomteam_local_ai_chat_v1";
+const PREFS_STORAGE_KEY = "boomteam_interval_summary_prefs_v2";
+const HISTORY_STORAGE_KEY = "boomteam_interval_summary_feed_v2";
+const LAST_SLOT_STORAGE_PREFIX = "boomteam_auto_interval_slot_v2:";
 
 /**
  * Safe pure-React inline Markdown tokenizer (**bold**, *italic*, `code`)
@@ -92,7 +70,7 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
     keySeq += 1;
     if (token.startsWith("**") && token.endsWith("**")) {
       nodes.push(
-        <strong key={`b-${keySeq}`} className="font-bold text-[#09090B]">
+        <strong key={`b-${keySeq}`} className="font-bold text-[#111111]">
           {token.slice(2, -2)}
         </strong>
       );
@@ -100,7 +78,7 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
       nodes.push(
         <code
           key={`c-${keySeq}`}
-          className="px-1.5 py-0.5 rounded bg-zinc-100 border border-zinc-200 font-mono text-[11px] text-[#09090B] tabular-nums"
+          className="px-1.5 py-0.5 rounded bg-zinc-100 border border-zinc-200 font-mono text-[11px] text-[#111111] tabular-nums"
         >
           {token.slice(1, -1)}
         </code>
@@ -127,7 +105,11 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
 /**
  * Safe pure-React block Markdown renderer for headings, callouts, and nested lists.
  */
-function SafeMarkdownContent({ markdown }: { markdown: string }) {
+const SafeMarkdownContent = React.memo(function SafeMarkdownContent({
+  markdown,
+}: {
+  markdown: string;
+}) {
   const lines = markdown.split(/\r?\n/);
   const blocks: React.ReactNode[] = [];
   let listItems: Array<{ main: string; sublines: string[] }> = [];
@@ -139,7 +121,7 @@ function SafeMarkdownContent({ markdown }: { markdown: string }) {
     const currentItems = listItems;
     listItems = [];
     blocks.push(
-      <ul key={`ul-${blockKey}`} className="space-y-1.5 pl-4 list-disc marker:text-[#FF6600]">
+      <ul key={`ul-${blockKey}`} className="space-y-1.5 pl-4 list-disc marker:text-[#FF4D00]">
         {currentItems.map((item, idx) => (
           <li key={`li-${idx}`} className="text-xs leading-relaxed text-zinc-800 tabular-nums">
             <div>{renderInlineMarkdown(item.main)}</div>
@@ -170,9 +152,9 @@ function SafeMarkdownContent({ markdown }: { markdown: string }) {
       blocks.push(
         <h4
           key={`h-${blockKey}`}
-          className="text-xs font-extrabold text-[#09090B] pt-1.5 pb-0.5 border-b border-zinc-100 flex items-center gap-1.5"
+          className="text-xs font-extrabold text-[#111111] pt-1.5 pb-0.5 border-b border-zinc-100 flex items-center gap-1.5"
         >
-          <span className="w-1.5 h-1.5 rounded-full bg-[#FF6600] shrink-0" />
+          <span className="w-1.5 h-1.5 rounded-full bg-[#FF4D00] shrink-0" />
           <span>{renderInlineMarkdown(headingText)}</span>
         </h4>
       );
@@ -215,6 +197,18 @@ function SafeMarkdownContent({ markdown }: { markdown: string }) {
 
   flushList();
   return <div className="space-y-2.5">{blocks}</div>;
+});
+
+function computeSlotKey(
+  cadence: Exclude<AutoNotifyCadence, "off">,
+  maxEndSec: number,
+  timeZone?: string | null
+): string {
+  if (cadence === "daily") {
+    return `daily:${formatLocalDateIso(maxEndSec, timeZone)}`;
+  }
+  const bucketSec = cadence === "1h" ? 3600 : cadence === "4h" ? 4 * 3600 : 8 * 3600;
+  return `${cadence}:${Math.floor(maxEndSec / bucketSec)}`;
 }
 
 export function AiSummaryChatbot() {
@@ -223,82 +217,42 @@ export function AiSummaryChatbot() {
   const {
     session,
     scopedMembers,
-    livePeers,
     simulatorActive,
     analyticsUnlocked,
     selectedDate,
     dateFrom,
     dateTo,
-    selectedEmployeeId,
     workSchedule,
     aiChatOpen,
     aiQuickRequest,
     setAiChatOpen,
     openAiSummaryChat,
   } = useWorkspace();
-
+  const livePeers = useLivePeers();
   const { intervals, projects, tasks, manualRequests, appRules } = useTelemetryData();
 
-  const [mode, setMode] = useState<LocalAiRuntimeMode>("webllm");
-  const [webllmModelId, setWebllmModelId] = useState<string>(DEFAULT_WEBLLM_MODEL_ID);
-  const [ollamaBaseUrl, setOllamaBaseUrl] = useState<string>(DEFAULT_OLLAMA_BASE_URL);
-  const [ollamaModelName, setOllamaModelName] = useState<string>("llama3.2");
-  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
-  const [ollamaProbing, setOllamaProbing] = useState<boolean>(false);
-
-  const [horizon, setHorizon] = useState<AiSummaryHorizon>("daily");
+  const [horizon, setHorizon] = useState<AiSummaryHorizon>("4h");
+  const [autoCadence, setAutoCadence] = useState<AutoNotifyCadence>("4h");
   const [focusEmpId, setFocusEmpId] = useState<string>("ALL");
-  const [enginePanelOpen, setEnginePanelOpen] = useState<boolean>(false);
-
-  const [gpuInfo, setGpuInfo] = useState<WebGpuSupportInfo | null>(null);
-  const [modelCached, setModelCached] = useState<boolean>(false);
-  const [loadedModel, setLoadedModel] = useState<string | null>(null);
-  const [modelLoading, setModelLoading] = useState<boolean>(false);
-  const [loadProgressPct, setLoadProgressPct] = useState<number>(0);
-  const [loadProgressText, setLoadProgressText] = useState<string>("");
-
   const [messages, setMessages] = useState<StoredChatMessage[]>([]);
+  const [unreadCount, setUnreadCount] = useState<number>(0);
   const [inputPrompt, setInputPrompt] = useState<string>("");
-  const [generating, setGenerating] = useState<boolean>(false);
-  const [streamingText, setStreamingText] = useState<string>("");
   const [copiedMsgId, setCopiedMsgId] = useState<string>("");
 
-  const abortRef = useRef<AbortController | null>(null);
-  const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const handledRequestIdRef = useRef<number>(0);
+  const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const hydratedPrefsRef = useRef<boolean>(false);
 
-  // Sync default employee scope when dashboard employee filter changes
-  useEffect(() => {
-    setFocusEmpId(selectedEmployeeId || "ALL");
-  }, [selectedEmployeeId]);
-
-  // Hydrate persisted preferences & local-only chat history (zero cloud storage)
+  // Hydrate saved preferences & local notification feed once
   useEffect(() => {
     try {
-      const savedPrefs = localStorage.getItem(AI_PREFS_STORAGE_KEY);
+      const savedPrefs = localStorage.getItem(PREFS_STORAGE_KEY);
       if (savedPrefs) {
-        const p = JSON.parse(savedPrefs) as Partial<PersistedAiPrefs>;
-        if (p.mode === "webllm" || p.mode === "ollama" || p.mode === "instant") {
-          setMode(p.mode);
-        }
-        if (
-          typeof p.webllmModelId === "string" &&
-          FREE_OPEN_SOURCE_WEBLLM_MODELS.some((m) => m.id === p.webllmModelId)
-        ) {
-          setWebllmModelId(p.webllmModelId);
-        }
-        if (typeof p.ollamaBaseUrl === "string" && p.ollamaBaseUrl.trim()) {
-          setOllamaBaseUrl(p.ollamaBaseUrl.trim());
-        }
-        if (typeof p.ollamaModelName === "string" && p.ollamaModelName.trim()) {
-          setOllamaModelName(p.ollamaModelName.trim());
-        }
-        if (p.horizon) {
-          setHorizon(p.horizon);
-        }
+        const p = JSON.parse(savedPrefs) as Partial<PersistedSummaryPrefs>;
+        if (p.horizon) setHorizon(p.horizon);
+        if (p.autoCadence) setAutoCadence(p.autoCadence);
       }
-
-      const savedHist = localStorage.getItem(AI_HISTORY_STORAGE_KEY);
+      const savedHist = localStorage.getItem(HISTORY_STORAGE_KEY);
       if (savedHist) {
         const parsed = JSON.parse(savedHist) as StoredChatMessage[];
         if (Array.isArray(parsed)) {
@@ -307,62 +261,34 @@ export function AiSummaryChatbot() {
       }
     } catch {
       // Ignore storage access errors
+    } finally {
+      hydratedPrefsRef.current = true;
     }
   }, []);
 
-  // Persist prefs locally
   useEffect(() => {
+    if (!hydratedPrefsRef.current) return;
     try {
-      const prefs: PersistedAiPrefs = {
-        mode,
-        webllmModelId,
-        ollamaBaseUrl,
-        ollamaModelName,
-        horizon,
-      };
-      localStorage.setItem(AI_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+      const prefs: PersistedSummaryPrefs = { horizon, autoCadence };
+      localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
     } catch {
       // Ignore storage errors
     }
-  }, [mode, webllmModelId, ollamaBaseUrl, ollamaModelName, horizon]);
+  }, [horizon, autoCadence]);
 
-  // Persist local chat messages (capped at 24 messages so localStorage stays tiny)
   useEffect(() => {
+    if (!hydratedPrefsRef.current) return;
     try {
-      localStorage.setItem(AI_HISTORY_STORAGE_KEY, JSON.stringify(messages.slice(-24)));
+      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(messages.slice(-24)));
     } catch {
       // Ignore storage errors
     }
   }, [messages]);
 
-  // Probe WebGPU hardware + Cache status when drawer opens or model changes
+  // Clear unread counter whenever drawer opens & support Escape key close
   useEffect(() => {
     if (!aiChatOpen) return;
-    let active = true;
-    setLoadedModel(getLoadedWebLlmModelId());
-
-    void (async () => {
-      const [gpu, cached] = await Promise.all([
-        probeWebGpuSupport(),
-        checkWebLlmModelCached(webllmModelId),
-      ]);
-      if (!active) return;
-      setGpuInfo(gpu);
-      setModelCached(cached);
-      // If WebGPU is unsupported on this browser and user hasn't picked Ollama, default gracefully to Instant mode
-      if (!gpu.supported && mode === "webllm") {
-        setMode("instant");
-      }
-    })();
-
-    return () => {
-      active = false;
-    };
-  }, [aiChatOpen, webllmModelId, mode]);
-
-  // Escape key closes drawer
-  useEffect(() => {
-    if (!aiChatOpen) return;
+    setUnreadCount(0);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setAiChatOpen(false);
     };
@@ -370,128 +296,245 @@ export function AiSummaryChatbot() {
     return () => window.removeEventListener("keydown", onKey);
   }, [aiChatOpen, setAiChatOpen]);
 
-  // Auto-scroll chat log when messages or streaming tokens update
   useEffect(() => {
     if (!aiChatOpen) return;
-    scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [aiChatOpen, messages.length, streamingText]);
+    scrollEndRef.current?.scrollIntoView({ behavior: "auto" });
+  }, [aiChatOpen, messages.length]);
 
-  // Active live digest preview for the selected horizon & employee scope
-  const activeDigest = useMemo(
-    () =>
-      buildWorkspaceAiDigest({
-        orgName: session?.orgName || "BOOM TEAM",
-        horizon,
-        anchorDateIso: selectedDate,
-        customFromIso: dateFrom,
-        customToIso: dateTo,
-        isDemoMode: simulatorActive,
-        focusEmployeeId: focusEmpId,
-        members: scopedMembers,
-        teams: session?.teams,
-        livePeers,
-        intervals,
-        projects,
-        tasks,
-        manualRequests,
-        appRules,
-        schedule: workSchedule,
-      }),
-    [
-      session?.orgName,
-      session?.teams,
+  const defaultPromptForHorizon = useCallback(
+    (h: AiSummaryHorizon): string => {
+      if (h === "1h") {
+        return tx(
+          "Automated 1-hour interval productivity report across all employees.",
+          "全员最近 1 小时时间段效率与工作内容自动汇总通知。",
+          "全員最近 1 小時時間段效率與工作內容自動彙總通知。"
+        );
+      }
+      if (h === "4h") {
+        return tx(
+          "Automated 4-hour interval productivity report across all employees.",
+          "全员最近 4 小时时间段效率与工作内容自动汇总通知。",
+          "全員最近 4 小時時間段效率與工作內容自動彙總通知。"
+        );
+      }
+      if (h === "8h") {
+        return tx(
+          "Automated 8-hour shift productivity report across all employees.",
+          "全员最近 8 小时班次工时产出与活动自动汇总通知。",
+          "全員最近 8 小時班次工時產出與活動自動彙總通知。"
+        );
+      }
+      if (h === "weekly") {
+        return tx(
+          "Automated weekly (7-day) productivity report, projects, and daily trend.",
+          "本周（近 7 天）全员效率周报、项目工时与每日趋势自动分析。",
+          "本週（近 7 天）全員效率週報、專案工時與每日趨勢自動分析。"
+        );
+      }
+      if (h === "yesterday") {
+        return tx(
+          "Automated yesterday full-day productivity report across all employees.",
+          "昨天全员工作效率与工作明细自动汇总通知。",
+          "昨天全員工作效率與工作明細自動彙總通知。"
+        );
+      }
+      if (h === "monthly") {
+        return tx(
+          "Automated 30-day productivity report across employees, projects, and focus risks.",
+          "近 30 天团队整体效率、项目投入与专注风险自动月报。",
+          "近 30 天團隊整體效率、專案投入與專注風險自動月報。"
+        );
+      }
+      if (h === "custom") {
+        return tx(
+          `Automated productivity report for active filter range (${dateFrom} to ${dateTo}).`,
+          `当前筛选区间（${dateFrom} 至 ${dateTo}）全员效率自动分析报告。`,
+          `目前篩選區間（${dateFrom} 至 ${dateTo}）全員效率自動分析報告。`
+        );
+      }
+      return tx(
+        "Automated daily productivity report across all employees.",
+        "今日全员生产力表现与具体工作内容自动汇总通知。",
+        "今日全員生產力表現與具體工作內容自動彙總通知。"
+      );
+    },
+    [tx, dateFrom, dateTo]
+  );
+
+  // Lightweight O(N) watermark scan (runs ONLY when `intervals` reference changes, NEVER on peer ticks!)
+  const maxIntervalEndSec = useMemo(() => {
+    let maxEnd = 0;
+    for (let i = 0; i < intervals.length; i++) {
+      const iv = intervals[i];
+      const endTs = iv.startedAt + iv.durationSec;
+      if (endTs > maxEnd) maxEnd = endTs;
+    }
+    return maxEnd;
+  }, [intervals]);
+
+  // Compute live header preview ONLY while the drawer is open (0 ms background CPU when closed!)
+  const activeDigest = useMemo(() => {
+    if (!aiChatOpen || !analyticsUnlocked) return null;
+    return buildWorkspaceAiDigest({
+      orgName: session?.orgName || "BOOM TEAM",
       horizon,
-      selectedDate,
-      dateFrom,
-      dateTo,
-      simulatorActive,
-      focusEmpId,
-      scopedMembers,
+      anchorDateIso: selectedDate,
+      customFromIso: dateFrom,
+      customToIso: dateTo,
+      isDemoMode: simulatorActive,
+      focusEmployeeId: focusEmpId,
+      members: scopedMembers,
+      teams: session?.teams,
       livePeers,
       intervals,
       projects,
       tasks,
       manualRequests,
       appRules,
-      workSchedule,
-    ]
-  );
+      schedule: workSchedule,
+    });
+  }, [
+    aiChatOpen,
+    analyticsUnlocked,
+    session?.orgName,
+    session?.teams,
+    horizon,
+    selectedDate,
+    dateFrom,
+    dateTo,
+    simulatorActive,
+    focusEmpId,
+    scopedMembers,
+    livePeers,
+    intervals,
+    projects,
+    tasks,
+    manualRequests,
+    appRules,
+    workSchedule,
+  ]);
 
-  const defaultPromptForHorizon = useCallback(
-    (h: AiSummaryHorizon): string => {
-      if (h === "4h") {
-        return tx(
-          "Summarize all employees' productivity in the last 4 hours and concretely what each person has been doing.",
-          "总结最近 4 小时全员的工作效率，以及每位员工具体在做什么工作内容。",
-          "總結最近 4 小時全員的工作效率，以及每位員工具體在做什麼工作內容。"
-        );
-      }
-      if (h === "1h") {
-        return tx(
-          "What has everyone been working on over the last 1 hour?",
-          "总结最近 1 小时大家都在处理什么任务与软件？",
-          "總結最近 1 小時大家都在處理什麼任務與軟體？"
-        );
-      }
-      if (h === "8h") {
-        return tx(
-          "Summarize the full 8-hour shift productivity and deliverables across all employees.",
-          "总结最近 8 小时班次内所有员工的工时产出与具体事项。",
-          "總結最近 8 小時班次內所有員工的工時產出與具體事項。"
-        );
-      }
-      if (h === "weekly") {
-        return tx(
-          "Give me a complete weekly (7-day) productivity summary of all employees, what they worked on, project hours, and daily trends.",
-          "生成本周（近 7 天）全员效率周报：包含每人具体工作成果、项目工时分布与每日趋势。",
-          "生成本週（近 7 天）全員效率週報：包含每人具體工作成果、專案工時分佈與每日趨勢。"
-        );
-      }
-      if (h === "yesterday") {
-        return tx(
-          "Summarize yesterday's productivity across all employees and what they accomplished.",
-          "总结昨天全天所有员工的工作效率与完成内容。",
-          "總結昨天全天所有員工的工作效率與完成內容。"
-        );
-      }
-      if (h === "monthly") {
-        return tx(
-          "Provide a 30-day executive productivity summary across employees, projects, and focus risks.",
-          "生成近 30 天团队整体效率、项目投入与专注度月报。",
-          "生成近 30 天團隊整體效率、專案投入與專注度月報。"
-        );
-      }
-      if (h === "custom") {
-        return tx(
-          `Summarize employee productivity and activities for the active filter range (${dateFrom} to ${dateTo}).`,
-          `总结当前筛选日期区间（${dateFrom} 至 ${dateTo}）的全员效率与工作明细。`,
-          `總結目前篩選日期區間（${dateFrom} 至 ${dateTo}）的全員效率與工作明細。`
-        );
-      }
-      return tx(
-        "Summarize today's daily productivity of all employees and concretely what each employee has been doing.",
-        "总结今天全员的每日生产力表现，以及每位员工具体都在做什么工作。",
-        "總結今天全員的每日生產力表現，以及每位員工具體都在做什麼工作。"
-      );
-    },
-    [tx, dateFrom, dateTo]
-  );
+  // Automated Time-Interval Notification Generator: posts an automated interval summary notification
+  // whenever a new time-interval bucket arrives (or on initial telemetry load if feed is empty).
+  useEffect(() => {
+    if (!analyticsUnlocked || autoCadence === "off" || maxIntervalEndSec <= 0 || scopedMembers.length === 0) {
+      return;
+    }
+    const orgKey = simulatorActive ? "demo" : session?.orgId || "local";
+    const slotKey = computeSlotKey(autoCadence, maxIntervalEndSec, workSchedule.timezone);
+    const storageKey = `${LAST_SLOT_STORAGE_PREFIX}${orgKey}:${autoCadence}`;
 
-  const sendPrompt = useCallback(
-    async (
+    let prevSlot = "";
+    try {
+      prevSlot = localStorage.getItem(storageKey) || "";
+    } catch {
+      // Ignore storage read errors
+    }
+
+    if (prevSlot === slotKey && messages.length > 0) {
+      return;
+    }
+
+    const t0 = performance.now();
+    const autoHorizon: AiSummaryHorizon = autoCadence;
+    const digest = buildWorkspaceAiDigest({
+      orgName: session?.orgName || "BOOM TEAM",
+      horizon: autoHorizon,
+      anchorDateIso: selectedDate,
+      customFromIso: dateFrom,
+      customToIso: dateTo,
+      isDemoMode: simulatorActive,
+      focusEmployeeId: "ALL",
+      members: scopedMembers,
+      teams: session?.teams,
+      livePeers,
+      intervals,
+      projects,
+      tasks,
+      manualRequests,
+      appRules,
+      schedule: workSchedule,
+    });
+
+    if (digest.teamSummary.totalTrackedSec <= 0) {
+      return;
+    }
+
+    const reportMarkdown = generateDeterministicAiResponse(
+      digest,
+      defaultPromptForHorizon(autoHorizon),
+      lang,
+      scopedMembers
+    );
+    const elapsedMs = Math.max(1, Math.round(performance.now() - t0));
+
+    try {
+      localStorage.setItem(storageKey, slotKey);
+    } catch {
+      // Ignore storage errors
+    }
+
+    const autoMsg: StoredChatMessage = {
+      id: `auto_${slotKey}_${Date.now()}`,
+      role: "assistant",
+      kind: "auto_notification",
+      content: reportMarkdown,
+      createdAt: Date.now(),
+      horizon: autoHorizon,
+      windowRange: digest.window.rangeText,
+      engineLabel: tx(
+        `Automated ${autoCadence.toUpperCase()} Interval Notification`,
+        `每 ${autoCadence.toUpperCase()} 自动工时分析通知`,
+        `每 ${autoCadence.toUpperCase()} 自動工時分析通知`
+      ),
+      elapsedMs,
+    };
+
+    setMessages((prev) => [...prev.slice(-23), autoMsg]);
+    if (!aiChatOpen) {
+      setUnreadCount((c) => c + 1);
+    }
+  }, [
+    analyticsUnlocked,
+    autoCadence,
+    maxIntervalEndSec,
+    scopedMembers,
+    simulatorActive,
+    session?.orgId,
+    session?.orgName,
+    session?.teams,
+    workSchedule,
+    selectedDate,
+    dateFrom,
+    dateTo,
+    livePeers,
+    intervals,
+    projects,
+    tasks,
+    manualRequests,
+    appRules,
+    defaultPromptForHorizon,
+    lang,
+    tx,
+    aiChatOpen,
+    messages.length,
+  ]);
+
+  const postIntervalAnalysis = useCallback(
+    (
       rawPrompt: string,
       opts?: {
         explicitHorizon?: AiSummaryHorizon;
         explicitEmployeeId?: string;
-        forceMode?: LocalAiRuntimeMode;
+        asNotificationOnly?: boolean;
       }
     ) => {
       const promptText = rawPrompt.trim();
-      if (!promptText || generating) return;
+      if (!promptText) return;
 
+      const t0 = performance.now();
       const intent = detectAiPromptIntent(promptText, scopedMembers);
-      const effectiveHorizon =
-        opts?.explicitHorizon ?? intent.horizonOverride ?? horizon;
+      const effectiveHorizon = opts?.explicitHorizon ?? intent.horizonOverride ?? horizon;
       const effectiveEmpId =
         opts?.explicitEmployeeId ??
         (intent.matchedEmployeeId && focusEmpId === "ALL"
@@ -521,126 +564,46 @@ export function AiSummaryChatbot() {
         schedule: workSchedule,
       });
 
-      const userMsg: StoredChatMessage = {
-        id: `u_${Date.now()}`,
-        role: "user",
-        content: promptText,
-        createdAt: Date.now(),
-        horizon: effectiveHorizon,
-        windowRange: turnDigest.window.rangeText,
-      };
+      const content = generateDeterministicAiResponse(
+        turnDigest,
+        promptText,
+        lang,
+        scopedMembers
+      );
+      const elapsedMs = Math.max(1, Math.round(performance.now() - t0));
+      const nowMs = Date.now();
 
-      const historySnapshot: ChatTurnHistoryItem[] = messages
-        .slice(-4)
-        .map((m) => ({ role: m.role, content: m.content }));
-
-      setMessages((prev) => [...prev, userMsg]);
-      setInputPrompt("");
-      setGenerating(true);
-      setStreamingText("");
-
-      const ctrl = new AbortController();
-      abortRef.current = ctrl;
-      const chosenMode = opts?.forceMode ?? mode;
-
-      try {
-        if (chosenMode === "webllm" && getLoadedWebLlmModelId() !== webllmModelId) {
-          setModelLoading(true);
-        }
-
-        const result = await runLocalAiChatTurn({
-          mode: chosenMode,
-          webllmModelId,
-          ollamaBaseUrl,
-          ollamaModelName,
-          digest: turnDigest,
-          userPrompt: promptText,
-          history: historySnapshot,
-          lang,
-          membersForIntent: scopedMembers,
-          signal: ctrl.signal,
-          onModelLoadProgress: (rep) => {
-            setModelLoading(rep.progress < 1);
-            setLoadProgressPct(Math.round(rep.progress * 100));
-            setLoadProgressText(rep.text);
-          },
-          onTokenDelta: (partial) => {
-            setModelLoading(false);
-            setStreamingText(partial);
-          },
-        });
-
-        setModelLoading(false);
-        setLoadedModel(getLoadedWebLlmModelId());
-        if (chosenMode === "webllm") {
-          setModelCached(true);
-        }
-
-        const assistantMsg: StoredChatMessage = {
-          id: `a_${Date.now()}`,
-          role: "assistant",
-          content: result.content,
-          createdAt: Date.now(),
+      const nextEntries: StoredChatMessage[] = [];
+      if (!opts?.asNotificationOnly) {
+        nextEntries.push({
+          id: `u_${nowMs}`,
+          role: "user",
+          content: promptText,
+          createdAt: nowMs,
           horizon: effectiveHorizon,
           windowRange: turnDigest.window.rangeText,
-          engineLabel: result.engineLabel,
-          elapsedMs: result.elapsedMs,
-          tokensPerSec: result.tokensPerSec,
-        };
-        setMessages((prev) => [...prev, assistantMsg]);
-      } catch (err) {
-        setModelLoading(false);
-        if (ctrl.signal.aborted) {
-          if (streamingText.trim()) {
-            setMessages((prev) => [
-              ...prev,
-              {
-                id: `a_${Date.now()}`,
-                role: "assistant",
-                content: streamingText.trim(),
-                createdAt: Date.now(),
-                horizon: effectiveHorizon,
-                windowRange: turnDigest.window.rangeText,
-                engineLabel: tx("Stopped by user", "已手动停止生成", "已手動停止生成"),
-              },
-            ]);
-          }
-        } else {
-          // Graceful zero-failure fallback to Instant Local Digest if WebGPU/Ollama fails!
-          const errText = err instanceof Error ? err.message : "Local LLM runtime error";
-          const fallback = await runLocalAiChatTurn({
-            mode: "instant",
-            webllmModelId,
-            ollamaBaseUrl,
-            ollamaModelName,
-            digest: turnDigest,
-            userPrompt: promptText,
-            history: historySnapshot,
-            lang,
-            membersForIntent: scopedMembers,
-          });
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: `a_${Date.now()}`,
-              role: "assistant",
-              content: `> **${tx("Local Fallback Activated", "已自动切换至本地极速引擎", "已自動切換至本地極速引擎")}**: ${errText}\n\n${fallback.content}`,
-              createdAt: Date.now(),
-              horizon: effectiveHorizon,
-              windowRange: turnDigest.window.rangeText,
-              engineLabel: fallback.engineLabel,
-              elapsedMs: fallback.elapsedMs,
-            },
-          ]);
-        }
-      } finally {
-        setGenerating(false);
-        setStreamingText("");
-        abortRef.current = null;
+        });
       }
+      nextEntries.push({
+        id: `a_${nowMs + 1}`,
+        role: "assistant",
+        kind: opts?.asNotificationOnly ? "auto_notification" : "manual_report",
+        content,
+        createdAt: nowMs + 1,
+        horizon: effectiveHorizon,
+        windowRange: turnDigest.window.rangeText,
+        engineLabel: tx(
+          "Automated Productivity Analysis · Mobile & Desktop",
+          "自动工时效率分析 · 手机与电脑极速同步",
+          "自動工時效率分析 · 手機與電腦極速同步"
+        ),
+        elapsedMs,
+      });
+
+      setMessages((prev) => [...prev.slice(-22), ...nextEntries]);
+      setInputPrompt("");
     },
     [
-      generating,
       scopedMembers,
       horizon,
       focusEmpId,
@@ -656,18 +619,13 @@ export function AiSummaryChatbot() {
       tasks,
       manualRequests,
       appRules,
-      messages,
-      mode,
-      webllmModelId,
-      ollamaBaseUrl,
-      ollamaModelName,
+      workSchedule,
       lang,
-      streamingText,
       tx,
     ]
   );
 
-  // Handle external 1-click requests from Dashboard / TopFilterBar / CommandPalette
+  // Handle external 1-click triggers from Dashboard / TopFilterBar / CommandPalette
   useEffect(() => {
     if (!aiChatOpen || !aiQuickRequest) return;
     if (handledRequestIdRef.current === aiQuickRequest.id) return;
@@ -684,105 +642,19 @@ export function AiSummaryChatbot() {
     if (aiQuickRequest.autoSend !== false) {
       const promptToUse =
         aiQuickRequest.prompt?.trim() || defaultPromptForHorizon(targetHorizon);
-      void sendPrompt(promptToUse, {
+      postIntervalAnalysis(promptToUse, {
         explicitHorizon: targetHorizon,
         explicitEmployeeId: aiQuickRequest.employeeId,
+        asNotificationOnly: !aiQuickRequest.prompt,
       });
     }
-  }, [aiChatOpen, aiQuickRequest, horizon, defaultPromptForHorizon, sendPrompt]);
-
-  async function handlePreloadWebLlm() {
-    if (modelLoading || generating) return;
-    setModelLoading(true);
-    setLoadProgressPct(1);
-    setLoadProgressText(
-      tx(
-        "Initializing WebGPU & checking Hugging Face browser cache...",
-        "正在初始化 WebGPU 并检查浏览器本地模型缓存...",
-        "正在初始化 WebGPU 並檢查瀏覽器本地模型快取..."
-      )
-    );
-    try {
-      await loadWebLlmModel(webllmModelId, (rep) => {
-        setLoadProgressPct(Math.round(rep.progress * 100));
-        setLoadProgressText(rep.text);
-      });
-      setLoadedModel(getLoadedWebLlmModelId());
-      setModelCached(true);
-      setMode("webllm");
-      pushToast(
-        tx(
-          "Open-source LLM loaded in browser WebGPU — 100% free & offline ready!",
-          "开源大模型已加载至浏览器显卡缓存 — 完全免费且支持离线运行！",
-          "開源大模型已載入至瀏覽器顯卡快取 — 完全免費且支援離線執行！"
-        ),
-        "success"
-      );
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "WebGPU initialization failed";
-      pushToast(msg, "warning");
-    } finally {
-      setModelLoading(false);
-    }
-  }
-
-  async function handleUnloadModel() {
-    await unloadWebLlmModel();
-    setLoadedModel(null);
-    pushToast(
-      tx("Released GPU memory.", "已释放浏览器 GPU 显存。", "已釋放瀏覽器 GPU 顯存。"),
-      "info"
-    );
-  }
-
-  async function handleClearModelCache() {
-    await clearWebLlmModelCache(webllmModelId);
-    setLoadedModel(null);
-    setModelCached(false);
-    pushToast(
-      tx(
-        "Cleared cached model weights from browser storage.",
-        "已从浏览器本地存储清除该模型权重缓存。",
-        "已從瀏覽器本地儲存清除該模型權重快取。"
-      ),
-      "info"
-    );
-  }
-
-  async function handleProbeOllama() {
-    setOllamaProbing(true);
-    const res = await probeOllamaModels(ollamaBaseUrl);
-    setOllamaProbing(false);
-    if (!res.ok) {
-      pushToast(res.error, "warning");
-      return;
-    }
-    setOllamaBaseUrl(res.baseUrl);
-    setOllamaModels(res.models);
-    if (res.models.length > 0 && !res.models.includes(ollamaModelName)) {
-      setOllamaModelName(res.models[0]);
-    }
-    setMode("ollama");
-    pushToast(
-      tx(
-        `Connected to local Ollama (${res.models.length} model(s) detected).`,
-        `已连接本地 Ollama（检测到 ${res.models.length} 个开源模型）。`,
-        `已連線本地 Ollama（偵測到 ${res.models.length} 個開源模型）。`
-      ),
-      "success"
-    );
-  }
-
-  function handleStopGeneration() {
-    abortRef.current?.abort();
-    interruptWebLlmGeneration();
-  }
+  }, [aiChatOpen, aiQuickRequest, horizon, defaultPromptForHorizon, postIntervalAnalysis]);
 
   function handleCopyMessage(msg: StoredChatMessage) {
     void navigator.clipboard.writeText(msg.content);
     setCopiedMsgId(msg.id);
     pushToast(
-      tx("Copied AI summary to clipboard.", "已复制 AI 总结内容。", "已複製 AI 總結內容。"),
+      tx("Copied productivity report to clipboard.", "已复制效率分析报告。", "已複製效率分析報告。"),
       "success"
     );
     setTimeout(() => setCopiedMsgId(""), 2000);
@@ -795,28 +667,28 @@ export function AiSummaryChatbot() {
         ? assistantMsgs
             .map(
               (m) =>
-                `## ${m.windowRange ?? ""} (${m.engineLabel ?? "Local AI"})\n\n${m.content}`
+                `## ${m.windowRange ?? ""} (${m.engineLabel ?? "Automated Interval Analysis"})\n\n${m.content}`
             )
             .join("\n\n---\n\n")
         : "";
     if (!body) {
       pushToast(
-        tx("Generate a summary first before exporting.", "请先生成一条 AI 总结再导出。", "請先生成一則 AI 總結再匯出。"),
+        tx("Select an interval first before exporting.", "请先生成一条时段分析通知再导出。", "請先生成一則時段分析通知再匯出。"),
         "warning"
       );
       return;
     }
-    const blob = new Blob([`# BOOM TEAM — Local AI Productivity Summary\n\n${body}\n`], {
+    const blob = new Blob([`# BOOM TEAM — Automated Interval Productivity Report\n\n${body}\n`], {
       type: "text/markdown;charset=utf-8;",
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `BOOMTEAM_AI_Summary_${selectedDate}.md`;
+    a.download = `BOOMTEAM_Productivity_Summary_${selectedDate}.md`;
     a.click();
     URL.revokeObjectURL(url);
     pushToast(
-      tx("Downloaded Markdown AI report.", "已导出 Markdown 格式 AI 总结报告。", "已匯出 Markdown 格式 AI 總結報告。"),
+      tx("Downloaded Markdown productivity report.", "已导出 Markdown 效率分析报告。", "已匯出 Markdown 效率分析報告。"),
       "success"
     );
   }
@@ -824,35 +696,52 @@ export function AiSummaryChatbot() {
   if (!analyticsUnlocked) return null;
 
   const horizonOptions: Array<{ id: AiSummaryHorizon; label: string }> = [
-    { id: "4h", label: tx("Last 4h", "最近4小时", "最近4小時") },
-    { id: "daily", label: tx("Daily", "今日日报", "今日日報") },
-    { id: "weekly", label: tx("Weekly (7d)", "本周周报", "本週週報") },
     { id: "1h", label: tx("Last 1h", "最近1小时", "最近1小時") },
+    { id: "4h", label: tx("Last 4h", "最近4小时", "最近4小時") },
     { id: "8h", label: tx("Last 8h", "最近8小时", "最近8小時") },
+    { id: "daily", label: tx("Daily", "今日日报", "今日日報") },
     { id: "yesterday", label: tx("Yesterday", "昨天", "昨天") },
+    { id: "weekly", label: tx("Weekly (7d)", "本周周报", "本週週報") },
     { id: "monthly", label: tx("30 Days", "近30天", "近30天") },
     { id: "custom", label: tx("Active Filter", "当前筛选", "目前篩選") },
   ];
 
-  const quickPrompts: Array<{ label: string; horizon: AiSummaryHorizon; prompt: string }> = [
+  const cadenceOptions: Array<{ id: AutoNotifyCadence; label: string }> = [
+    { id: "1h", label: tx("Every 1h", "每 1 小时", "每 1 小時") },
+    { id: "4h", label: tx("Every 4h", "每 4 小时", "每 4 小時") },
+    { id: "8h", label: tx("Every 8h", "每 8 小时", "每 8 小時") },
+    { id: "daily", label: tx("Daily", "每日", "每日") },
+    { id: "off", label: tx("Manual Only", "仅手动", "僅手動") },
+  ];
+
+  const quickPrompts: Array<{ label: string; horizon: AiSummaryHorizon; prompt: string; notifyOnly?: boolean }> = [
     {
-      label: tx("⚡ Last 4 Hours", "⚡ 最近 4 小时总结", "⚡ 最近 4 小時總結"),
+      label: tx("🔔 Last 1h Interval", "🔔 最近 1 小时通知", "🔔 最近 1 小時通知"),
+      horizon: "1h",
+      prompt: defaultPromptForHorizon("1h"),
+      notifyOnly: true,
+    },
+    {
+      label: tx("⚡ Last 4h Interval", "⚡ 最近 4 小时通知", "⚡ 最近 4 小時通知"),
       horizon: "4h",
       prompt: defaultPromptForHorizon("4h"),
+      notifyOnly: true,
     },
     {
-      label: tx("📅 Daily Standup", "📅 今日全员日报", "📅 今日全員日報"),
+      label: tx("📅 Today Summary", "📅 今日全员汇总", "📅 今日全員彙總"),
       horizon: "daily",
       prompt: defaultPromptForHorizon("daily"),
+      notifyOnly: true,
     },
     {
-      label: tx("📊 Weekly Rollup", "📊 近 7 天周报", "📊 近 7 天週報"),
+      label: tx("📊 7-Day Weekly", "📊 近 7 天周报", "📊 近 7 天週報"),
       horizon: "weekly",
       prompt: defaultPromptForHorizon("weekly"),
+      notifyOnly: true,
     },
     {
-      label: tx("🔍 What Staff Are Doing", "🔍 大家具体在做什么", "🔍 大家具體在做什麼"),
-      horizon: horizon,
+      label: tx("🔍 What Staff Worked On", "🔍 员工具体工作明细", "🔍 員工具體工作明細"),
+      horizon,
       prompt: tx(
         "Detail concretely what apps, documents, websites, and projects every employee has been working on.",
         "详细列出每位员工具体在使用的软件、文档标题、网站域名以及对应项目。",
@@ -860,8 +749,8 @@ export function AiSummaryChatbot() {
       ),
     },
     {
-      label: tx("⚠️ Idle & Distractions", "⚠️ 摸鱼分心排查", "⚠️ 摸魚分心排查"),
-      horizon: horizon,
+      label: tx("⚠️ Idle & Distractions", "⚠️ 空闲与分心排查", "⚠️ 閒置與分心排查"),
+      horizon,
       prompt: tx(
         "Audit idle time, unproductive websites/apps, and procrastination risks across all employees.",
         "排查所有员工的空闲时间、分心娱乐网站/软件以及高风险摸鱼预警。",
@@ -870,91 +759,89 @@ export function AiSummaryChatbot() {
     },
   ];
 
-  const selectedModelSpec =
-    FREE_OPEN_SOURCE_WEBLLM_MODELS.find((m) => m.id === webllmModelId) ??
-    FREE_OPEN_SOURCE_WEBLLM_MODELS[0];
-
-  const activeModeBadge =
-    mode === "webllm"
-      ? loadedModel === webllmModelId
-        ? tx(
-            `WebGPU Ready · ${selectedModelSpec.name}`,
-            `WebGPU 已就绪 · ${selectedModelSpec.name}`,
-            `WebGPU 已就緒 · ${selectedModelSpec.name}`
-          )
-        : tx(
-            `Browser LLM · ${selectedModelSpec.name}`,
-            `浏览器开源模型 · ${selectedModelSpec.name}`,
-            `瀏覽器開源模型 · ${selectedModelSpec.name}`
-          )
-      : mode === "ollama"
-        ? `Local Ollama · ${ollamaModelName}`
-        : tx("Instant Local Engine · 0 MB", "本地极速引擎 · 0 MB 免下载", "本地極速引擎 · 0 MB 免下載");
-
   return (
     <>
-      {/* Floating Launcher Pill (visible across workspace when drawer is closed) */}
+      {/* Lightweight Floating Notification Launcher Pill (0 ms background cost) */}
       {!aiChatOpen && (
         <button
           type="button"
           data-testid="ai-chatbot-floating-btn"
           onClick={() => openAiSummaryChat({ autoSend: false })}
-          aria-label={tx("Open Free Local AI Summary Chatbot", "打开免费本地 AI 效率总结助手", "開啟免費本地 AI 效率總結助手")}
-          className="fixed bottom-20 lg:bottom-6 right-4 lg:right-6 z-40 min-h-[48px] px-4 py-2.5 rounded-2xl bg-[#09090B] text-white border border-zinc-700/90 shadow-2xl hover:border-[#FF6600] hover:bg-zinc-900 transition-all flex items-center gap-2.5 no-print group"
+          aria-label={tx(
+            "Open Automated Interval Productivity Notifications",
+            "打开自动工时效率分析通知",
+            "開啟自動工時效率分析通知"
+          )}
+          className="fixed bottom-20 lg:bottom-6 right-4 lg:right-6 z-40 min-h-[48px] px-4 py-2.5 rounded-2xl bg-[#111111] text-white border border-[#303030] shadow-xl hover:border-[#FF4D00] transition-colors flex items-center gap-2.5 no-print"
         >
-          <span className="w-7 h-7 rounded-xl bg-[#FF6600] text-white grid place-items-center shrink-0 shadow-sm shadow-orange-500/30">
-            <Sparkles className="w-4 h-4" />
+          <span className="relative w-7 h-7 rounded-xl bg-[#FF4D00] text-white grid place-items-center shrink-0">
+            <BellRing className="w-4 h-4" />
+            {unreadCount > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-500 text-[#111111] text-[10px] font-mono font-black grid place-items-center tabular-nums">
+                {unreadCount}
+              </span>
+            )}
           </span>
           <div className="text-left">
             <div className="text-xs font-extrabold tracking-tight flex items-center gap-1.5">
-              <span>{tx("AI Summary Copilot", "AI 效率总结助手", "AI 效率總結助手")}</span>
+              <span>{tx("Interval Reports", "工时效率通知", "工時效率通知")}</span>
               <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-mono">
-                {tx("FREE", "免费开源", "免費開源")}
+                {tx("AUTO", "自动", "自動")}
               </span>
             </div>
             <div className="text-[10px] text-zinc-400 font-medium hidden sm:block">
-              {tx("4h · Daily · Weekly · 0 Cloud Cost", "4小时 · 日报 · 周报 · 零云端成本", "4小時 · 日報 · 週報 · 零雲端成本")}
+              {tx("1h · 4h · Daily · Mobile Ready", "1h · 4h · 日报 · 手机极速", "1h · 4h · 日報 · 手機極速")}
             </div>
           </div>
         </button>
       )}
 
-      {/* Slide-Over AI Summary Chatbot Drawer */}
+      {/* Slide-Over Automated Interval Productivity Notification Chat Box */}
       {aiChatOpen && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-[#09090B]/50 backdrop-blur-[2px] no-print"
+          className="fixed inset-0 z-50 flex justify-end bg-black/50 no-print"
           data-testid="ai-chatbot-backdrop"
           onClick={() => setAiChatOpen(false)}
         >
           <section
             role="dialog"
             aria-modal="true"
-            aria-label={tx("Free Open-Source AI Productivity Summary Chatbot", "免费开源 AI 团队效率总结助手", "免費開源 AI 團隊效率總結助手")}
+            aria-label={tx(
+              "Automated Interval Productivity Notifications",
+              "自动工时效率分析通知中心",
+              "自動工時效率分析通知中心"
+            )}
             data-testid="ai-chatbot-drawer"
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:w-[500px] lg:w-[560px] max-w-full h-dvh-safe bg-[#F8F9FC] border-l border-[#E5E7EB] shadow-2xl flex flex-col overflow-hidden"
+            className="w-full sm:w-[500px] lg:w-[560px] max-w-full h-dvh-safe bg-[#F7F7F5] border-l border-[#EAEAEA] shadow-2xl flex flex-col overflow-hidden"
           >
             {/* Top Drawer Header */}
-            <div className="px-4 py-3 bg-[#09090B] text-white border-b border-zinc-800 shrink-0 space-y-2">
+            <div className="px-4 py-3 bg-[#111111] text-white border-b border-[#262626] shrink-0 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-[#FF6600] text-white grid place-items-center shrink-0">
-                    <Bot className="w-4 h-4" />
+                  <div className="w-8 h-8 rounded-xl bg-[#FF4D00] text-white grid place-items-center shrink-0">
+                    <BellRing className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
                     <div className="text-sm font-extrabold tracking-tight truncate flex items-center gap-1.5">
-                      <span>{tx("Open-Source AI Summary", "开源 AI 效率总结助手", "開源 AI 效率總結助手")}</span>
+                      <span>
+                        {tx(
+                          "Automated Productivity Feed",
+                          "自动工时效率分析通知",
+                          "自動工時效率分析通知"
+                        )}
+                      </span>
                       <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[10px] font-mono">
-                        $0 COST
+                        INSTANT
                       </span>
                     </div>
                     <div className="text-[11px] text-zinc-400 truncate flex items-center gap-1">
                       <ShieldCheck className="w-3 h-3 text-emerald-400 shrink-0" />
                       <span>
                         {tx(
-                          "Zero cloud storage · 100% client-side computation",
-                          "零云端存储 · 100% 本地设备免费计算",
-                          "零雲端儲存 · 100% 本地裝置免費計算"
+                          "Fast automated interval summaries · Works on mobile & desktop",
+                          "零模型延迟 · 手机端与电脑端实时自动播报各时段效率",
+                          "零模型延遲 · 手機端與電腦端即時自動播報各時段效率"
                         )}
                       </span>
                     </div>
@@ -966,8 +853,8 @@ export function AiSummaryChatbot() {
                     type="button"
                     onClick={handleExportMarkdown}
                     title={tx("Download Markdown Report", "导出 Markdown 报告", "匯出 Markdown 報告")}
-                    aria-label="Export AI Summary Markdown"
-                    className="w-9 h-9 rounded-lg bg-zinc-900 border border-zinc-800 grid place-items-center text-zinc-300 hover:text-white hover:border-zinc-700"
+                    aria-label="Export Productivity Summary Markdown"
+                    className="w-9 h-9 rounded-lg bg-[#181818] border border-[#303030] grid place-items-center text-zinc-300 hover:text-white hover:border-zinc-600"
                   >
                     <Download className="w-4 h-4" />
                   </button>
@@ -976,13 +863,13 @@ export function AiSummaryChatbot() {
                     onClick={() => {
                       setMessages([]);
                       pushToast(
-                        tx("Cleared local AI chat history.", "已清空本地对话记录。", "已清空本地對話記錄。"),
+                        tx("Cleared interval notification history.", "已清空效率通知记录。", "已清空效率通知記錄。"),
                         "info"
                       );
                     }}
-                    title={tx("Clear Local Chat", "清空本地对话", "清空本地對話")}
-                    aria-label="Clear local chat history"
-                    className="w-9 h-9 rounded-lg bg-zinc-900 border border-zinc-800 grid place-items-center text-zinc-300 hover:text-white hover:border-zinc-700"
+                    title={tx("Clear Feed", "清空记录", "清空記錄")}
+                    aria-label="Clear notification history"
+                    className="w-9 h-9 rounded-lg bg-[#181818] border border-[#303030] grid place-items-center text-zinc-300 hover:text-white hover:border-zinc-600"
                   >
                     <Eraser className="w-4 h-4" />
                   </button>
@@ -990,303 +877,43 @@ export function AiSummaryChatbot() {
                     type="button"
                     data-testid="ai-chatbot-close-btn"
                     onClick={() => setAiChatOpen(false)}
-                    aria-label="Close AI Summary Chatbot"
-                    className="w-9 h-9 rounded-lg bg-zinc-900 border border-zinc-800 grid place-items-center text-zinc-300 hover:text-white hover:border-[#FF6600]"
+                    aria-label="Close Interval Summary Feed"
+                    className="w-9 h-9 rounded-lg bg-[#181818] border border-[#303030] grid place-items-center text-zinc-300 hover:text-white hover:border-[#FF4D00]"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
               </div>
 
-              {/* Engine Status & Selector Toggle Bar */}
-              <div className="flex items-center justify-between gap-2 pt-0.5">
-                <button
-                  type="button"
-                  data-testid="ai-engine-settings-toggle"
-                  onClick={() => setEnginePanelOpen((v) => !v)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-[11px] font-semibold text-zinc-200 hover:border-[#FF6600] transition-colors min-w-0"
-                >
-                  <Cpu className="w-3.5 h-3.5 text-[#FF6600] shrink-0" />
-                  <span className="truncate">{activeModeBadge}</span>
-                  {enginePanelOpen ? (
-                    <ChevronUp className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                  )}
-                </button>
-
-                {mode === "webllm" && gpuInfo?.supported && loadedModel !== webllmModelId && !modelLoading && (
-                  <button
-                    type="button"
-                    data-testid="ai-preload-webllm-btn"
-                    onClick={() => void handlePreloadWebLlm()}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FF6600] text-white text-[11px] font-bold hover:bg-[#E55A00] shrink-0"
-                  >
-                    <HardDriveDownload className="w-3.5 h-3.5" />
-                    <span>
-                      {modelCached
-                        ? tx("Activate Cached LLM", "激活已缓存模型", "啟用已快取模型")
-                        : tx("Load Free LLM", "加载开源模型", "載入開源模型")}
-                    </span>
-                  </button>
-                )}
+              {/* Automated Notification Cadence Bar */}
+              <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5 text-[11px]">
+                <span className="text-zinc-400 font-semibold">
+                  {tx("Auto-Notify Cadence:", "自动播报周期:", "自動播報週期:")}
+                </span>
+                <div className="flex items-center gap-1 flex-wrap">
+                  {cadenceOptions.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-testid={`auto-cadence-${opt.id}`}
+                      onClick={() => setAutoCadence(opt.id)}
+                      className={`px-2 py-0.5 rounded-md font-mono font-bold text-[10px] transition-colors ${
+                        autoCadence === opt.id
+                          ? "bg-[#FF4D00] text-white"
+                          : "bg-[#181818] text-zinc-300 border border-[#303030] hover:border-[#FF4D00]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
-            {/* Collapsible Open-Source Runtime Configuration Panel */}
-            {enginePanelOpen && (
-              <div
-                data-testid="ai-engine-config-panel"
-                className="px-4 py-3 bg-white border-b border-[#E5E7EB] space-y-3 text-xs shrink-0 max-h-[48dvh] overflow-y-auto"
-              >
-                <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#F8F9FC] border border-[#E5E7EB]">
-                  <button
-                    type="button"
-                    data-testid="ai-mode-webllm"
-                    onClick={() => setMode("webllm")}
-                    className={`px-2 py-2 rounded-lg text-[11px] font-bold transition-colors ${
-                      mode === "webllm"
-                        ? "bg-[#09090B] text-white"
-                        : "text-zinc-700 hover:text-[#09090B]"
-                    }`}
-                  >
-                    {tx("Browser WebGPU LLM", "浏览器 WebGPU 模型", "瀏覽器 WebGPU 模型")}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="ai-mode-ollama"
-                    onClick={() => setMode("ollama")}
-                    className={`px-2 py-2 rounded-lg text-[11px] font-bold transition-colors ${
-                      mode === "ollama"
-                        ? "bg-[#09090B] text-white"
-                        : "text-zinc-700 hover:text-[#09090B]"
-                    }`}
-                  >
-                    {tx("Local Ollama", "本地 Ollama", "本地 Ollama")}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="ai-mode-instant"
-                    onClick={() => setMode("instant")}
-                    className={`px-2 py-2 rounded-lg text-[11px] font-bold transition-colors ${
-                      mode === "instant"
-                        ? "bg-[#09090B] text-white"
-                        : "text-zinc-700 hover:text-[#09090B]"
-                    }`}
-                  >
-                    {tx("Instant (0 MB)", "极速免下载 (0 MB)", "極速免下載 (0 MB)")}
-                  </button>
-                </div>
-
-                {mode === "webllm" && (
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="text-[11px] font-bold text-[#09090B]">
-                        {tx("Open-Source Model (Hugging Face CDN → Browser Cache)", "选择开源大模型（直连 Hugging Face 缓存至浏览器）", "選擇開源大模型（直連 Hugging Face 快取至瀏覽器）")}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          gpuInfo?.supported
-                            ? "bg-[#DCFCE7] text-emerald-800"
-                            : "bg-[#FEF3C7] text-[#92400E]"
-                        }`}
-                      >
-                        {gpuInfo?.supported
-                          ? `WebGPU: ${gpuInfo.adapterLabel}`
-                          : tx("WebGPU Unavailable", "当前浏览器未开启 WebGPU", "目前瀏覽器未開啟 WebGPU")}
-                      </span>
-                    </div>
-
-                    <select
-                      aria-label="Open-Source WebLLM Model"
-                      value={webllmModelId}
-                      onChange={(e) => setWebllmModelId(e.target.value)}
-                      className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] text-xs font-semibold text-[#09090B] focus:outline-none focus:border-[#FF6600]"
-                    >
-                      {FREE_OPEN_SOURCE_WEBLLM_MODELS.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name} ({m.approxDownloadLabel} · {m.license}) —{" "}
-                          {lang === "zh-CN"
-                            ? m.badgeZhCn
-                            : lang === "zh-TW"
-                              ? m.badgeZhTw
-                              : m.badgeEn}
-                        </option>
-                      ))}
-                    </select>
-
-                    {!gpuInfo?.supported && gpuInfo?.reason && (
-                      <div className="p-2.5 rounded-xl bg-[#FEF3C7] border border-amber-200 text-[11px] text-[#92400E]">
-                        {gpuInfo.reason}
-                      </div>
-                    )}
-
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-1.5 text-[11px] text-zinc-600">
-                        <span>
-                          {modelCached
-                            ? tx("✓ Cached in browser for offline use", "✓ 已缓存至本机浏览器，支持离线秒开", "✓ 已快取至本機瀏覽器，支援離線秒開")
-                            : tx("One-time download to browser cache ($0 server cost)", "首次使用将下载并缓存在您的浏览器（零服务器成本）", "首次使用將下載並快存在您的瀏覽器（零伺服器成本）")}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {gpuInfo?.supported && (
-                          <button
-                            type="button"
-                            disabled={modelLoading}
-                            onClick={() => void handlePreloadWebLlm()}
-                            className="px-3 py-1.5 rounded-lg bg-[#FF6600] text-white text-[11px] font-bold hover:bg-[#E55A00] disabled:opacity-50"
-                          >
-                            {loadedModel === webllmModelId
-                              ? tx("Loaded ✓", "已加载 ✓", "已載入 ✓")
-                              : modelCached
-                                ? tx("Load from Cache", "从缓存加载", "從快取載入")
-                                : tx("Download & Load", "下载并加载", "下載並載入")}
-                          </button>
-                        )}
-                        {loadedModel && (
-                          <button
-                            type="button"
-                            onClick={() => void handleUnloadModel()}
-                            className="px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-[11px] font-semibold text-zinc-700 hover:border-zinc-400"
-                          >
-                            {tx("Free RAM", "释放显存", "釋放顯存")}
-                          </button>
-                        )}
-                        {modelCached && (
-                          <button
-                            type="button"
-                            onClick={() => void handleClearModelCache()}
-                            title={tx("Delete cached weights", "删除本地模型缓存", "刪除本地模型快取")}
-                            className="p-1.5 rounded-lg border border-[#E5E7EB] bg-white text-zinc-500 hover:text-rose-600"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {mode === "ollama" && (
-                  <div className="space-y-2.5">
-                    <div className="text-[11px] text-zinc-600 leading-relaxed">
-                      {tx(
-                        "Connect directly from your browser to a local open-source Ollama server (localhost / private LAN only — zero cloud exposure).",
-                        "直接从浏览器连接您电脑本地运行的 Ollama 开源模型（仅限 localhost 或内网，数据绝不上云）。",
-                        "直接從瀏覽器連線您電腦本地執行的 Ollama 開源模型（僅限 localhost 或內網，資料絕不上雲）。"
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="url"
-                        value={ollamaBaseUrl}
-                        onChange={(e) => setOllamaBaseUrl(e.target.value)}
-                        placeholder="http://127.0.0.1:11434"
-                        aria-label="Local Ollama URL"
-                        className="flex-1 min-h-[38px] px-3 py-1.5 rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] text-xs font-mono"
-                      />
-                      <button
-                        type="button"
-                        disabled={ollamaProbing}
-                        onClick={() => void handleProbeOllama()}
-                        className="px-3 min-h-[38px] rounded-xl bg-[#09090B] text-white text-[11px] font-bold hover:bg-zinc-800"
-                      >
-                        {ollamaProbing
-                          ? tx("Checking...", "检测中...", "偵測中...")
-                          : tx("Detect Models", "检测模型", "偵測模型")}
-                      </button>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {ollamaModels.length > 0 ? (
-                        <select
-                          aria-label="Ollama Model"
-                          value={ollamaModelName}
-                          onChange={(e) => setOllamaModelName(e.target.value)}
-                          className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] text-xs font-semibold"
-                        >
-                          {ollamaModels.map((name) => (
-                            <option key={name} value={name}>
-                              {name}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input
-                          type="text"
-                          value={ollamaModelName}
-                          onChange={(e) => setOllamaModelName(e.target.value)}
-                          placeholder="llama3.2, qwen2.5:3b, deepseek-r1..."
-                          aria-label="Ollama Model Name"
-                          className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] text-xs font-mono"
-                        />
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {mode === "instant" && (
-                  <div className="p-2.5 rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] text-[11px] text-zinc-700 leading-relaxed">
-                    {tx(
-                      "Zero-download deterministic local summary engine (< 5 ms, 0 MB RAM). Summarizes 4-hour, daily, and weekly productivity across every employee offline on any phone or laptop.",
-                      "零下载本地结构化智能总结引擎（< 5 毫秒响应，0 MB 显存占用），在任何手机或电脑上离线秒出 4 小时、日报与周报分析。",
-                      "零下載本地結構化智能總結引擎（< 5 毫秒回應，0 MB 顯存佔用），在任何手機或電腦上離線秒出 4 小時、日報與週報分析。"
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Live WebLLM Model Download / Compilation Progress Banner */}
-            {modelLoading && (
-              <div
-                data-testid="ai-model-loading-bar"
-                className="px-4 py-2.5 bg-[#FFF3EB] border-b border-[#FFD5B8] space-y-1.5 shrink-0"
-              >
-                <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#9A3412]">
-                  <span className="flex items-center gap-1.5 min-w-0 truncate">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FF6600] shrink-0" />
-                    <span className="truncate">
-                      {loadProgressText ||
-                        tx("Loading open-source LLM into browser WebGPU...", "正在加载开源大模型至浏览器...", "正在載入開源大模型至瀏覽器...")}
-                    </span>
-                  </span>
-                  <span className="font-mono tabular-nums shrink-0">{loadProgressPct}%</span>
-                </div>
-                <div className="w-full h-1.5 rounded-full bg-orange-200/70 overflow-hidden">
-                  <div
-                    className="h-full bg-[#FF6600] transition-all duration-200"
-                    style={{ width: `${Math.max(4, Math.min(100, loadProgressPct))}%` }}
-                  />
-                </div>
-                {generating && (
-                  <div className="flex items-center justify-between pt-0.5 text-[10px] text-[#9A3412]">
-                    <span>
-                      {tx(
-                        "Cached locally after first download ($0 cost)",
-                        "首次下载后永久缓存在本地浏览器（$0 费用）",
-                        "首次下載後永久快存在本地瀏覽器（$0 費用）"
-                      )}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleStopGeneration();
-                        setMode("instant");
-                      }}
-                      className="font-bold underline hover:text-[#09090B]"
-                    >
-                      {tx("Switch to Instant 0-MB Mode →", "不等下载，立即秒出总结 →", "不等下載，立即秒出總結 →")}
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Time Horizon Selector + Employee Scope + Live Context Strip */}
-            <div className="px-4 py-2.5 bg-white border-b border-[#E5E7EB] space-y-2 shrink-0">
+            {/* Time Interval Selector + Employee Scope + Instant Post Button */}
+            <div className="px-4 py-2.5 bg-white border-b border-[#EAEAEA] space-y-2 shrink-0">
               <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
-                <Clock className="w-3.5 h-3.5 text-[#FF6600] shrink-0" />
+                <Clock className="w-3.5 h-3.5 text-[#FF4D00] shrink-0" />
                 {horizonOptions.map((h) => {
                   const active = horizon === h.id;
                   return (
@@ -1294,11 +921,17 @@ export function AiSummaryChatbot() {
                       key={h.id}
                       type="button"
                       data-testid={`ai-horizon-${h.id}`}
-                      onClick={() => setHorizon(h.id)}
+                      onClick={() => {
+                        setHorizon(h.id);
+                        postIntervalAnalysis(defaultPromptForHorizon(h.id), {
+                          explicitHorizon: h.id,
+                          asNotificationOnly: true,
+                        });
+                      }}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors ${
                         active
-                          ? "bg-[#FF6600] text-white"
-                          : "bg-[#F8F9FC] border border-[#E5E7EB] text-zinc-700 hover:border-[#FF6600]"
+                          ? "bg-[#FF4D00] text-white"
+                          : "bg-[#F7F7F5] border border-[#EAEAEA] text-zinc-700 hover:border-[#FF4D00]"
                       }`}
                     >
                       {h.label}
@@ -1308,14 +941,22 @@ export function AiSummaryChatbot() {
               </div>
 
               <div className="flex items-center justify-between gap-2 flex-wrap text-[11px]">
-                <div className="flex items-center gap-1.5 bg-[#F8F9FC] border border-[#E5E7EB] rounded-lg px-2 py-1 min-w-0">
+                <div className="flex items-center gap-1.5 bg-[#F7F7F5] border border-[#EAEAEA] rounded-lg px-2 py-1 min-w-0">
                   <Users className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
                   <select
-                    aria-label="AI Summary Employee Scope"
+                    aria-label="Interval Summary Employee Scope"
                     data-testid="ai-employee-scope-select"
                     value={focusEmpId}
-                    onChange={(e) => setFocusEmpId(e.target.value)}
-                    className="bg-transparent font-semibold text-zinc-800 focus:outline-none truncate max-w-[170px]"
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setFocusEmpId(nextId);
+                      postIntervalAnalysis(defaultPromptForHorizon(horizon), {
+                        explicitHorizon: horizon,
+                        explicitEmployeeId: nextId,
+                        asNotificationOnly: true,
+                      });
+                    }}
+                    className="bg-transparent font-semibold text-zinc-800 focus:outline-none truncate max-w-[175px]"
                   >
                     <option value="ALL">
                       {tx(
@@ -1333,54 +974,56 @@ export function AiSummaryChatbot() {
                 </div>
 
                 <div className="flex items-center gap-2 font-mono text-[11px] text-zinc-600 tabular-nums">
-                  <span>
-                    {formatShortHm(activeDigest.teamSummary.totalTrackedSec)} ·{" "}
-                    <strong className="text-[#09090B]">
-                      {activeDigest.teamSummary.productivityPct}%
-                    </strong>
-                  </span>
+                  {activeDigest && (
+                    <span>
+                      {formatShortHm(activeDigest.teamSummary.totalTrackedSec)} ·{" "}
+                      <strong className="text-[#111111]">
+                        {activeDigest.teamSummary.productivityPct}%
+                      </strong>
+                    </span>
+                  )}
                   <button
                     type="button"
                     data-testid="ai-summarize-horizon-btn"
-                    disabled={generating}
                     onClick={() =>
-                      void sendPrompt(defaultPromptForHorizon(horizon), {
+                      postIntervalAnalysis(defaultPromptForHorizon(horizon), {
                         explicitHorizon: horizon,
+                        asNotificationOnly: true,
                       })
                     }
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#09090B] text-white font-sans font-bold text-[11px] hover:bg-zinc-800 disabled:opacity-40"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#111111] text-white font-sans font-bold text-[11px] hover:bg-zinc-800"
                   >
-                    <Zap className="w-3 h-3 text-[#FF6600]" />
-                    <span>{tx("Summarize Now", "一键总结", "一鍵總結")}</span>
+                    <Zap className="w-3 h-3 text-[#FF4D00]" />
+                    <span>{tx("Post Report", "生成通知", "生成通知")}</span>
                   </button>
                 </div>
               </div>
             </div>
 
-            {/* Chat Messages Scroll Area */}
+            {/* Notification Messages Feed */}
             <div
               data-testid="ai-chat-messages"
               className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-3.5"
             >
-              {messages.length === 0 && !generating && (
-                <div className="bg-white border border-[#E5E7EB] rounded-2xl p-4 space-y-3 shadow-sm">
+              {messages.length === 0 && (
+                <div className="bg-white border border-[#EAEAEA] rounded-2xl p-4 space-y-3 shadow-sm">
                   <div className="flex items-start gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-[#FFF3EB] border border-[#FFD5B8] text-[#FF6600] grid place-items-center shrink-0">
+                    <div className="w-9 h-9 rounded-xl bg-[#FFF3EB] border border-[#FFD5B8] text-[#FF4D00] grid place-items-center shrink-0">
                       <Sparkles className="w-4 h-4" />
                     </div>
                     <div className="space-y-1">
-                      <h3 className="text-xs font-extrabold text-[#09090B]">
+                      <h3 className="text-xs font-extrabold text-[#111111]">
                         {tx(
-                          "Ask Anything About Team Productivity & What Employees Worked On",
-                          "随时掌握全员工作效率与每个人具体在做什么",
-                          "隨時掌握全員工作效率與每個人具體在做什麼"
+                          "Automated Time-Interval Productivity Notifications",
+                          "各时间段员工效率与工作内容自动通知框",
+                          "各時間段員工效率與工作內容自動通知框"
                         )}
                       </h3>
                       <p className="text-[11px] text-zinc-600 leading-relaxed">
                         {tx(
-                          "Powered by free open-source LLMs running 100% on your own device (WebGPU / Local Ollama / Instant Digest). Zero cloud storage, zero API keys, and $0 data or compute cost.",
-                          "采用免费开源大模型在您的本地浏览器或电脑上直接计算（支持 WebGPU / 本地 Ollama / 极速离线引擎）。零云端数据库存储、无需 API Key、零算力与流量成本。",
-                          "採用免費開源大模型在您的本地瀏覽器或電腦上直接計算（支援 WebGPU / 本地 Ollama / 極速離線引擎）。零雲端資料庫儲存、無需 API Key、零算力與流量成本。"
+                          "Instant automated productivity analysis across every 1h, 4h, 8h shift, daily, or weekly interval — optimized for instant speed on both mobile and desktop web without heavy AI model downloads.",
+                          "自动按 1 小时、4 小时、8 小时班次、日报或周报汇总每位员工的效率占比、使用的软件与网页及分心预警；免下载大模型，在手机与电脑端均毫秒级流畅响应。",
+                          "自動按 1 小時、4 小時、8 小時班次、日報或週報彙總每位員工的效率佔比、使用的軟體與網頁及分心預警；免下載大模型，在手機與電腦端均毫秒級流暢回應。"
                         )}
                       </p>
                     </div>
@@ -1388,7 +1031,7 @@ export function AiSummaryChatbot() {
 
                   <div className="pt-1 space-y-1.5">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                      {tx("1-Click Summary Presets", "一键快捷总结指令", "一鍵快捷總結指令")}
+                      {tx("Tap Any Time Interval to Post Notification", "点击任意时段立即播报分析", "點擊任意時段立即播報分析")}
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {quickPrompts.map((qp, idx) => (
@@ -1397,9 +1040,12 @@ export function AiSummaryChatbot() {
                           type="button"
                           data-testid={`ai-preset-${qp.horizon}-${idx}`}
                           onClick={() =>
-                            void sendPrompt(qp.prompt, { explicitHorizon: qp.horizon })
+                            postIntervalAnalysis(qp.prompt, {
+                              explicitHorizon: qp.horizon,
+                              asNotificationOnly: qp.notifyOnly,
+                            })
                           }
-                          className="px-3 py-2 rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] text-xs font-semibold text-[#09090B] hover:border-[#FF6600] hover:bg-[#FFF3EB]/60 transition-colors text-left"
+                          className="px-3 py-2 rounded-xl bg-[#F7F7F5] border border-[#EAEAEA] text-xs font-semibold text-[#111111] hover:border-[#FF4D00] hover:bg-[#FFF3EB]/60 transition-colors text-left"
                         >
                           {qp.label}
                         </button>
@@ -1417,22 +1063,36 @@ export function AiSummaryChatbot() {
                   }`}
                 >
                   <div
-                    className={`max-w-[94%] rounded-2xl px-4 py-3 ${
+                    className={`max-w-[96%] rounded-2xl px-4 py-3 ${
                       msg.role === "user"
-                        ? "bg-[#09090B] text-white"
-                        : "bg-white border border-[#E5E7EB] text-[#09090B] shadow-sm"
+                        ? "bg-[#111111] text-white"
+                        : "bg-white border border-[#EAEAEA] text-[#111111] shadow-sm"
                     }`}
                   >
                     {msg.role === "user" ? (
                       <p className="text-xs leading-relaxed whitespace-pre-wrap">{msg.content}</p>
                     ) : (
                       <div className="space-y-2.5">
+                        {msg.kind === "auto_notification" && (
+                          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-100 text-[10px] font-mono font-bold text-[#FF4D00]">
+                            <span className="inline-flex items-center gap-1">
+                              <BellRing className="w-3 h-3 shrink-0" />
+                              {tx("INTERVAL NOTIFICATION", "自动时段效率通知", "自動時段效率通知")}
+                              {msg.horizon ? ` · ${msg.horizon.toUpperCase()}` : ""}
+                            </span>
+                            <span className="text-zinc-400 tabular-nums">
+                              {new Date(msg.createdAt).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                          </div>
+                        )}
                         <SafeMarkdownContent markdown={msg.content} />
                         <div className="pt-2 border-t border-zinc-100 flex items-center justify-between gap-2 flex-wrap text-[10px] text-zinc-500 font-mono tabular-nums">
                           <span className="truncate">
-                            {msg.engineLabel || "Local Open-Source AI"}
-                            {msg.tokensPerSec ? ` · ${msg.tokensPerSec} tok/s` : ""}
-                            {msg.elapsedMs ? ` · ${(msg.elapsedMs / 1000).toFixed(1)}s` : ""}
+                            {msg.engineLabel || tx("Automated Interval Analysis", "自动时段效率分析", "自動時段效率分析")}
+                            {msg.elapsedMs ? ` · ${msg.elapsedMs}ms` : ""}
                           </span>
                           <button
                             type="button"
@@ -1458,46 +1118,23 @@ export function AiSummaryChatbot() {
                 </div>
               ))}
 
-              {generating && (
-                <div className="flex flex-col items-start" data-testid="ai-streaming-bubble">
-                  <div className="max-w-[94%] w-full rounded-2xl px-4 py-3 bg-white border border-[#FF6600]/40 shadow-sm space-y-2">
-                    {streamingText ? (
-                      <SafeMarkdownContent markdown={streamingText} />
-                    ) : (
-                      <div className="flex items-center gap-2 text-xs text-zinc-600">
-                        <Loader2 className="w-4 h-4 animate-spin text-[#FF6600]" />
-                        <span>
-                          {modelLoading
-                            ? tx(
-                                "Preparing open-source model weights in browser...",
-                                "正在浏览器本地准备开源模型权重...",
-                                "正在瀏覽器本地準備開源模型權重..."
-                              )
-                            : tx(
-                                "Analyzing local employee telemetry on your device...",
-                                "正在本机分析员工生产力与工作内容...",
-                                "正在本機分析員工生產力與工作內容..."
-                              )}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
               <div ref={scrollEndRef} />
             </div>
 
-            {/* Quick Prompt Strip Above Input (when conversation already has messages) */}
+            {/* Quick Interval Strip Above Input */}
             {messages.length > 0 && (
-              <div className="px-4 py-1.5 bg-[#F8F9FC] border-t border-[#E5E7EB] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+              <div className="px-4 py-1.5 bg-[#F7F7F5] border-t border-[#EAEAEA] flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
                 {quickPrompts.map((qp, idx) => (
                   <button
                     key={idx}
                     type="button"
-                    disabled={generating}
-                    onClick={() => void sendPrompt(qp.prompt, { explicitHorizon: qp.horizon })}
-                    className="px-2.5 py-1 rounded-lg bg-white border border-[#E5E7EB] text-[11px] font-semibold text-zinc-700 hover:border-[#FF6600] whitespace-nowrap disabled:opacity-40"
+                    onClick={() =>
+                      postIntervalAnalysis(qp.prompt, {
+                        explicitHorizon: qp.horizon,
+                        asNotificationOnly: qp.notifyOnly,
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-white border border-[#EAEAEA] text-[11px] font-semibold text-zinc-700 hover:border-[#FF4D00] whitespace-nowrap"
                   >
                     {qp.label}
                   </button>
@@ -1505,13 +1142,13 @@ export function AiSummaryChatbot() {
               </div>
             )}
 
-            {/* Chat Input Composer */}
+            {/* Instant Filter / Employee Query Input */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void sendPrompt(inputPrompt);
+                postIntervalAnalysis(inputPrompt);
               }}
-              className="p-3 bg-white border-t border-[#E5E7EB] pb-safe shrink-0"
+              className="p-3 bg-white border-t border-[#EAEAEA] pb-safe shrink-0"
             >
               <div className="flex items-end gap-2">
                 <textarea
@@ -1522,37 +1159,25 @@ export function AiSummaryChatbot() {
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
-                      void sendPrompt(inputPrompt);
+                      postIntervalAnalysis(inputPrompt);
                     }
                   }}
                   placeholder={tx(
-                    "Ask e.g. 'Summarize last 4 hours', 'Weekly team output', or 'What did Bob work on today?'...",
-                    "输入问题，如：“总结过去4小时大家做了什么”、“本周全员效率周报”、“Alice今天在忙什么？”...",
-                    "輸入問題，如：「總結過去4小時大家做了什麼」、「本週全員效率週報」、「Alice今天在忙什麼？」..."
+                    "Filter or inspect e.g. 'Last 4 hours', 'Weekly report', 'Idle alerts', or an employee name...",
+                    "输入筛选或查询，如：“最近4小时”、“本周周报”、“分心排查”或员工姓名...",
+                    "輸入篩選或查詢，如：「最近4小時」、「本週週報」、「分心排查」或員工姓名..."
                   )}
-                  className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] text-xs text-[#09090B] placeholder:text-zinc-500 focus:outline-none focus:border-[#FF6600] resize-none"
+                  className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#F7F7F5] border border-[#EAEAEA] text-xs text-[#111111] placeholder:text-zinc-500 focus:outline-none focus:border-[#FF4D00] resize-none"
                 />
-                {generating ? (
-                  <button
-                    type="button"
-                    data-testid="ai-chat-stop-btn"
-                    onClick={handleStopGeneration}
-                    className="min-h-[44px] px-3.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 inline-flex items-center gap-1.5 shrink-0"
-                  >
-                    <Square className="w-3.5 h-3.5 fill-current" />
-                    <span>{tx("Stop", "停止", "停止")}</span>
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    data-testid="ai-chat-send-btn"
-                    disabled={!inputPrompt.trim()}
-                    className="min-h-[44px] px-4 rounded-xl bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00] disabled:opacity-40 inline-flex items-center gap-1.5 shrink-0"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>{tx("Ask AI", "发送", "發送")}</span>
-                  </button>
-                )}
+                <button
+                  type="submit"
+                  data-testid="ai-chat-send-btn"
+                  disabled={!inputPrompt.trim()}
+                  className="min-h-[44px] px-4 rounded-xl bg-[#FF4D00] text-white text-xs font-bold hover:bg-[#E04400] disabled:opacity-40 inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{tx("Report", "查询", "查詢")}</span>
+                </button>
               </div>
             </form>
           </section>

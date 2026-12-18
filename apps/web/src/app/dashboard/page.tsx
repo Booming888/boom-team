@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -25,7 +25,7 @@ import {
   Users,
   Video,
 } from "lucide-react";
-import { ScreenshotMeta } from "@pulselite/protocol";
+import { OrgMember, ScreenshotMeta } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { AddEmployeeModal } from "@/components/AddEmployeeModal";
@@ -61,7 +61,7 @@ import {
 import { LATEST_AGENT_VERSION } from "@/lib/agentRelease";
 import { useI18n } from "@/lib/i18n";
 import { useTelemetryData } from "@/lib/useTelemetryData";
-import { useWorkspace } from "@/lib/workspaceContext";
+import { useLivePeers, useWorkspace } from "@/lib/workspaceContext";
 
 type WidgetId = "kpis" | "alerts" | "breakdown" | "roster";
 type StatusFilter = "all" | "active" | "meeting" | "idle" | "offline" | "pending_setup";
@@ -91,7 +91,6 @@ export default function DashboardPage() {
   const {
     session,
     scopedMembers,
-    livePeers,
     dateFrom,
     dateTo,
     compareEnabled,
@@ -105,6 +104,7 @@ export default function DashboardPage() {
     openAiSummaryChat,
     refreshVault,
   } = useWorkspace();
+  const livePeers = useLivePeers();
 
   const {
     loading,
@@ -312,35 +312,57 @@ export default function DashboardPage() {
     [filteredIntervals, appRules]
   );
 
-  const rosterRows = useMemo(() => {
+  // Pre-compute historical per-employee analytics independently of livePeers, search, filter, or sort!
+  const historicalByMemberId = useMemo(() => {
     const intervalsByEmp = new Map<string, typeof intervals>();
-    for (const iv of intervals) {
+    for (let i = 0; i < intervals.length; i++) {
+      const iv = intervals[i];
       if (!visibleIds.has(iv.employeeId)) continue;
-      const arr = intervalsByEmp.get(iv.employeeId) ?? [];
-      arr.push(iv);
-      intervalsByEmp.set(iv.employeeId, arr);
+      const arr = intervalsByEmp.get(iv.employeeId);
+      if (arr) {
+        arr.push(iv);
+      } else {
+        intervalsByEmp.set(iv.employeeId, [iv]);
+      }
+    }
+
+    const rangeIntervalsByEmp = new Map<string, typeof filteredIntervals>();
+    for (let i = 0; i < filteredIntervals.length; i++) {
+      const iv = filteredIntervals[i];
+      const arr = rangeIntervalsByEmp.get(iv.employeeId);
+      if (arr) {
+        arr.push(iv);
+      } else {
+        rangeIntervalsByEmp.set(iv.employeeId, [iv]);
+      }
     }
 
     const shotsByEmp = new Map<string, ScreenshotMeta[]>();
-    for (const s of screenshots) {
+    for (let i = 0; i < screenshots.length; i++) {
+      const s = screenshots[i];
       if (!visibleIds.has(s.employeeId)) continue;
       if (!isInDateRange(s.capturedAt, dateFrom, dateTo, workSchedule.timezone)) continue;
-      const arr = shotsByEmp.get(s.employeeId) ?? [];
-      arr.push(s);
-      shotsByEmp.set(s.employeeId, arr);
+      const arr = shotsByEmp.get(s.employeeId);
+      if (arr) {
+        arr.push(s);
+      } else {
+        shotsByEmp.set(s.employeeId, [s]);
+      }
     }
 
-    const rows = visibleMembers.map((m) => {
-      const p = peerMap.get(m.id);
-      const wm = watermarks.get(m.id);
-      const isPendingSetup = !p && !m.deviceId && !wm;
-      const state: CardLiveState =
-        p?.state === "active" || p?.state === "meeting" || p?.state === "idle"
-          ? p.state
-          : isPendingSetup
-            ? "pending_setup"
-            : "offline";
-      const empRangeIntervals = filteredIntervals.filter((iv) => iv.employeeId === m.id);
+    const map = new Map<
+      string,
+      {
+        empTotalTrackedSec: number;
+        productivityPct: number;
+        holisticSnapshot: ReturnType<typeof buildEmployeeHolisticSnapshot>;
+        latestScreenshot: ScreenshotMeta | null;
+        screenshotCount: number;
+      }
+    >();
+
+    for (const m of visibleMembers) {
+      const empRangeIntervals = rangeIntervalsByEmp.get(m.id) ?? [];
       const empSummary = summarizeIntervals(empRangeIntervals, workSchedule);
       const holisticSnapshot = buildEmployeeHolisticSnapshot(
         intervalsByEmp.get(m.id) ?? [],
@@ -349,11 +371,69 @@ export default function DashboardPage() {
         dateTo,
         workSchedule
       );
-      const empShots = (shotsByEmp.get(m.id) ?? []).sort((a, b) => b.capturedAt - a.capturedAt);
-      const latestScreenshot = empShots[0] ?? null;
+      const empShots = shotsByEmp.get(m.id) ?? [];
+      let latestScreenshot: ScreenshotMeta | null = null;
+      for (let i = 0; i < empShots.length; i++) {
+        if (!latestScreenshot || empShots[i].capturedAt > latestScreenshot.capturedAt) {
+          latestScreenshot = empShots[i];
+        }
+      }
+      map.set(m.id, {
+        empTotalTrackedSec: empSummary.totalTrackedSec,
+        productivityPct: empSummary.productivityPct,
+        holisticSnapshot,
+        latestScreenshot,
+        screenshotCount: empShots.length,
+      });
+    }
+    return map;
+  }, [
+    intervals,
+    screenshots,
+    visibleIds,
+    visibleMembers,
+    filteredIntervals,
+    dateFrom,
+    dateTo,
+    workSchedule,
+  ]);
+
+  const handleInspectScreenshot = useCallback((shot: ScreenshotMeta) => {
+    setPreviewShot(shot);
+  }, []);
+
+  const handleCopyPairLink = useCallback(
+    (memberObj: OrgMember, link: string) => {
+      void navigator.clipboard.writeText(link);
+      setCopiedEmpId(memberObj.id);
+      pushToast(
+        tx(
+          `Copied pairing link for ${memberObj.displayName}.`,
+          `已复制 ${memberObj.displayName} 的配对链接。`,
+          `已複製 ${memberObj.displayName} 的配對連結。`
+        ),
+        "success"
+      );
+      setTimeout(() => setCopiedEmpId(""), 2000);
+    },
+    [pushToast, tx]
+  );
+
+  const rosterRows = useMemo(() => {
+    const rows = visibleMembers.map((m) => {
+      const p = peerMap.get(m.id);
+      const wm = watermarks.get(m.id);
+      const hist = historicalByMemberId.get(m.id)!;
+      const isPendingSetup = !p && !m.deviceId && !wm;
+      const state: CardLiveState =
+        p?.state === "active" || p?.state === "meeting" || p?.state === "idle"
+          ? p.state
+          : isPendingSetup
+            ? "pending_setup"
+            : "offline";
       const empSec =
-        empSummary.totalTrackedSec > 0
-          ? empSummary.totalTrackedSec
+        hist.empTotalTrackedSec > 0
+          ? hist.empTotalTrackedSec
           : viewingToday
             ? (p?.todayActiveSec ?? 0)
             : 0;
@@ -365,10 +445,10 @@ export default function DashboardPage() {
         isPendingSetup,
         state,
         empSec,
-        holisticSnapshot,
-        latestScreenshot,
-        screenshotCount: empShots.length,
-        productivityPct: empSummary.productivityPct,
+        holisticSnapshot: hist.holisticSnapshot,
+        latestScreenshot: hist.latestScreenshot,
+        screenshotCount: hist.screenshotCount,
+        productivityPct: hist.productivityPct,
       };
     });
 
@@ -402,21 +482,15 @@ export default function DashboardPage() {
       return (a.empSec - b.empSec) * dir;
     });
   }, [
-    intervals,
-    screenshots,
-    visibleIds,
     visibleMembers,
     peerMap,
     watermarks,
-    filteredIntervals,
-    dateFrom,
-    dateTo,
+    historicalByMemberId,
     viewingToday,
     rosterSearch,
     statusFilter,
     sortCol,
     sortDir,
-    workSchedule,
   ]);
 
   function toggleSort(col: SortCol) {
@@ -559,7 +633,7 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          {/* Free Local Open-Source AI Summary Quick Launch Bar */}
+          {/* Automated Time-Interval Productivity Notifications Bar */}
           <div
             data-testid="dashboard-ai-summary-strip"
             className="bg-white border border-[#E5E7EB] rounded-xl p-3.5 sm:px-5 flex items-center justify-between gap-3 flex-wrap shadow-sm"
@@ -572,20 +646,20 @@ export default function DashboardPage() {
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs font-extrabold text-[#09090B]">
                     {tx(
-                      "Free Open-Source AI Productivity Copilot",
-                      "免费开源 AI 团队效率总结助手",
-                      "免費開源 AI 團隊效率總結助手"
+                      "Automated Time-Interval Productivity Feed",
+                      "各时间段员工效率自动汇总通知",
+                      "各時間段員工效率自動彙總通知"
                     )}
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-[#DCFCE7] text-emerald-800 text-[10px] font-bold">
-                    {tx("100% Local · $0 Cloud Cost", "100% 本地运算 · 零云端成本", "100% 本地運算 · 零雲端成本")}
+                    {tx("Instant · Mobile & Desktop", "毫秒级响应 · 手机与电脑同步", "毫秒級回應 · 手機與電腦同步")}
                   </span>
                 </div>
                 <p className="text-[11px] text-zinc-500 truncate">
                   {tx(
-                    "Summarize what every employee has been doing across the last 4 hours, today, or this week on your own device.",
-                    "在您的设备本地使用免费开源大模型，一键总结全员过去 4 小时、今日或本周的工作效率与具体事项。",
-                    "在您的裝置本地使用免費開源大模型，一鍵總結全員過去 4 小時、今日或本週的工作效率與具體事項。"
+                    "Automated productivity & activity summary notifications for every 1h, 4h, daily, or weekly interval.",
+                    "自动播报每 1 小时、4 小时、今日或本周的全员效率、具体工作软件及分心预警通知。",
+                    "自動播報每 1 小時、4 小時、今日或本週的全員效率、具體工作軟體及分心預警通知。"
                   )}
                 </p>
               </div>
@@ -598,7 +672,7 @@ export default function DashboardPage() {
                 onClick={() => openAiSummaryChat({ horizon: "4h", autoSend: true })}
                 className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#FFF3EB] border border-[#FFD5B8] text-xs font-bold text-[#FF6600] hover:bg-orange-100 transition-colors"
               >
-                {tx("⚡ 4-Hour Summary", "⚡ 最近 4 小时", "⚡ 最近 4 小時")}
+                {tx("⚡ 4-Hour Report", "⚡ 最近 4 小时", "⚡ 最近 4 小時")}
               </button>
               <button
                 type="button"
@@ -606,7 +680,7 @@ export default function DashboardPage() {
                 onClick={() => openAiSummaryChat({ horizon: "daily", autoSend: true })}
                 className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#F8F9FC] border border-[#E5E7EB] text-xs font-bold text-[#09090B] hover:border-[#FF6600] transition-colors"
               >
-                {tx("📅 Daily Summary", "📅 今日日报", "📅 今日日報")}
+                {tx("📅 Daily Report", "📅 今日日报", "📅 今日日報")}
               </button>
               <button
                 type="button"
@@ -614,7 +688,7 @@ export default function DashboardPage() {
                 onClick={() => openAiSummaryChat({ horizon: "weekly", autoSend: true })}
                 className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#F8F9FC] border border-[#E5E7EB] text-xs font-bold text-[#09090B] hover:border-[#FF6600] transition-colors"
               >
-                {tx("📊 Weekly Summary", "📊 本周周报", "📊 本週週報")}
+                {tx("📊 Weekly Report", "📊 本周周报", "📊 本週週報")}
               </button>
               <button
                 type="button"
@@ -622,7 +696,7 @@ export default function DashboardPage() {
                 onClick={() => openAiSummaryChat({ autoSend: false })}
                 className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800 transition-colors"
               >
-                {tx("Ask AI Chatbot →", "打开 AI 对话 →", "開啟 AI 對話 →")}
+                {tx("Open Feed →", "查看通知框 →", "查看通知框 →")}
               </button>
             </div>
           </div>
@@ -1244,21 +1318,9 @@ export default function DashboardPage() {
                               screenshotCount={screenshotCount}
                               cardProperties={cardProperties}
                               pairLink={pairLink}
-                              copiedEmpId={copiedEmpId}
-                              onInspectScreenshot={(shot) => setPreviewShot(shot)}
-                              onCopyPairLink={(memberObj, link) => {
-                                void navigator.clipboard.writeText(link);
-                                setCopiedEmpId(memberObj.id);
-                                pushToast(
-                                  tx(
-                                    `Copied pairing link for ${memberObj.displayName}.`,
-                                    `已复制 ${memberObj.displayName} 的配对链接。`,
-                                    `已複製 ${memberObj.displayName} 的配對連結。`
-                                  ),
-                                  "success"
-                                );
-                                setTimeout(() => setCopiedEmpId(""), 2000);
-                              }}
+                              copiedEmpId={copiedEmpId === m.id ? copiedEmpId : ""}
+                              onInspectScreenshot={handleInspectScreenshot}
+                              onCopyPairLink={handleCopyPairLink}
                             />
                           );
                         }

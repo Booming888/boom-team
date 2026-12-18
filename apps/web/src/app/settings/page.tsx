@@ -70,6 +70,7 @@ export default function SettingsPage() {
 
   const [activeTab, setActiveTab] = useState<SettingsTab>("rules");
   const [search, setSearch] = useState("");
+  const [rulesLimit, setRulesLimit] = useState(50);
   const [idleSec, setIdleSec] = useState(300);
   const [shotSec, setShotSec] = useState(900);
   const [blurEnabled, setBlurEnabled] = useState(false);
@@ -740,7 +741,10 @@ export default function SettingsPage() {
                     <input
                       type="search"
                       value={search}
-                      onChange={(e) => setSearch(e.target.value)}
+                      onChange={(e) => {
+                        setSearch(e.target.value);
+                        setRulesLimit(50);
+                      }}
                       placeholder={tx("Search app or domain...", "搜索软件或域名...", "搜尋軟件或網域...")}
                       className="w-full min-h-[44px] sm:min-h-[36px] pl-9 pr-3 py-1.5 border border-[#E5E7EB] rounded-xl sm:rounded-lg text-base sm:text-xs"
                     />
@@ -757,7 +761,7 @@ export default function SettingsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E5E7EB]">
-                      {filteredRules.slice(0, 100).map((r) => (
+                      {filteredRules.slice(0, rulesLimit).map((r) => (
                         <tr key={r.pattern} className="hover:bg-[#F3F4F6]/60">
                           <td className="px-4 sm:px-5 py-2 font-mono text-zinc-700">{r.pattern}</td>
                           <td className="px-4 sm:px-5 py-2 font-medium text-[#09090B]">{r.displayName}</td>
@@ -785,6 +789,24 @@ export default function SettingsPage() {
                     </tbody>
                   </table>
                 </div>
+                {filteredRules.length > rulesLimit && (
+                  <div className="px-4 py-2.5 bg-[#F8F9FC] border-t border-[#E5E7EB] flex items-center justify-between text-xs">
+                    <span className="text-zinc-500 font-mono tabular-nums">
+                      {tx(
+                        `Showing ${rulesLimit} of ${filteredRules.length} rules`,
+                        `当前显示前 ${rulesLimit} / ${filteredRules.length} 条规则`,
+                        `目前顯示前 ${rulesLimit} / ${filteredRules.length} 條規則`
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setRulesLimit((prev) => prev + 100)}
+                      className="px-3 py-1 rounded-lg bg-white border border-[#E5E7EB] font-bold text-[#FF4D00] hover:border-[#FF4D00]"
+                    >
+                      {tx("Show More Rules", "加载更多规则", "載入更多規則")}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}

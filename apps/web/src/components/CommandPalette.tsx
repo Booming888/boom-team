@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { useLatestAgentRelease } from "@/lib/agentRelease";
 import { useI18n } from "@/lib/i18n";
-import { useWorkspace } from "@/lib/workspaceContext";
+import { useLivePeers, useWorkspace } from "@/lib/workspaceContext";
 
 interface CommandEntry {
   id: string;
@@ -43,13 +43,13 @@ export function CommandPalette() {
     commandPaletteOpen,
     setCommandPaletteOpen,
     scopedMembers,
-    livePeers,
     simulatorActive,
     compareEnabled,
     setCompareEnabled,
     openAiSummaryChat,
     toggleSimulator,
   } = useWorkspace();
+  const livePeers = useLivePeers();
 
   const [query, setQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -64,11 +64,12 @@ export function CommandPalette() {
   }, [commandPaletteOpen]);
 
   const peerMap = useMemo(
-    () => new Map(livePeers.map((p) => [p.employeeId, p])),
-    [livePeers]
+    () => (commandPaletteOpen ? new Map(livePeers.map((p) => [p.employeeId, p])) : new Map()),
+    [commandPaletteOpen, livePeers]
   );
 
   const entries = useMemo<CommandEntry[]>(() => {
+    if (!commandPaletteOpen) return [];
     const go = (href: string) => {
       setCommandPaletteOpen(false);
       router.push(href);
@@ -109,9 +110,9 @@ export function CommandPalette() {
       {
         id: "act-ai-4h",
         group: actGroup,
-        label: tx("AI Summary: Last 4 Hours (Free Local LLM)", "AI 总结：最近 4 小时全员工作（免费本地模型）", "AI 總結：最近 4 小時全員工作（免費本地模型）"),
-        sublabel: tx("Zero cloud storage · $0 compute cost", "零云端存储 · 本地免费开源大模型", "零雲端儲存 · 本地免費開源大模型"),
-        keywords: "ai summary 4 hours four chatbot llm free local",
+        label: tx("Interval Report: Last 4 Hours (Instant)", "时段通知：最近 4 小时全员工作报告", "時段通知：最近 4 小時全員工作報告"),
+        sublabel: tx("Instant automated analysis · Mobile & desktop ready", "毫秒级自动统计 · 手机与电脑端同步", "毫秒級自動統計 · 手機與電腦端同步"),
+        keywords: "interval summary report 4 hours four notification",
         icon: Sparkles,
         onSelect: () => {
           openAiSummaryChat({ horizon: "4h", autoSend: true });
@@ -120,9 +121,9 @@ export function CommandPalette() {
       {
         id: "act-ai-daily",
         group: actGroup,
-        label: tx("AI Summary: Daily Team Productivity & Activities", "AI 总结：今日全员效率日报与工作内容", "AI 總結：今日全員效率日報與工作內容"),
-        sublabel: tx("Summarizes what every employee has been doing today", "总结每位员工今天的生产力与具体事项", "總結每位員工今天的生產力與具體事項"),
-        keywords: "ai summary daily today standup chatbot llm free",
+        label: tx("Interval Report: Daily Team Productivity & Activities", "时段通知：今日全员效率日报与工作内容", "時段通知：今日全員效率日報與工作內容"),
+        sublabel: tx("Summarizes what every employee has been doing today", "自动汇总每位员工今天的生产力与具体事项", "自動彙總每位員工今天的生產力與具體事項"),
+        keywords: "interval summary daily today standup report notification",
         icon: Sparkles,
         onSelect: () => {
           openAiSummaryChat({ horizon: "daily", autoSend: true });
@@ -131,9 +132,9 @@ export function CommandPalette() {
       {
         id: "act-ai-weekly",
         group: actGroup,
-        label: tx("AI Summary: Weekly (7-Day) Executive Rollup", "AI 总结：本周（近7天）全员效率周报", "AI 總結：本週（近7天）全員效率週報"),
+        label: tx("Interval Report: Weekly (7-Day) Executive Rollup", "时段通知：本周（近7天）全员效率周报", "時段通知：本週（近7天）全員效率週報"),
         sublabel: tx("7-day output, projects, and daily trends", "近 7 天团队产出、项目归属与每日趋势", "近 7 天團隊產出、專案歸屬與每日趨勢"),
-        keywords: "ai summary weekly 7 days report chatbot llm free",
+        keywords: "interval summary weekly 7 days report notification",
         icon: Sparkles,
         onSelect: () => {
           openAiSummaryChat({ horizon: "weekly", autoSend: true });
@@ -173,6 +174,7 @@ export function CommandPalette() {
 
     return [...quickEntries, ...empEntries, ...navEntries];
   }, [
+    commandPaletteOpen,
     tx,
     router,
     scopedMembers,

@@ -9,6 +9,7 @@ import {
   WorkScheduleOptions,
 } from "@pulselite/protocol";
 import {
+  bumpDbMutationEpoch,
   computeScheduledShiftHours,
   db,
   detectLocalTimeZone,
@@ -88,6 +89,28 @@ interface WorkspaceContextValue {
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
+const LivePeersContext = createContext<PeerPresence[]>([]);
+
+function arePeersEquivalent(a: PeerPresence[], b: PeerPresence[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const p1 = a[i];
+    const p2 = b[i];
+    if (
+      p1.peerId !== p2.peerId ||
+      p1.employeeId !== p2.employeeId ||
+      p1.state !== p2.state ||
+      p1.currentApp !== p2.currentApp ||
+      p1.currentDomain !== p2.currentDomain ||
+      p1.currentTitle !== p2.currentTitle ||
+      p1.todayActiveSec !== p2.todayActiveSec
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 function todayIsoInTz(tz?: string | null): string {
   return formatLocalDateIso(Math.floor(Date.now() / 1000), tz);
@@ -290,10 +313,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       void db.sessions.update("active", { signalingUrl: effectiveSigUrl });
     }
     webrtcSync.setListeners({
-      onPeers: (peers) => setRealPeers(peers),
+      onPeers: (peers) =>
+        setRealPeers((prev) => (arePeersEquivalent(prev, peers) ? prev : peers)),
       onSyncStatus: (st) => {
         if (st === "connected" || st === "connecting" || st === "disconnected") {
-          setRealSyncStatus(st);
+          setRealSyncStatus((prev) => (prev === st ? prev : st));
         }
       },
       onDataCommitted: () => {
@@ -313,18 +337,19 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     };
   }, [simulatorActive, realSession?.signalingUrl, realSession?.orgId, realSession?.token, refreshVault]);
 
-  // Live ticking timers while in Isolated Sample Demo Mode
+  // Low-overhead visibility-aware timers while in Isolated Sample Demo Mode (10s cadence, paused when tab hidden)
   useEffect(() => {
     if (!simulatorActive) return;
     const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       setDemoPeers((prev) =>
         (prev.length ? prev : buildDemoSandbox().peers).map((p) => ({
           ...p,
-          todayActiveSec: p.state === "idle" ? p.todayActiveSec : p.todayActiveSec + 1,
+          todayActiveSec: p.state === "idle" ? p.todayActiveSec : p.todayActiveSec + 10,
           lastSeenAt: Math.floor(Date.now() / 1000),
         }))
       );
-    }, 1000);
+    }, 10_000);
     return () => clearInterval(timer);
   }, [simulatorActive]);
 
@@ -381,6 +406,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setRealPeers([]);
     setRealSyncStatus("disconnected");
     setSelectedEmployeeId("ALL");
+    bumpDbMutationEpoch();
     await refreshVault();
   }, [refreshVault]);
 
@@ -453,55 +479,110 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [workSchedule.workStart, workSchedule.workEnd]
   );
 
+  // Stable base peers snapshot for legacy consumers so WorkspaceContext does not thrash on counter ticks
+  const basePeersSnapshot = useMemo(
+    () => (simulatorActive && demoSandbox ? demoSandbox.peers : realPeers),
+    [simulatorActive, demoSandbox, realPeers]
+  );
+
+  const contextValue = useMemo<WorkspaceContextValue>(
+    () => ({
+      session: activeSession,
+      realSession,
+      members: activeMembers,
+      scopedMembers,
+      livePeers: basePeersSnapshot,
+      syncStatus,
+      simulatorActive,
+      demoSandbox,
+      analyticsUnlocked,
+      hydrated,
+      selectedDate,
+      dateFrom,
+      dateTo,
+      datePreset,
+      compareEnabled,
+      previousDateRange,
+      selectedEmployeeId,
+      calcScope,
+      workSchedule,
+      effectiveTimeZone,
+      scheduledShiftHours,
+      sidebarCollapsed,
+      commandPaletteOpen,
+      aiChatOpen,
+      aiQuickRequest,
+      setSelectedDate,
+      setDatePreset,
+      setDateRange,
+      setCompareEnabled,
+      setSelectedEmployeeId,
+      setCalcScope,
+      toggleSidebarCollapsed,
+      setCommandPaletteOpen,
+      setAiChatOpen,
+      openAiSummaryChat,
+      toggleSimulator,
+      enterDemoMode,
+      exitDemoMode,
+      completeWorkspaceSetup,
+      signOutWorkspace,
+      refreshVault,
+      bumpDemoVersion,
+      vaultVersion,
+    }),
+    [
+      activeSession,
+      realSession,
+      activeMembers,
+      scopedMembers,
+      basePeersSnapshot,
+      syncStatus,
+      simulatorActive,
+      demoSandbox,
+      analyticsUnlocked,
+      hydrated,
+      selectedDate,
+      dateFrom,
+      dateTo,
+      datePreset,
+      compareEnabled,
+      previousDateRange,
+      selectedEmployeeId,
+      calcScope,
+      workSchedule,
+      effectiveTimeZone,
+      scheduledShiftHours,
+      sidebarCollapsed,
+      commandPaletteOpen,
+      aiChatOpen,
+      aiQuickRequest,
+      setSelectedDate,
+      setDatePreset,
+      setDateRange,
+      setCompareEnabled,
+      setSelectedEmployeeId,
+      setCalcScope,
+      toggleSidebarCollapsed,
+      setCommandPaletteOpen,
+      setAiChatOpen,
+      openAiSummaryChat,
+      toggleSimulator,
+      enterDemoMode,
+      exitDemoMode,
+      completeWorkspaceSetup,
+      signOutWorkspace,
+      refreshVault,
+      bumpDemoVersion,
+      vaultVersion,
+    ]
+  );
+
   return (
-    <WorkspaceContext.Provider
-      value={{
-        session: activeSession,
-        realSession,
-        members: activeMembers,
-        scopedMembers,
-        livePeers: activePeers,
-        syncStatus,
-        simulatorActive,
-        demoSandbox,
-        analyticsUnlocked,
-        hydrated,
-        selectedDate,
-        dateFrom,
-        dateTo,
-        datePreset,
-        compareEnabled,
-        previousDateRange,
-        selectedEmployeeId,
-        calcScope,
-        workSchedule,
-        effectiveTimeZone,
-        scheduledShiftHours,
-        sidebarCollapsed,
-        commandPaletteOpen,
-        aiChatOpen,
-        aiQuickRequest,
-        setSelectedDate,
-        setDatePreset,
-        setDateRange,
-        setCompareEnabled,
-        setSelectedEmployeeId,
-        setCalcScope,
-        toggleSidebarCollapsed,
-        setCommandPaletteOpen,
-        setAiChatOpen,
-        openAiSummaryChat,
-        toggleSimulator,
-        enterDemoMode,
-        exitDemoMode,
-        completeWorkspaceSetup,
-        signOutWorkspace,
-        refreshVault,
-        bumpDemoVersion,
-        vaultVersion,
-      }}
-    >
-      {children}
+    <WorkspaceContext.Provider value={contextValue}>
+      <LivePeersContext.Provider value={activePeers}>
+        {children}
+      </LivePeersContext.Provider>
     </WorkspaceContext.Provider>
   );
 }
@@ -510,4 +591,8 @@ export function useWorkspace(): WorkspaceContextValue {
   const ctx = useContext(WorkspaceContext);
   if (!ctx) throw new Error("useWorkspace must be used inside WorkspaceProvider");
   return ctx;
+}
+
+export function useLivePeers(): PeerPresence[] {
+  return useContext(LivePeersContext);
 }

@@ -76,6 +76,16 @@ class PulseLiteManagerVault extends Dexie {
 
 export const db = new PulseLiteManagerVault();
 
+let dbMutationEpoch = 0;
+
+export function getDbMutationEpoch(): number {
+  return dbMutationEpoch;
+}
+
+export function bumpDbMutationEpoch(): void {
+  dbMutationEpoch += 1;
+}
+
 export async function commitDeltaSync(
   employeeId: string,
   intervals: ActivityInterval[],
@@ -96,19 +106,49 @@ export async function commitDeltaSync(
     async () => {
       const rules = await db.appRules.toArray();
       if (intervals.length > 0) {
+        let minStart = Number.POSITIVE_INFINITY;
+        let maxStart = 0;
+        const dedupedByStart = new Map<number, ActivityInterval>();
         for (const rawItem of intervals) {
           const matched = matchAppRule(rawItem.processName, rawItem.domain, rules);
-          const item = matched ? { ...rawItem, productivityScore: matched.productivityScore } : rawItem;
-          const existing = await db.intervals
-            .where("[employeeId+startedAt]")
-            .equals([item.employeeId, item.startedAt])
-            .first();
-          if (existing?.pk !== undefined) {
-            await db.intervals.update(existing.pk, item);
-          } else {
-            await db.intervals.add(item);
-          }
+          const item = matched
+            ? { ...rawItem, productivityScore: matched.productivityScore }
+            : rawItem;
+          dedupedByStart.set(item.startedAt, item);
+          if (item.startedAt < minStart) minStart = item.startedAt;
+          if (item.startedAt > maxStart) maxStart = item.startedAt;
           if (item.startedAt > maxIntervalAt) maxIntervalAt = item.startedAt;
+        }
+
+        const existingRows =
+          minStart <= maxStart
+            ? await db.intervals
+                .where("[employeeId+startedAt]")
+                .between([employeeId, minStart], [employeeId, maxStart], true, true)
+                .toArray()
+            : [];
+        const existingPkByStart = new Map<number, number>();
+        for (const row of existingRows) {
+          if (row.pk !== undefined) {
+            existingPkByStart.set(row.startedAt, row.pk);
+          }
+        }
+
+        const toPut: StoredInterval[] = [];
+        const toAdd: ActivityInterval[] = [];
+        for (const [startTs, item] of dedupedByStart.entries()) {
+          const pk = existingPkByStart.get(startTs);
+          if (pk !== undefined) {
+            toPut.push({ ...item, pk });
+          } else {
+            toAdd.push(item);
+          }
+        }
+        if (toPut.length > 0) {
+          await db.intervals.bulkPut(toPut);
+        }
+        if (toAdd.length > 0) {
+          await db.intervals.bulkAdd(toAdd);
         }
       }
 
@@ -138,6 +178,7 @@ export async function commitDeltaSync(
     }
   );
 
+  bumpDbMutationEpoch();
   return { maxIntervalAt, maxScreenshotAt };
 }
 
@@ -188,6 +229,7 @@ export async function applyOrgConfigToVault(
       );
     }
   );
+  bumpDbMutationEpoch();
 }
 
 export {
@@ -282,15 +324,22 @@ export async function reclassifyAllStoredIntervals(
   let updatedCount = 0;
   await db.transaction("rw", db.intervals, async () => {
     const all = await db.intervals.toArray();
+    const toUpdate: StoredInterval[] = [];
     for (const iv of all) {
       const matched = matchAppRule(iv.processName, iv.domain, rules);
       const nextScore: ProductivityScore = matched ? matched.productivityScore : iv.productivityScore;
       if (iv.pk !== undefined && nextScore !== iv.productivityScore) {
-        await db.intervals.update(iv.pk, { productivityScore: nextScore });
+        toUpdate.push({ ...iv, productivityScore: nextScore });
         updatedCount += 1;
       }
     }
+    if (toUpdate.length > 0) {
+      await db.intervals.bulkPut(toUpdate);
+    }
   });
+  if (updatedCount > 0) {
+    bumpDbMutationEpoch();
+  }
   return { updatedCount };
 }
 

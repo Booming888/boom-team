@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import * as echarts from "echarts";
 import { OrgMember } from "@pulselite/protocol";
 import {
@@ -31,14 +31,24 @@ const STATE_COLORS: Record<string, string> = {
 
 function resolveBucketColor(iv: StoredInterval): { color: string; label: string } {
   if (iv.state === "meeting") return { color: STATE_COLORS.meeting, label: "Meeting" };
-  if (iv.state === "manual_approved") return { color: STATE_COLORS.manual_approved, label: "Manual Approved" };
+  if (iv.state === "manual_approved") {
+    return { color: STATE_COLORS.manual_approved, label: "Manual Approved" };
+  }
   if (iv.state === "idle") return { color: STATE_COLORS.idle, label: "Idle" };
   if (iv.productivityScore > 0) return { color: STATE_COLORS.productive, label: "Productive" };
   if (iv.productivityScore < 0) return { color: STATE_COLORS.unproductive, label: "Unproductive" };
   return { color: STATE_COLORS.neutral, label: "Neutral" };
 }
 
-export function ActivityTimelineChart({
+function escHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export const ActivityTimelineChart = React.memo(function ActivityTimelineChart({
   members,
   intervals,
   dateIso,
@@ -46,14 +56,11 @@ export function ActivityTimelineChart({
   workStart,
   workEnd,
 }: Props) {
-  const chartRef = useRef<HTMLDivElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const instanceRef = useRef<echarts.ECharts | null>(null);
   const { isDark } = useTheme();
 
-  useEffect(() => {
-    const el = chartRef.current;
-    if (!el) return;
-    const chart = echarts.init(el);
-
+  const computed = useMemo(() => {
     const bounds = parseLocalDateBounds(dateIso, timeZone);
     const now = new Date();
     const fallbackStart = Math.floor(
@@ -65,15 +72,13 @@ export function ActivityTimelineChart({
     const empIndex = new Map<string, number>();
     members.forEach((emp, i) => empIndex.set(emp.id, i));
 
-    const escHtml = (str: string) =>
-      str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
     const dataPoints: Array<{
       value: [number, number, number, string, string, string, string, string, number];
       itemStyle: { color: string };
     }> = [];
 
-    for (const iv of intervals) {
+    for (let i = 0; i < intervals.length; i++) {
+      const iv = intervals[i];
       const idx = empIndex.get(iv.employeeId);
       if (idx === undefined) continue;
       if (iv.startedAt + iv.durationSec <= dayStart || iv.startedAt >= dayEnd) continue;
@@ -96,8 +101,6 @@ export function ActivityTimelineChart({
       });
     }
 
-    const fmtHm = (ms: number) => formatHm(Math.floor(ms / 1000), timeZone);
-
     const daySpanSec = Math.max(1, dayEnd - dayStart);
     const startMin = parseHmToMinutes(workStart, 540);
     const endMin = parseHmToMinutes(workEnd, 1080);
@@ -105,12 +108,30 @@ export function ActivityTimelineChart({
     const shiftEndMs = (dayStart + Math.round((endMin / 1440) * daySpanSec)) * 1000;
     const showShiftLines = endMin > startMin && !(startMin === 0 && endMin === 1440);
 
-    const applyChartOptions = () => {
-      const compact = el.clientWidth < 480;
-      const primaryAxisInk = isDark ? "#FFFFFF" : "#111111";
-      const mutedAxisInk = isDark ? "#A3A3A3" : "#737373";
-      const splitColor = isDark ? "#303030" : "#EAEAEA";
-      chart.setOption({
+    return {
+      dayStart,
+      dayEnd,
+      dataPoints,
+      shiftStartMs,
+      shiftEndMs,
+      showShiftLines,
+    };
+  }, [members, intervals, dateIso, timeZone, workStart, workEnd]);
+
+  const applyChartOptions = useCallback(() => {
+    const el = containerRef.current;
+    const chart = instanceRef.current;
+    if (!el || !chart) return;
+
+    const compact = el.clientWidth < 480;
+    const primaryAxisInk = isDark ? "#FFFFFF" : "#111111";
+    const mutedAxisInk = isDark ? "#A3A3A3" : "#737373";
+    const splitColor = isDark ? "#303030" : "#EAEAEA";
+    const fmtHm = (ms: number) => formatHm(Math.floor(ms / 1000), timeZone);
+
+    chart.setOption(
+      {
+        animation: false,
         tooltip: {
           trigger: "item",
           confine: true,
@@ -133,8 +154,8 @@ export function ActivityTimelineChart({
         grid: { left: compact ? 74 : 130, right: compact ? 12 : 24, top: 18, bottom: 30 },
         xAxis: {
           type: "time",
-          min: dayStart * 1000,
-          max: dayEnd * 1000,
+          min: computed.dayStart * 1000,
+          max: computed.dayEnd * 1000,
           splitNumber: compact ? 4 : 6,
           axisLabel: {
             color: mutedAxisInk,
@@ -184,8 +205,8 @@ export function ActivityTimelineChart({
               };
             },
             encode: { x: [1, 2], y: 0 },
-            data: dataPoints,
-            markLine: showShiftLines
+            data: computed.dataPoints,
+            markLine: computed.showShiftLines
               ? {
                   symbol: ["none", "none"],
                   silent: true,
@@ -197,36 +218,53 @@ export function ActivityTimelineChart({
                     formatter: (p: { value?: number }) =>
                       typeof p.value === "number" ? fmtHm(p.value) : "",
                   },
-                  data: [{ xAxis: shiftStartMs }, { xAxis: shiftEndMs }],
+                  data: [{ xAxis: computed.shiftStartMs }, { xAxis: computed.shiftEndMs }],
                 }
               : undefined,
           },
         ],
+      },
+      { notMerge: true, lazyUpdate: true }
+    );
+  }, [computed, members, timeZone, isDark]);
+
+  // Persistent ECharts instance (created once on mount, disposed only on unmount)
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const chart = instanceRef.current ?? echarts.init(el);
+    instanceRef.current = chart;
+
+    let rafId = 0;
+    const handleResize = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        chart.resize();
       });
     };
 
-    applyChartOptions();
-
-    const handleResize = () => {
-      chart.resize();
-      applyChartOptions();
-    };
-    window.addEventListener("resize", handleResize);
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(handleResize) : null;
     ro?.observe(el);
 
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
       ro?.disconnect();
-      window.removeEventListener("resize", handleResize);
       chart.dispose();
+      instanceRef.current = null;
     };
-  }, [members, intervals, dateIso, timeZone, workStart, workEnd, isDark]);
+  }, []);
+
+  // Lightweight option update on prop change
+  useEffect(() => {
+    instanceRef.current?.resize();
+    applyChartOptions();
+  }, [applyChartOptions]);
 
   return (
     <div
-      ref={chartRef}
+      ref={containerRef}
       style={{ width: "100%", height: Math.max(220, members.length * 54 + 60) }}
       data-testid="echarts-timeline"
     />
   );
-}
+});

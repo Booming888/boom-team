@@ -9,7 +9,7 @@
  *   or parameterized templates to `DYNAMIC_PHRASE_RULES`.
  */
 
-export const LOCALE_CATALOG_VERSION = "2.1.0";
+export const LOCALE_CATALOG_VERSION = "2.2.0";
 export const LOCALE_UPDATED_AT = "2026-12-18";
 
 export type CoreThreeLang = "en" | "zh-CN" | "zh-TW";
@@ -435,6 +435,30 @@ export const GLOBAL_PHRASE_CATALOG: Readonly<Record<string, GlobalFiveTuple>> = 
   "Shift": ["Horario", "Horaire", "勤務帯", "กะงาน", "Ca làm"],
   "24h Full Calc": ["Cálculo 24h", "Calcul 24h", "24時間集計", "คำนวณ 24 ชม.", "Tính đủ 24h"],
   "after-hours": ["fuera de turno", "hors horaire", "時間外", "นอกเวลา", "ngoài giờ"],
+
+  // Automated Time-Interval Productivity Notifications
+  "Interval Reports": ["Informes por tramo", "Rapports par créneau", "時間帯レポート", "สรุปตามช่วงเวลา", "Báo cáo theo khung giờ"],
+  "Automated Productivity Feed": [
+    "Notificaciones automáticas de productividad",
+    "Flux automatique de productivité",
+    "時間帯別・自動生産性フィード",
+    "การแจ้งเตือนสรุปประสิทธิภาพอัตโนมัติ",
+    "Bảng thông báo năng suất tự động",
+  ],
+  "Automated Time-Interval Productivity Feed": [
+    "Resumen automático de productividad por intervalo",
+    "Synthèse automatique de productivité par créneau",
+    "時間帯別・自動生産性サマリー通知",
+    "ระบบแจ้งเตือนวิเคราะห์ประสิทธิภาพตามช่วงเวลาอัตโนมัติ",
+    "Thông báo phân tích năng suất tự động theo khung giờ",
+  ],
+  "Auto-Notify Cadence:": ["Frecuencia automática:", "Fréquence auto :", "自動通知間隔:", "ความถี่แจ้งเตือน:", "Chu kỳ thông báo:"],
+  "Every 1h": ["Cada 1h", "Toutes les 1h", "1時間ごと", "ทุก 1 ชม.", "Mỗi 1 giờ"],
+  "Every 4h": ["Cada 4h", "Toutes les 4h", "4時間ごと", "ทุก 4 ชม.", "Mỗi 4 giờ"],
+  "Every 8h": ["Cada 8h", "Toutes les 8h", "8時間ごと", "ทุก 8 ชม.", "Mỗi 8 giờ"],
+  "Manual Only": ["Solo manual", "Manuel", "手動のみ", "กดดูเอง", "Thủ công"],
+  "Post Report": ["Generar", "Générer", "通知を生成", "สร้างสรุป", "Tạo báo cáo"],
+  "Open Feed →": ["Abrir notificaciones →", "Ouvrir le flux →", "通知フィードを開く →", "เปิดกล่องแจ้งเตือน →", "Mở thông báo →"],
 };
 
 interface DynamicPhraseRule {

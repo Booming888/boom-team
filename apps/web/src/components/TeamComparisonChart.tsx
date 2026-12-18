@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import * as echarts from "echarts";
 import { OrgMember, WorkScheduleOptions } from "@pulselite/protocol";
@@ -15,21 +15,34 @@ interface Props {
   schedule?: WorkScheduleOptions | null;
 }
 
-export function TeamComparisonChart({ members, intervals, targetHours = 8, schedule }: Props) {
+export const TeamComparisonChart = React.memo(function TeamComparisonChart({
+  members,
+  intervals,
+  targetHours = 8,
+  schedule,
+}: Props) {
   const { tx } = useI18n();
   const { isDark } = useTheme();
   const router = useRouter();
-  const chartRef = useRef<HTMLDivElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const instanceRef = useRef<echarts.ECharts | null>(null);
+  const orderedRef = useRef<Array<{ member: OrgMember }>>([]);
 
-  useEffect(() => {
-    if (!chartRef.current || members.length === 0) return;
-    const chart = echarts.init(chartRef.current);
+  // O(N) pre-grouped intervals by employeeId instead of O(M * N) repeated filtering
+  const ordered = useMemo(() => {
+    const byEmp = new Map<string, StoredInterval[]>();
+    for (let i = 0; i < intervals.length; i++) {
+      const iv = intervals[i];
+      const bucket = byEmp.get(iv.employeeId);
+      if (bucket) {
+        bucket.push(iv);
+      } else {
+        byEmp.set(iv.employeeId, [iv]);
+      }
+    }
 
     const stats = members.map((m) => {
-      const s = summarizeIntervals(
-        intervals.filter((iv) => iv.employeeId === m.id),
-        schedule
-      );
+      const s = summarizeIntervals(byEmp.get(m.id) ?? [], schedule);
       return {
         member: m,
         prodHr: +((s.productiveSec + s.manualSec) / 3600).toFixed(2),
@@ -41,16 +54,24 @@ export function TeamComparisonChart({ members, intervals, targetHours = 8, sched
         productivityPct: s.productivityPct,
       };
     });
+    return stats.reverse();
+  }, [members, intervals, schedule]);
 
-    const ordered = [...stats].reverse();
+  orderedRef.current = ordered;
 
-    const el = chartRef.current;
-    const applyOptions = () => {
-      const compact = el.clientWidth < 480;
-      const primaryAxisInk = isDark ? "#FFFFFF" : "#111111";
-      const mutedAxisInk = isDark ? "#A3A3A3" : "#737373";
-      const splitColor = isDark ? "#303030" : "#EAEAEA";
-      chart.setOption({
+  const applyOptions = useCallback(() => {
+    const el = containerRef.current;
+    const chart = instanceRef.current;
+    if (!el || !chart || ordered.length === 0) return;
+
+    const compact = el.clientWidth < 480;
+    const primaryAxisInk = isDark ? "#FFFFFF" : "#111111";
+    const mutedAxisInk = isDark ? "#A3A3A3" : "#737373";
+    const splitColor = isDark ? "#303030" : "#EAEAEA";
+
+    chart.setOption(
+      {
+        animation: false,
         tooltip: {
           trigger: "axis",
           confine: true,
@@ -116,7 +137,9 @@ export function TeamComparisonChart({ members, intervals, targetHours = 8, sched
                     silent: true,
                     lineStyle: { color: "#FF4D00", type: "dashed", width: 1.5 },
                     label: {
-                      formatter: compact ? `${targetHours}h` : `${targetHours}h ${tx("Target", "标准工时", "標準工時")}`,
+                      formatter: compact
+                        ? `${targetHours}h`
+                        : `${targetHours}h ${tx("Target", "标准工时", "標準工時")}`,
                       color: "#FF4D00",
                       fontSize: 10,
                       fontWeight: 700,
@@ -155,31 +178,52 @@ export function TeamComparisonChart({ members, intervals, targetHours = 8, sched
             data: ordered.map((s) => s.unprodHr),
           },
         ],
-      });
-    };
+      },
+      { notMerge: true, lazyUpdate: true }
+    );
+  }, [ordered, targetHours, tx, isDark]);
 
-    applyOptions();
+  // Persistent ECharts instance (created once on mount, disposed only on unmount)
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || members.length === 0) return;
 
+    const chart = instanceRef.current ?? echarts.init(el);
+    instanceRef.current = chart;
+
+    chart.off("click");
     chart.on("click", (params: { dataIndex?: number }) => {
-      if (typeof params.dataIndex === "number" && ordered[params.dataIndex]) {
-        const empId = ordered[params.dataIndex].member.id;
+      const list = orderedRef.current;
+      if (typeof params.dataIndex === "number" && list[params.dataIndex]) {
+        const empId = list[params.dataIndex].member.id;
         router.push(`/employee?id=${encodeURIComponent(empId)}`);
       }
     });
 
+    let rafId = 0;
     const onResize = () => {
-      chart.resize();
-      applyOptions();
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        chart.resize();
+      });
     };
-    window.addEventListener("resize", onResize);
+
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(onResize) : null;
     ro?.observe(el);
+
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
       ro?.disconnect();
-      window.removeEventListener("resize", onResize);
       chart.dispose();
+      instanceRef.current = null;
     };
-  }, [members, intervals, targetHours, router, tx, isDark]);
+  }, [members.length > 0, router]);
+
+  // Lightweight option update whenever data, schedule, language, or theme changes
+  useEffect(() => {
+    instanceRef.current?.resize();
+    applyOptions();
+  }, [applyOptions]);
 
   if (members.length === 0) return null;
 
@@ -187,7 +231,7 @@ export function TeamComparisonChart({ members, intervals, targetHours = 8, sched
     <div
       style={{ height: Math.max(220, members.length * 38 + 72) }}
       className="w-full"
-      ref={chartRef}
+      ref={containerRef}
     />
   );
-}
+});

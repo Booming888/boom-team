@@ -151,7 +151,7 @@ export function LanguageSwitcher({
         aria-label={tx("Select Language", "切换显示语言", "切換顯示語言")}
         title={`${currentLangMeta.nativeName} (${currentLangMeta.englishName})`}
         onClick={() => setOpen((v) => !v)}
-        className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-2.5 py-1 rounded-xl sm:rounded-lg border backdrop-blur-xl text-xs font-bold transition-all shadow-xs select-none ${triggerTone}`}
+        className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-2.5 py-1 rounded-xl sm:rounded-lg border text-xs font-bold transition-colors shadow-xs select-none ${triggerTone}`}
       >
         <Globe className="w-3.5 h-3.5 text-[#FF4D00] shrink-0" />
         <span className="tracking-tight whitespace-nowrap">

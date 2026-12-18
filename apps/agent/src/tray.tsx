@@ -246,7 +246,17 @@ function TrayApp() {
 
   useEffect(() => {
     void refresh();
-    const t = setInterval(() => void refresh(), 1000);
+    const t = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void refresh();
+    }, 2000);
+    const onVisible = () => {
+      if (typeof document === "undefined" || !document.hidden) {
+        void refresh();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
     const unlistenPromise = listen("boomteam://unlock-quit", () => {
       setUnlockAction("quit");
       setUnlockInput("");
@@ -254,6 +264,8 @@ function TrayApp() {
     });
     return () => {
       clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
       void unlistenPromise.then((fn) => fn());
     };
   }, []);

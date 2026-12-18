@@ -103,14 +103,17 @@ export function WorkingHoursControl({
         });
       }
     }
-    const groups = new Map<string, CompanyTimeZoneOption[]>();
+    const groups = new Map<string, Array<{ id: string; text: string }>>();
     for (const item of list) {
       const arr = groups.get(item.region) ?? [];
-      arr.push(item);
+      arr.push({
+        id: item.id,
+        text: `(${getTimeZoneOffsetLabel(item.id, nowSec)}) ${item.label} — ${item.id}`,
+      });
       groups.set(item.region, arr);
     }
     return Array.from(groups.entries());
-  }, [effectiveTz, detectedTz]);
+  }, [effectiveTz, detectedTz, nowSec]);
 
   const rawStartMin = parseHmToMinutes(value.workStart, 540);
   const rawEndMin = parseHmToMinutes(value.workEnd, 1080);
@@ -310,7 +313,7 @@ export function WorkingHoursControl({
               <optgroup key={region} label={region}>
                 {items.map((tzOpt) => (
                   <option key={tzOpt.id} value={tzOpt.id}>
-                    ({getTimeZoneOffsetLabel(tzOpt.id, nowSec)}) {tzOpt.label} — {tzOpt.id}
+                    {tzOpt.text}
                   </option>
                 ))}
               </optgroup>

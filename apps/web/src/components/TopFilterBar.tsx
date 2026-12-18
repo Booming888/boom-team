@@ -32,7 +32,7 @@ import { useTelemetryData } from "@/lib/useTelemetryData";
 import { webrtcSync } from "@/lib/webrtcSync";
 import { DatePreset, useWorkspace } from "@/lib/workspaceContext";
 
-export function TopFilterBar() {
+export const TopFilterBar = React.memo(function TopFilterBar() {
   const router = useRouter();
   const pathname = usePathname();
   const { tx } = useI18n();
@@ -315,22 +315,22 @@ export function TopFilterBar() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {/* Free Local Open-Source AI Summary Trigger */}
+          {/* Automated Interval Productivity Summary Trigger */}
           {analyticsUnlocked && (
             <button
               type="button"
               data-testid="topbar-ai-summary-btn"
-              aria-label={tx("Free Local AI Summary", "免费本地 AI 总结", "免費本地 AI 總結")}
+              aria-label={tx("Automated Interval Productivity Summary", "自动时段效率汇总通知", "自動時段效率彙總通知")}
               onClick={() => openAiSummaryChat({ autoSend: false })}
               title={tx(
-                "Free Open-Source Local AI Summary (Ctrl+J / ⌘J) — 0 Cloud Cost",
-                "免费开源本地 AI 效率总结 (Ctrl+J / ⌘J) — 零云端成本",
-                "免費開源本地 AI 效率總結 (Ctrl+J / ⌘J) — 零雲端成本"
+                "Automated Time-Interval Productivity Notifications (Ctrl+J / ⌘J)",
+                "各时段员工效率自动分析通知 (Ctrl+J / ⌘J)",
+                "各時段員工效率自動分析通知 (Ctrl+J / ⌘J)"
               )}
               className="inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-0 px-3 sm:px-2.5 py-1.5 rounded-xl sm:rounded-lg border border-[#FFD5B8] bg-[#FFF3EB] text-xs font-bold text-[#FF6600] hover:bg-orange-100 transition-colors"
             >
               <Sparkles className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
-              <span className="hidden md:inline">{tx("AI Summary", "AI 总结", "AI 總結")}</span>
+              <span className="hidden md:inline">{tx("Reports", "效率通知", "效率通知")}</span>
             </button>
           )}
 
@@ -603,4 +603,4 @@ export function TopFilterBar() {
       )}
     </header>
   );
-}
+});

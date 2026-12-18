@@ -45,7 +45,7 @@ import {
 import { pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
 import { useI18n } from "@/lib/i18n";
 import { useTelemetryData } from "@/lib/useTelemetryData";
-import { useWorkspace } from "@/lib/workspaceContext";
+import { useLivePeers, useWorkspace } from "@/lib/workspaceContext";
 
 type EvidenceFilter = "all" | "productive" | "unproductive" | "idle" | "urls" | "files";
 
@@ -64,7 +64,6 @@ function EmployeeProfileContent() {
   const {
     session,
     scopedMembers,
-    livePeers,
     dateFrom,
     dateTo,
     workSchedule,
@@ -74,6 +73,7 @@ function EmployeeProfileContent() {
     refreshVault,
     bumpDemoVersion,
   } = useWorkspace();
+  const livePeers = useLivePeers();
   const { loading, intervals: allIntervals, screenshots: allShots } = useTelemetryData();
 
   const requestedId = searchParams.get("id") || "";
@@ -86,6 +86,7 @@ function EmployeeProfileContent() {
   const [timelineDay, setTimelineDay] = useState<string>(dateTo);
   const [searchQuery, setSearchQuery] = useState("");
   const [evidenceFilter, setEvidenceFilter] = useState<EvidenceFilter>("all");
+  const [evidenceLimit, setEvidenceLimit] = useState<number>(80);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [activeShot, setActiveShot] = useState<ScreenshotMeta | null>(null);
   const [editOpen, setEditOpen] = useState(false);
@@ -1044,7 +1045,10 @@ ${JSON.stringify(payload, null, 2)}`;
                 type="search"
                 data-testid="evidence-search-input"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setEvidenceLimit(80);
+                }}
                 placeholder={tx("Search Excel, YouTube, URL, app...", "搜索文件名、标题、网址、软件...", "搜尋檔名、標題、網址、軟體...")}
                 className="w-full min-h-[44px] sm:min-h-[36px] pl-9 pr-3 py-1.5 border border-[#E4E4E7] rounded-xl sm:rounded-lg text-base sm:text-xs bg-[#FAFAFA] focus:outline-none focus:border-[#09090B]"
               />
@@ -1064,7 +1068,10 @@ ${JSON.stringify(payload, null, 2)}`;
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setEvidenceFilter(key)}
+                  onClick={() => {
+                    setEvidenceFilter(key);
+                    setEvidenceLimit(80);
+                  }}
                   className={`min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-0 px-3 py-1 rounded-xl sm:rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
                     evidenceFilter === key
                       ? "bg-[#09090B] text-white"
@@ -1092,7 +1099,7 @@ ${JSON.stringify(payload, null, 2)}`;
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E4E4E7]">
-              {filteredEvidence.slice(0, 500).map((iv) => {
+              {filteredEvidence.slice(0, evidenceLimit).map((iv) => {
                 const idleVal = iv.idleSec ?? (iv.state === "idle" ? iv.durationSec : 0);
                 const stateBadge =
                   iv.state === "idle"
@@ -1194,6 +1201,24 @@ ${JSON.stringify(payload, null, 2)}`;
             </tbody>
           </table>
         </div>
+        {filteredEvidence.length > evidenceLimit && (
+          <div className="px-4 py-2.5 bg-[#FAFAFA] border-t border-[#E4E4E7] flex items-center justify-between text-xs">
+            <span className="text-zinc-500 font-mono tabular-nums">
+              {tx(
+                `Showing ${evidenceLimit} of ${filteredEvidence.length} records (CSV export includes all ${filteredEvidence.length})`,
+                `当前显示前 ${evidenceLimit} / ${filteredEvidence.length} 条记录（CSV 导出包含全部 ${filteredEvidence.length} 条）`,
+                `目前顯示前 ${evidenceLimit} / ${filteredEvidence.length} 筆紀錄（CSV 匯出包含全部 ${filteredEvidence.length} 筆）`
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => setEvidenceLimit((prev) => prev + 150)}
+              className="px-3 py-1 rounded-lg bg-white border border-[#E4E4E7] font-bold text-[#FF4D00] hover:border-[#FF4D00]"
+            >
+              {tx("Show More (+150)", "加载更多 (+150)", "載入更多 (+150)")}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Employee Visual Proof Screenshots */}
