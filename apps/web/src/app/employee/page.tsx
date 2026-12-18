@@ -39,6 +39,7 @@ import {
   formatLocalDateIso,
   isInDateRange,
   isInSelectedDate,
+  partitionIntervalsByWorkSchedule,
   summarizeIntervals,
 } from "@/lib/db";
 import { pushCurrentVaultConfigToRemote } from "@/lib/orgApi";
@@ -48,13 +49,11 @@ import { useWorkspace } from "@/lib/workspaceContext";
 
 type EvidenceFilter = "all" | "productive" | "unproductive" | "idle" | "urls" | "files";
 
-function formatDateTime(epochSec: number): string {
-  const dt = new Date(epochSec * 1000);
-  const ymd = formatLocalDateIso(epochSec);
-  const hms = [dt.getHours(), dt.getMinutes(), dt.getSeconds()]
-    .map((v) => String(v).padStart(2, "0"))
-    .join(":");
-  return `${ymd} ${hms}`;
+function formatDateTime(epochSec: number, timeZone?: string | null): string {
+  const ymd = formatLocalDateIso(epochSec, timeZone);
+  const hm = formatHm(epochSec, timeZone);
+  const sec = String(Math.floor(epochSec % 60)).padStart(2, "0");
+  return `${ymd} ${hm}:${sec}`;
 }
 
 function EmployeeProfileContent() {
@@ -68,6 +67,7 @@ function EmployeeProfileContent() {
     livePeers,
     dateFrom,
     dateTo,
+    workSchedule,
     simulatorActive,
     demoSandbox,
     openAiSummaryChat,
@@ -150,28 +150,40 @@ function EmployeeProfileContent() {
     [livePeers, member]
   );
 
-  const empIntervals = useMemo(() => {
+  const empIntervalsAll24h = useMemo(() => {
     if (!member) return [];
     return allIntervals
       .filter(
         (iv) =>
-          iv.employeeId === member.id && isInDateRange(iv.startedAt, dateFrom, dateTo)
+          iv.employeeId === member.id &&
+          isInDateRange(iv.startedAt, dateFrom, dateTo, workSchedule.timezone)
       )
       .sort((a, b) => b.startedAt - a.startedAt);
-  }, [allIntervals, member, dateFrom, dateTo]);
+  }, [allIntervals, member, dateFrom, dateTo, workSchedule.timezone]);
+
+  const empIntervals = useMemo(() => {
+    if (workSchedule.scope === "working_hours") {
+      return partitionIntervalsByWorkSchedule(empIntervalsAll24h, workSchedule)
+        .withinShift.slice()
+        .sort((a, b) => b.startedAt - a.startedAt);
+    }
+    return empIntervalsAll24h;
+  }, [empIntervalsAll24h, workSchedule]);
 
   const empShots = useMemo(() => {
     if (!member) return [];
     return allShots
       .filter(
-        (s) => s.employeeId === member.id && isInDateRange(s.capturedAt, dateFrom, dateTo)
+        (s) =>
+          s.employeeId === member.id &&
+          isInDateRange(s.capturedAt, dateFrom, dateTo, workSchedule.timezone)
       )
       .sort((a, b) => b.capturedAt - a.capturedAt);
-  }, [allShots, member, dateFrom, dateTo]);
+  }, [allShots, member, dateFrom, dateTo, workSchedule.timezone]);
 
   // Aggregate KPI metrics across selected range via centralized exact analytics engine
   const metrics = useMemo(() => {
-    const s = summarizeIntervals(empIntervals);
+    const s = summarizeIntervals(empIntervals, { timezone: workSchedule.timezone, scope: "all_24h" });
     return {
       totalSec: s.totalTrackedSec,
       activeWorkedSec: s.activeWorkedSec,
@@ -184,10 +196,13 @@ function EmployeeProfileContent() {
       activeInputPct: s.activeInputPct,
       maxIdleSecObserved: s.maxIdleSecObserved,
     };
-  }, [empIntervals]);
+  }, [empIntervals, workSchedule.timezone]);
 
   // Daily breakdown across date range via centralized exact analytics engine
-  const dailyBreakdown = useMemo(() => buildDailyBreakdown(empIntervals), [empIntervals]);
+  const dailyBreakdown = useMemo(
+    () => buildDailyBreakdown(empIntervals, { timezone: workSchedule.timezone, scope: "all_24h" }),
+    [empIntervals, workSchedule.timezone]
+  );
 
   // Top Specific Window Titles / Files / Video Titles
   const topTitles = useMemo(() => {
@@ -283,8 +298,11 @@ function EmployeeProfileContent() {
   }, [empIntervals, evidenceFilter, searchQuery]);
 
   const timelineIntervals = useMemo(
-    () => empIntervals.filter((iv) => isInSelectedDate(iv.startedAt, timelineDay)),
-    [empIntervals, timelineDay]
+    () =>
+      empIntervalsAll24h.filter((iv) =>
+        isInSelectedDate(iv.startedAt, timelineDay, workSchedule.timezone)
+      ),
+    [empIntervalsAll24h, timelineDay, workSchedule.timezone]
   );
 
   function handleExportEvidenceCsv() {
@@ -308,7 +326,7 @@ function EmployeeProfileContent() {
       lines.push(
         [
           iv.startedAt,
-          formatDateTime(iv.startedAt),
+          formatDateTime(iv.startedAt, workSchedule.timezone),
           member.employeeCode || member.id,
           member.displayName,
           iv.state,
@@ -788,7 +806,7 @@ ${JSON.stringify(payload, null, 2)}`;
                         )}
                       </td>
                       <td className="px-4 py-2.5 text-zinc-600">
-                        {formatHm(d.firstTs)} – {formatHm(d.lastTs)}{" "}
+                        {formatHm(d.firstTs, workSchedule.timezone)} – {formatHm(d.lastTs, workSchedule.timezone)}{" "}
                         <span className="text-[10px] text-zinc-400">({formatHms(shiftSpanSec)})</span>
                       </td>
                       <td className="px-4 py-2.5 font-bold text-[#09090B]">{formatHms(d.totalSec)}</td>
@@ -873,6 +891,9 @@ ${JSON.stringify(payload, null, 2)}`;
           members={[member]}
           intervals={timelineIntervals}
           dateIso={timelineDay}
+          timeZone={workSchedule.timezone}
+          workStart={workSchedule.workStart}
+          workEnd={workSchedule.workEnd}
         />
       </div>
 

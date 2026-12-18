@@ -23,12 +23,18 @@ import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { GuidedArrow } from "@/components/GuidedArrow";
 import { SectionTabs } from "@/components/SectionTabs";
+import {
+  WorkingHoursControl,
+  WorkingHoursScheduleValue,
+} from "@/components/WorkingHoursControl";
 import { useToast } from "@/components/ToastProvider";
 import {
   buildGumroadCheckoutUrl,
   calculateSubscriptionPricing,
   db,
+  detectLocalTimeZone,
   hashAgentLockPassword,
+  normalizeTrackingPolicy,
 } from "@/lib/db";
 import { useLatestAgentRelease } from "@/lib/agentRelease";
 import { SetupLanguageSelector, useI18n } from "@/lib/i18n";
@@ -64,8 +70,13 @@ export default function OnboardingPage() {
   const [workspaceName, setWorkspaceName] = useState("");
   const [expectedSeats, setExpectedSeats] = useState<number>(5);
   const [showAdvancedPolicy, setShowAdvancedPolicy] = useState(false);
-  const [workStart, setWorkStart] = useState("09:00");
-  const [workEnd, setWorkEnd] = useState("18:00");
+  const [scheduleVal, setScheduleVal] = useState<WorkingHoursScheduleValue>(() => ({
+    timezone: detectLocalTimeZone(),
+    workStart: "09:00",
+    workEnd: "18:00",
+    workDays: [1, 2, 3, 4, 5],
+    applyWorkingHoursToCalculations: true,
+  }));
   const [idleSec, setIdleSec] = useState(300);
   const [shotSec, setShotSec] = useState(900);
   const [blurEnabled, setBlurEnabled] = useState(false);
@@ -97,8 +108,17 @@ export default function OnboardingPage() {
     setExpectedSeats(initialSeats);
     setCheckoutSeats(initialSeats);
     if (session.policy) {
-      setWorkStart(session.policy.workStart || "09:00");
-      setWorkEnd(session.policy.workEnd || "18:00");
+      setScheduleVal({
+        timezone: session.policy.timezone || detectLocalTimeZone(),
+        workStart: session.policy.workStart || "09:00",
+        workEnd: session.policy.workEnd || "18:00",
+        workDays:
+          Array.isArray(session.policy.workDays) && session.policy.workDays.length > 0
+            ? session.policy.workDays
+            : [1, 2, 3, 4, 5],
+        applyWorkingHoursToCalculations:
+          session.policy.applyWorkingHoursToCalculations ?? true,
+      });
       setIdleSec(session.policy.idleThresholdSec);
       setShotSec(session.policy.screenshotIntervalSec);
       setBlurEnabled(session.policy.blurEnabled);
@@ -183,16 +203,19 @@ export default function OnboardingPage() {
       const nextLockHash = lockPassword.trim()
         ? await hashAgentLockPassword(lockPassword.trim())
         : (session.policy.agentLockPasswordHash ?? null);
-      const nextPolicy = {
+      const nextPolicy = normalizeTrackingPolicy({
         ...session.policy,
-        workStart,
-        workEnd,
+        timezone: scheduleVal.timezone || detectLocalTimeZone(),
+        workStart: scheduleVal.workStart,
+        workEnd: scheduleVal.workEnd,
+        workDays: scheduleVal.workDays,
+        applyWorkingHoursToCalculations: scheduleVal.applyWorkingHoursToCalculations,
         idleThresholdSec: idleSec,
         screenshotIntervalSec: shotSec,
         blurEnabled,
         agentLockPasswordHash: nextLockHash,
         hasAgentLockPassword: Boolean(nextLockHash),
-      };
+      });
       await persistOnboardingState({
         orgName: cleanName,
         expectedSeats: cleanSeats,
@@ -677,6 +700,9 @@ export default function OnboardingPage() {
                 />
               </div>
 
+              {/* Company Timezone & Dual-Point Working Hours Schedule */}
+              <WorkingHoursControl compact value={scheduleVal} onChange={setScheduleVal} />
+
               {/* Collapsible Policy Fine-Tuning */}
               <div>
                 <button
@@ -685,19 +711,11 @@ export default function OnboardingPage() {
                   className="min-h-[44px] sm:min-h-0 inline-flex items-center text-xs font-bold text-zinc-700 hover:text-[#FF6600] underline"
                 >
                   {showAdvancedPolicy
-                    ? tx("Hide tracking schedule & screenshot defaults", "隐藏默认工时与截图设置", "隱藏預設工時與截圖設定")
-                    : tx("Customize tracking schedule & screenshot defaults (Optional)", "自定义默认考勤时间与截图频率（可选）", "自訂預設考勤時間與截圖頻率（選用）")}
+                    ? tx("Hide idle & screenshot fine-tuning", "隐藏空闲与截图高级参数", "隱藏閒置與截圖進階參數")
+                    : tx("Customize idle threshold & screenshot frequency (Optional)", "自定义空闲阈值与截图频率（可选）", "自訂閒置閾值與截圖頻率（選用）")}
                 </button>
                 {showAdvancedPolicy && (
                   <div className="mt-3 p-4 rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    <div>
-                      <label className="block font-semibold text-zinc-700 mb-1">Work Shift Start</label>
-                      <input type="time" value={workStart} onChange={(e) => setWorkStart(e.target.value)} className="w-full px-3 py-2 border border-[#E5E7EB] rounded-lg bg-white" />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-zinc-700 mb-1">Work Shift End</label>
-                      <input type="time" value={workEnd} onChange={(e) => setWorkEnd(e.target.value)} className="w-full px-3 py-2 border border-[#E5E7EB] rounded-lg bg-white" />
-                    </div>
                     <div>
                       <label className="block font-semibold text-zinc-700 mb-1">Idle Threshold</label>
                       <select value={idleSec} onChange={(e) => setIdleSec(Number(e.target.value))} className="w-full px-3 py-2 border border-[#E5E7EB] rounded-lg bg-white">

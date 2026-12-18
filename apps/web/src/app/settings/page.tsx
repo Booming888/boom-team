@@ -18,10 +18,15 @@ import { AppRule, OrgMember, ProductivityScore, Role } from "@pulselite/protocol
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { HelpTip } from "@/components/HelpTip";
+import {
+  WorkingHoursControl,
+  WorkingHoursScheduleValue,
+} from "@/components/WorkingHoursControl";
 import { useToast } from "@/components/ToastProvider";
 import { exportWorkspaceBackupZip, restoreWorkspaceBackupZip } from "@/lib/backupZip";
 import {
   db,
+  detectLocalTimeZone,
   findUnclassifiedItems,
   formatHms,
   hashAgentLockPassword,
@@ -72,6 +77,13 @@ export default function SettingsPage() {
   const [mode, setMode] = useState<"visible" | "silent">("silent");
   const [lockPasswordInput, setLockPasswordInput] = useState("");
   const [clearLockPassword, setClearLockPassword] = useState(false);
+  const [scheduleVal, setScheduleVal] = useState<WorkingHoursScheduleValue>(() => ({
+    timezone: detectLocalTimeZone(),
+    workStart: "09:00",
+    workEnd: "18:00",
+    workDays: [1, 2, 3, 4, 5],
+    applyWorkingHoursToCalculations: true,
+  }));
 
   // Custom Rule Creator
   const [newPattern, setNewPattern] = useState("");
@@ -95,6 +107,17 @@ export default function SettingsPage() {
       setBlurEnabled(session.policy.blurEnabled);
       setRetentionDays(session.policy.retentionDays);
       setMode(session.policy.mode);
+      setScheduleVal({
+        timezone: session.policy.timezone || detectLocalTimeZone(),
+        workStart: session.policy.workStart || "09:00",
+        workEnd: session.policy.workEnd || "18:00",
+        workDays:
+          Array.isArray(session.policy.workDays) && session.policy.workDays.length > 0
+            ? session.policy.workDays
+            : [1, 2, 3, 4, 5],
+        applyWorkingHoursToCalculations:
+          session.policy.applyWorkingHoursToCalculations ?? true,
+      });
     }
     const d = getDriveByosConfig();
     if (d) {
@@ -187,6 +210,11 @@ export default function SettingsPage() {
       screenshotIntervalSec: shotSec,
       blurEnabled,
       retentionDays,
+      timezone: scheduleVal.timezone || detectLocalTimeZone(),
+      workStart: scheduleVal.workStart,
+      workEnd: scheduleVal.workEnd,
+      workDays: scheduleVal.workDays,
+      applyWorkingHoursToCalculations: scheduleVal.applyWorkingHoursToCalculations,
       agentLockPasswordHash: nextLockHash,
       hasAgentLockPassword: Boolean(nextLockHash),
     });
@@ -763,10 +791,22 @@ export default function SettingsPage() {
 
           {/* TAB 2: Tracking Policy */}
           {activeTab === "policy" && (
-            <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 sm:p-6 space-y-4 max-w-2xl">
-              <h2 className="font-bold text-sm text-[#09090B]">
-                {tx("Desktop Agent Tracking Policies", "员工电脑追踪策略参数", "員工電腦追蹤策略參數")}
-              </h2>
+            <div className="bg-white border border-[#E5E7EB] rounded-xl p-5 sm:p-6 space-y-5 max-w-3xl">
+              <div>
+                <h2 className="font-bold text-sm text-[#09090B]">
+                  {tx("Desktop Agent & Working Hours Policy", "公司工作时区、标准工时与客户端追踪策略", "公司工作時區、標準工時與客戶端追蹤策略")}
+                </h2>
+                <p className="text-xs text-zinc-500 mt-0.5">
+                  {tx(
+                    "Set your company timezone and drag the two-point bar to define working hours. Desktop tracking records 24/7 while analytics adjust accurately to your shift.",
+                    "设定公司所在时区并拖动双点滑块配置上下班时段。员工电脑保持 24 小时连续记录，效率统计与预警模块自动按工作时间精准校准。",
+                    "設定公司所在時區並拖動雙點滑塊配置上下班時段。員工電腦保持 24 小時連續記錄，效率統計與預警模組自動按工作時間精準校準。"
+                  )}
+                </p>
+              </div>
+
+              <WorkingHoursControl value={scheduleVal} onChange={setScheduleVal} />
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                 <div>
                   <label className="block font-semibold text-zinc-700 mb-1">

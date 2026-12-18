@@ -20,14 +20,50 @@ export type ProductivityScore = z.infer<typeof ProductivityScoreSchema>;
 
 export const AGENT_LOCK_HASH_PREFIX = "boomteam-agent-lock-v1:";
 
+export function isValidIanaTimeZone(tz: string | null | undefined): boolean {
+  if (!tz || typeof tz !== "string") return false;
+  const trimmed = tz.trim();
+  if (!trimmed || trimmed.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: trimmed });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeWorkHm(raw: string | null | undefined, fallback: string, allow24End = false): string {
+  if (!raw || typeof raw !== "string") return fallback;
+  const trimmed = raw.trim();
+  if (allow24End && (trimmed === "24:00" || trimmed === "23:59")) {
+    return trimmed === "24:00" ? "24:00" : "23:59";
+  }
+  const m = /^(\d{1,2}):(\d{2})$/.exec(trimmed);
+  if (!m) return fallback;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (!Number.isInteger(hh) || !Number.isInteger(mm)) return fallback;
+  if (allow24End && hh === 24 && mm === 0) return "24:00";
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return fallback;
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+}
+
+export const DEFAULT_WORK_DAYS = [1, 2, 3, 4, 5] as const;
+
 export const TrackingPolicySchema = z.object({
   mode: z.enum(["visible", "silent"]).default("silent"),
   idleThresholdSec: z.number().int().min(60).max(3600).default(300),
   screenshotIntervalSec: z.number().int().min(0).max(3600).default(900),
   blurEnabled: z.boolean().default(false),
   retentionDays: z.number().int().min(7).max(365).default(90),
+  /** Company IANA timezone (e.g. "Asia/Taipei", "America/New_York"). Empty string = auto local timezone until saved. */
+  timezone: z.string().max(64).optional().default(""),
   workStart: z.string().default("09:00"),
   workEnd: z.string().default("18:00"),
+  /** Scheduled active workdays (0 = Sun .. 6 = Sat), defaulting to Mon–Fri. */
+  workDays: z.array(z.number().int().min(0).max(6)).optional().default([1, 2, 3, 4, 5]),
+  /** When true, productivity %, target hours, and distraction alerts scope to [workStart, workEnd] while 24h tracking stays active. */
+  applyWorkingHoursToCalculations: z.boolean().optional().default(true),
   /** SHA-256 hex of `${AGENT_LOCK_HASH_PREFIX}${password}` — never store plaintext */
   agentLockPasswordHash: z.string().nullable().optional().default(null),
   /** Dashboard flag: true when a lock hash is configured */
@@ -35,14 +71,35 @@ export const TrackingPolicySchema = z.object({
 });
 export type TrackingPolicy = z.infer<typeof TrackingPolicySchema>;
 
-/** Keep hash + boolean flag in sync (hash is source of truth). */
+/** Keep hash, boolean flag, timezone, and working-hours schedule normalized and valid. */
 export function normalizeTrackingPolicy(policy: TrackingPolicy): TrackingPolicy {
   const hash =
     typeof policy.agentLockPasswordHash === "string" && policy.agentLockPasswordHash.trim()
       ? policy.agentLockPasswordHash.trim()
       : null;
+  const rawTz = typeof policy.timezone === "string" ? policy.timezone.trim() : "";
+  const timezone = rawTz && isValidIanaTimeZone(rawTz) ? rawTz : "";
+  const workStart = normalizeWorkHm(policy.workStart, "09:00", false);
+  let workEnd = normalizeWorkHm(policy.workEnd, "18:00", true);
+  if (workStart === workEnd) {
+    workEnd = workStart === "09:00" ? "18:00" : "24:00";
+  }
+  const rawDays = Array.isArray(policy.workDays)
+    ? Array.from(
+        new Set(
+          policy.workDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+        )
+      ).sort((a, b) => a - b)
+    : [];
+  const workDays = rawDays.length > 0 ? rawDays : [...DEFAULT_WORK_DAYS];
+
   return {
     ...policy,
+    timezone,
+    workStart,
+    workEnd,
+    workDays,
+    applyWorkingHoursToCalculations: policy.applyWorkingHoursToCalculations ?? true,
     agentLockPasswordHash: hash,
     hasAgentLockPassword: Boolean(hash),
   };

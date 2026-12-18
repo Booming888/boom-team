@@ -14,6 +14,7 @@ import {
   isInDateRange,
   isInSelectedDate,
   normalizeEmployeeTimeline,
+  partitionIntervalsByWorkSchedule,
 } from "@/lib/db";
 import { useI18n } from "@/lib/i18n";
 import { useTelemetryData } from "@/lib/useTelemetryData";
@@ -21,7 +22,7 @@ import { useWorkspace } from "@/lib/workspaceContext";
 
 export default function TimelinePage() {
   const { tx } = useI18n();
-  const { scopedMembers, dateFrom, dateTo, selectedEmployeeId } = useWorkspace();
+  const { scopedMembers, dateFrom, dateTo, selectedEmployeeId, workSchedule } = useWorkspace();
   const { loading, intervals } = useTelemetryData();
   const [stripDay, setStripDay] = useState<string>(dateTo);
 
@@ -38,25 +39,35 @@ export default function TimelinePage() {
   );
   const visibleIds = useMemo(() => new Set(visibleMembers.map((m) => m.id)), [visibleMembers]);
 
-  const filteredIntervals = useMemo(
+  const filteredIntervalsAll24h = useMemo(
     () =>
       normalizeEmployeeTimeline(
         intervals.filter(
-          (iv) => visibleIds.has(iv.employeeId) && isInDateRange(iv.startedAt, dateFrom, dateTo)
+          (iv) =>
+            visibleIds.has(iv.employeeId) &&
+            isInDateRange(iv.startedAt, dateFrom, dateTo, workSchedule.timezone)
         )
       ),
-    [intervals, visibleIds, dateFrom, dateTo]
+    [intervals, visibleIds, dateFrom, dateTo, workSchedule.timezone]
+  );
+
+  const filteredIntervals = useMemo(
+    () =>
+      workSchedule.scope === "working_hours"
+        ? partitionIntervalsByWorkSchedule(filteredIntervalsAll24h, workSchedule).withinShift
+        : filteredIntervalsAll24h,
+    [filteredIntervalsAll24h, workSchedule]
   );
 
   // Distinct active days within selected range so multi-day range + 24h strip stay clearly aligned
   const activeDays = useMemo(() => {
     const set = new Set<string>();
-    for (const iv of filteredIntervals) {
-      const d = formatLocalDateIso(iv.startedAt);
+    for (const iv of filteredIntervalsAll24h) {
+      const d = formatLocalDateIso(iv.startedAt, workSchedule.timezone);
       if (d) set.add(d);
     }
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [filteredIntervals]);
+  }, [filteredIntervalsAll24h, workSchedule.timezone]);
 
   useEffect(() => {
     if (activeDays.length > 0 && !activeDays.includes(stripDay)) {
@@ -65,8 +76,11 @@ export default function TimelinePage() {
   }, [activeDays, stripDay]);
 
   const dayStripIntervals = useMemo(
-    () => filteredIntervals.filter((iv) => isInSelectedDate(iv.startedAt, stripDay)),
-    [filteredIntervals, stripDay]
+    () =>
+      filteredIntervalsAll24h.filter((iv) =>
+        isInSelectedDate(iv.startedAt, stripDay, workSchedule.timezone)
+      ),
+    [filteredIntervalsAll24h, stripDay, workSchedule.timezone]
   );
 
   const { topApps, topDomains } = useMemo(() => {
@@ -170,6 +184,9 @@ export default function TimelinePage() {
                     members={visibleMembers}
                     intervals={dayStripIntervals}
                     dateIso={stripDay}
+                    timeZone={workSchedule.timezone}
+                    workStart={workSchedule.workStart}
+                    workEnd={workSchedule.workEnd}
                   />
                 ) : (
                   <EmptyStateCard

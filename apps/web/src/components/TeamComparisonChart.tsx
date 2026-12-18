@@ -3,7 +3,7 @@
 import React, { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import * as echarts from "echarts";
-import { OrgMember } from "@pulselite/protocol";
+import { OrgMember, WorkScheduleOptions } from "@pulselite/protocol";
 import { formatHms, StoredInterval, summarizeIntervals } from "@/lib/db";
 import { useI18n } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
@@ -12,9 +12,10 @@ interface Props {
   members: OrgMember[];
   intervals: StoredInterval[];
   targetHours?: number;
+  schedule?: WorkScheduleOptions | null;
 }
 
-export function TeamComparisonChart({ members, intervals, targetHours = 8 }: Props) {
+export function TeamComparisonChart({ members, intervals, targetHours = 8, schedule }: Props) {
   const { tx } = useI18n();
   const { isDark } = useTheme();
   const router = useRouter();
@@ -25,7 +26,10 @@ export function TeamComparisonChart({ members, intervals, targetHours = 8 }: Pro
     const chart = echarts.init(chartRef.current);
 
     const stats = members.map((m) => {
-      const s = summarizeIntervals(intervals.filter((iv) => iv.employeeId === m.id));
+      const s = summarizeIntervals(
+        intervals.filter((iv) => iv.employeeId === m.id),
+        schedule
+      );
       return {
         member: m,
         prodHr: +((s.productiveSec + s.manualSec) / 3600).toFixed(2),

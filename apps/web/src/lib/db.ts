@@ -191,6 +191,7 @@ export async function applyOrgConfigToVault(
 }
 
 export {
+  COMMON_COMPANY_TIMEZONES,
   buildDailyBreakdown,
   buildEmployeeHolisticSnapshot,
   buildGumroadCheckoutUrl,
@@ -200,7 +201,10 @@ export {
   compareSemver,
   computePeriodDelta,
   computeProcrastinationAlerts,
+  computeScheduledShiftHours,
+  computeScheduledShiftSeconds,
   detectAiPromptIntent,
+  detectLocalTimeZone,
   escapeCsvCell,
   exportTimesheetCsv,
   exportTimesheetJson,
@@ -211,11 +215,18 @@ export {
   formatShortHm,
   generateDeterministicAiResponse,
   getPreviousDateRange,
+  getTimeZoneOffsetLabel,
   isInDateRange,
   isInSelectedDate,
+  isValidIanaTimeZone,
   matchAppRule,
+  minutesToHm,
   normalizeEmployeeTimeline,
+  offsetCalendarDateIso,
+  parseHmToMinutes,
   parseLocalDateBounds,
+  partitionIntervalsByWorkSchedule,
+  resolveEffectiveTimeZone,
   resolveSummaryWindow,
   safePct,
   sanitizeInterval,
@@ -225,6 +236,7 @@ export {
   summarizeEmployeeCardMetrics,
   summarizeIntervals,
   validateManualTimeWindow,
+  zonedWallClockToEpochSec,
 } from "@pulselite/protocol";
 export type {
   AiLang,
@@ -233,6 +245,7 @@ export type {
   AiSummaryHorizon,
   BuildWorkspaceAiDigestInput,
   CardTopActivity,
+  CompanyTimeZoneOption,
   DailyBreakdownRow,
   DetectedPromptIntent,
   EmployeeAiDigest,
@@ -243,6 +256,7 @@ export type {
   GumroadCheckoutParams,
   IntervalSummary,
   MiniTimelineBlock,
+  PartitionedScheduleIntervals,
   PendingClaimAiDigest,
   PeriodDelta,
   ProcrastinationAlert,
@@ -254,6 +268,8 @@ export type {
   TimelineVisualCategory,
   TimesheetRow,
   UnclassifiedItem,
+  WorkingHoursCalcScope,
+  WorkScheduleOptions,
   WorkspaceAiDigest,
 } from "@pulselite/protocol";
 

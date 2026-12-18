@@ -23,6 +23,7 @@ import {
   computeProcrastinationAlerts,
   findUnclassifiedItems,
   formatHms,
+  getTimeZoneOffsetLabel,
   isInDateRange,
 } from "@/lib/db";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
@@ -61,10 +62,14 @@ export function TopFilterBar() {
     compareEnabled,
     previousDateRange,
     selectedEmployeeId,
+    calcScope,
+    workSchedule,
+    effectiveTimeZone,
     setDatePreset,
     setDateRange,
     setCompareEnabled,
     setSelectedEmployeeId,
+    setCalcScope,
     setCommandPaletteOpen,
     openAiSummaryChat,
     exitDemoMode,
@@ -78,16 +83,18 @@ export function TopFilterBar() {
     }
     const scopedIds = new Set(scopedMembers.map((m) => m.id));
     const rangeIntervals = intervals.filter(
-      (iv) => scopedIds.has(iv.employeeId) && isInDateRange(iv.startedAt, dateFrom, dateTo)
+      (iv) =>
+        scopedIds.has(iv.employeeId) &&
+        isInDateRange(iv.startedAt, dateFrom, dateTo, workSchedule.timezone)
     );
-    const alerts = computeProcrastinationAlerts(scopedMembers, rangeIntervals);
+    const alerts = computeProcrastinationAlerts(scopedMembers, rangeIntervals, workSchedule);
     const pendingManual = manualRequests.filter(
       (r) => scopedIds.has(r.employeeId) && r.status === "pending"
     ).length;
     const unclassifiedCount = findUnclassifiedItems(rangeIntervals, appRules).length;
     const total = alerts.length + pendingManual + (unclassifiedCount > 0 ? 1 : 0);
     return { alerts, pendingManual, unclassifiedCount, total };
-  }, [analyticsUnlocked, scopedMembers, intervals, manualRequests, appRules, dateFrom, dateTo]);
+  }, [analyticsUnlocked, scopedMembers, intervals, manualRequests, appRules, dateFrom, dateTo, workSchedule]);
 
   const statusBadge =
     syncStatus === "connected"
@@ -221,6 +228,40 @@ export function TopFilterBar() {
                 >
                   <GitCompare className="w-3.5 h-3.5 shrink-0" />
                   <span>{tx("Compare", "环比", "環比")}</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="calc-scope-toggle"
+                  aria-pressed={calcScope === "working_hours"}
+                  onClick={() =>
+                    setCalcScope(calcScope === "working_hours" ? "all_24h" : "working_hours")
+                  }
+                  title={
+                    calcScope === "working_hours"
+                      ? tx(
+                          `Working-hours calculation active (${workSchedule.workStart}–${workSchedule.workEnd} · ${effectiveTimeZone} ${getTimeZoneOffsetLabel(effectiveTimeZone)}). 24h timeline remains recorded. Click to switch calculations to Full 24h.`,
+                          `当前按工作时段计算效率（${workSchedule.workStart}–${workSchedule.workEnd} · ${effectiveTimeZone}）。24 小时轨迹持续记录，点击可切换为全天 24h 计算。`,
+                          `目前按工作時段計算效率（${workSchedule.workStart}–${workSchedule.workEnd} · ${effectiveTimeZone}）。24 小時軌跡持續記錄，點擊可切換為全天 24h 計算。`
+                        )
+                      : tx(
+                          `Full 24h calculation active (${effectiveTimeZone}). Click to scope calculations to working hours (${workSchedule.workStart}–${workSchedule.workEnd}).`,
+                          `当前按全天 24 小时计算（${effectiveTimeZone}）。点击可切换为仅按工作时段（${workSchedule.workStart}–${workSchedule.workEnd}）计算。`,
+                          `目前按全天 24 小時計算（${effectiveTimeZone}）。點擊可切換為僅按工作時段（${workSchedule.workStart}–${workSchedule.workEnd}）計算。`
+                        )
+                  }
+                  className={`inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1 rounded-lg border text-xs font-mono font-bold tabular-nums transition-colors ${
+                    calcScope === "working_hours"
+                      ? "bg-[#FFF3EB] border-[#FF4D00] text-[#FF4D00]"
+                      : "bg-[#F8F9FC] border-[#E5E7EB] text-zinc-700 hover:text-[#09090B]"
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {calcScope === "working_hours"
+                      ? `${workSchedule.workStart}–${workSchedule.workEnd}`
+                      : tx("24h All", "全天 24h", "全天 24h")}
+                  </span>
                 </button>
 
                 {!onEmployeePage && (
@@ -536,6 +577,26 @@ export function TopFilterBar() {
             >
               <GitCompare className="w-4 h-4 shrink-0" />
               <span>{tx("Compare", "环比", "環比")}</span>
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={calcScope === "working_hours"}
+              onClick={() =>
+                setCalcScope(calcScope === "working_hours" ? "all_24h" : "working_hours")
+              }
+              className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 rounded-xl border text-xs font-mono font-bold tabular-nums shrink-0 ${
+                calcScope === "working_hours"
+                  ? "bg-[#FFF3EB] border-[#FF4D00] text-[#FF4D00]"
+                  : "bg-[#F8F9FC] border-[#E5E7EB] text-zinc-700"
+              }`}
+            >
+              <Clock className="w-4 h-4 shrink-0" />
+              <span>
+                {calcScope === "working_hours"
+                  ? `${workSchedule.workStart}–${workSchedule.workEnd}`
+                  : tx("24h All", "全天 24h", "全天 24h")}
+              </span>
             </button>
           </div>
         </div>

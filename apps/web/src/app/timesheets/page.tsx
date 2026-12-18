@@ -18,6 +18,7 @@ import {
   exportTimesheetJson,
   formatHm,
   formatHms,
+  formatShortHm,
   isInDateRange,
 } from "@/lib/db";
 import { webrtcSync } from "@/lib/webrtcSync";
@@ -36,6 +37,7 @@ export default function TimesheetsPage() {
     dateFrom,
     dateTo,
     selectedEmployeeId,
+    workSchedule,
     simulatorActive,
     demoSandbox,
     refreshVault,
@@ -59,8 +61,13 @@ export default function TimesheetsPage() {
   const visibleIds = useMemo(() => new Set(visibleMembers.map((m) => m.id)), [visibleMembers]);
 
   const dateIntervals = useMemo(
-    () => intervals.filter((iv) => visibleIds.has(iv.employeeId) && isInDateRange(iv.startedAt, dateFrom, dateTo)),
-    [intervals, visibleIds, dateFrom, dateTo]
+    () =>
+      intervals.filter(
+        (iv) =>
+          visibleIds.has(iv.employeeId) &&
+          isInDateRange(iv.startedAt, dateFrom, dateTo, workSchedule.timezone)
+      ),
+    [intervals, visibleIds, dateFrom, dateTo, workSchedule.timezone]
   );
 
   // Strictly RBAC-scoped manual time requests
@@ -73,8 +80,8 @@ export default function TimesheetsPage() {
   );
 
   const rawRows = useMemo(
-    () => buildTimesheetRows(visibleMembers, dateIntervals),
-    [visibleMembers, dateIntervals]
+    () => buildTimesheetRows(visibleMembers, dateIntervals, workSchedule),
+    [visibleMembers, dateIntervals, workSchedule]
   );
 
   const rows = useMemo(() => {
@@ -395,7 +402,14 @@ export default function TimesheetsPage() {
                           <td className="px-4 py-3 text-zinc-700">{r.clockIn}</td>
                           <td className="px-4 py-3 text-zinc-700">{r.clockOut}</td>
                           <td className="px-4 py-3 text-zinc-500">{formatHms(r.spanSec)}</td>
-                          <td className="px-4 py-3 font-bold text-[#09090B]">{formatHms(r.totalSec)}</td>
+                          <td className="px-4 py-3 font-bold text-[#09090B]">
+                            <div>{formatHms(r.totalSec)}</div>
+                            {(r.outsideShiftSec ?? 0) > 60 && (
+                              <div className="text-[10px] font-normal text-zinc-500">
+                                +{formatShortHm(r.outsideShiftSec ?? 0)} {tx("after-hours", "班外", "班外")}
+                              </div>
+                            )}
+                          </td>
                           <td className="px-4 py-3 text-zinc-500">{formatHms(r.offlineGapSec)}</td>
                           <td className="px-4 py-3 text-emerald-600">{formatHms(r.productiveSec)}</td>
                           <td className="px-4 py-3 text-sky-600">{formatHms(r.meetingSec)}</td>

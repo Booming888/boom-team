@@ -446,7 +446,11 @@ export function EmployeePulseCard({
                 </div>
                 <div className="text-[10px] font-mono text-zinc-600 tabular-nums truncate">
                   {snapshot.clockIn !== "--:--"
-                    ? `${snapshot.clockIn}–${snapshot.clockOut}`
+                    ? `${snapshot.clockIn}–${snapshot.clockOut}${
+                        snapshot.outsideShiftSec > 60
+                          ? ` (+${formatShortHm(snapshot.outsideShiftSec)})`
+                          : ""
+                      }`
                     : tx("No shift", "无班次", "無班次")}
                 </div>
               </div>
@@ -522,7 +526,16 @@ export function EmployeePulseCard({
                 onClick={(e) => e.stopPropagation()}
                 className="relative h-6 sm:h-5 w-full rounded-lg bg-[#F1F5F9] border border-[#E5E7EB] overflow-hidden"
               >
-                {/* Subtle workday guide lines at 06:00, 12:00, 18:00 */}
+                {/* Working-hours window band + subtle workday guide lines at 06:00, 12:00, 18:00 */}
+                {snapshot.workEndPct > snapshot.workStartPct && (
+                  <div
+                    style={{
+                      left: `${snapshot.workStartPct}%`,
+                      width: `${snapshot.workEndPct - snapshot.workStartPct}%`,
+                    }}
+                    className="absolute inset-y-0 bg-[#FF4D00]/[0.07] border-x border-dashed border-[#FF4D00]/50 pointer-events-none"
+                  />
+                )}
                 <div className="absolute inset-y-0 left-1/4 w-px bg-zinc-300/60 pointer-events-none" />
                 <div className="absolute inset-y-0 left-1/2 w-px bg-zinc-300/60 pointer-events-none" />
                 <div className="absolute inset-y-0 left-3/4 w-px bg-zinc-300/60 pointer-events-none" />

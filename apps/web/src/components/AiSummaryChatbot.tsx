@@ -230,6 +230,7 @@ export function AiSummaryChatbot() {
     dateFrom,
     dateTo,
     selectedEmployeeId,
+    workSchedule,
     aiChatOpen,
     aiQuickRequest,
     setAiChatOpen,
@@ -394,6 +395,7 @@ export function AiSummaryChatbot() {
         tasks,
         manualRequests,
         appRules,
+        schedule: workSchedule,
       }),
     [
       session?.orgName,
@@ -411,6 +413,7 @@ export function AiSummaryChatbot() {
       tasks,
       manualRequests,
       appRules,
+      workSchedule,
     ]
   );
 
@@ -515,6 +518,7 @@ export function AiSummaryChatbot() {
         tasks,
         manualRequests,
         appRules,
+        schedule: workSchedule,
       });
 
       const userMsg: StoredChatMessage = {

@@ -3,13 +3,21 @@
 import React, { useEffect, useRef } from "react";
 import * as echarts from "echarts";
 import { OrgMember } from "@pulselite/protocol";
-import { parseLocalDateBounds, StoredInterval } from "@/lib/db";
+import {
+  formatHm,
+  parseHmToMinutes,
+  parseLocalDateBounds,
+  StoredInterval,
+} from "@/lib/db";
 import { useTheme } from "@/lib/theme";
 
 interface Props {
   members: OrgMember[];
   intervals: StoredInterval[];
   dateIso: string;
+  timeZone?: string | null;
+  workStart?: string | null;
+  workEnd?: string | null;
 }
 
 const STATE_COLORS: Record<string, string> = {
@@ -30,7 +38,14 @@ function resolveBucketColor(iv: StoredInterval): { color: string; label: string 
   return { color: STATE_COLORS.neutral, label: "Neutral" };
 }
 
-export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
+export function ActivityTimelineChart({
+  members,
+  intervals,
+  dateIso,
+  timeZone,
+  workStart,
+  workEnd,
+}: Props) {
   const chartRef = useRef<HTMLDivElement | null>(null);
   const { isDark } = useTheme();
 
@@ -39,7 +54,7 @@ export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
     if (!el) return;
     const chart = echarts.init(el);
 
-    const bounds = parseLocalDateBounds(dateIso);
+    const bounds = parseLocalDateBounds(dateIso, timeZone);
     const now = new Date();
     const fallbackStart = Math.floor(
       new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime() / 1000
@@ -61,10 +76,10 @@ export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
     for (const iv of intervals) {
       const idx = empIndex.get(iv.employeeId);
       if (idx === undefined) continue;
-      if (iv.startedAt < dayStart || iv.startedAt >= dayEnd) continue;
+      if (iv.startedAt + iv.durationSec <= dayStart || iv.startedAt >= dayEnd) continue;
       const { color, label } = resolveBucketColor(iv);
-      const startMs = iv.startedAt * 1000;
-      const endMs = (iv.startedAt + iv.durationSec) * 1000;
+      const startMs = Math.max(dayStart, iv.startedAt) * 1000;
+      const endMs = Math.min(dayEnd, iv.startedAt + iv.durationSec) * 1000;
       dataPoints.push({
         value: [
           idx,
@@ -81,10 +96,14 @@ export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
       });
     }
 
-    const fmtHm = (ms: number) => {
-      const dt = new Date(ms);
-      return `${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
-    };
+    const fmtHm = (ms: number) => formatHm(Math.floor(ms / 1000), timeZone);
+
+    const daySpanSec = Math.max(1, dayEnd - dayStart);
+    const startMin = parseHmToMinutes(workStart, 540);
+    const endMin = parseHmToMinutes(workEnd, 1080);
+    const shiftStartMs = (dayStart + Math.round((startMin / 1440) * daySpanSec)) * 1000;
+    const shiftEndMs = (dayStart + Math.round((endMin / 1440) * daySpanSec)) * 1000;
+    const showShiftLines = endMin > startMin && !(startMin === 0 && endMin === 1440);
 
     const applyChartOptions = () => {
       const compact = el.clientWidth < 480;
@@ -166,6 +185,21 @@ export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
             },
             encode: { x: [1, 2], y: 0 },
             data: dataPoints,
+            markLine: showShiftLines
+              ? {
+                  symbol: ["none", "none"],
+                  silent: true,
+                  lineStyle: { color: "#FF4D00", type: "dashed", width: 1.2, opacity: 0.7 },
+                  label: {
+                    color: "#FF4D00",
+                    fontSize: 10,
+                    fontWeight: 700,
+                    formatter: (p: { value?: number }) =>
+                      typeof p.value === "number" ? fmtHm(p.value) : "",
+                  },
+                  data: [{ xAxis: shiftStartMs }, { xAxis: shiftEndMs }],
+                }
+              : undefined,
           },
         ],
       });
@@ -186,7 +220,7 @@ export function ActivityTimelineChart({ members, intervals, dateIso }: Props) {
       window.removeEventListener("resize", handleResize);
       chart.dispose();
     };
-  }, [members, intervals, dateIso, isDark]);
+  }, [members, intervals, dateIso, timeZone, workStart, workEnd, isDark]);
 
   return (
     <div

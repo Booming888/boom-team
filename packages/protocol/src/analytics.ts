@@ -2,9 +2,235 @@ import {
   ActivityInterval,
   AppRule,
   IntervalState,
+  isValidIanaTimeZone,
   OrgMember,
   ProductivityScore,
 } from "./models.js";
+
+export type WorkingHoursCalcScope = "working_hours" | "all_24h";
+
+export interface WorkScheduleOptions {
+  /** Company IANA timezone (e.g. "Asia/Taipei", "America/New_York"). Empty/omitted = local runtime timezone. */
+  timezone?: string | null;
+  /** Daily working-hours start "HH:MM" (00:00 - 23:59), default "09:00". */
+  workStart?: string | null;
+  /** Daily working-hours end "HH:MM" (00:01 - 24:00), default "18:00". */
+  workEnd?: string | null;
+  /** Scheduled active workdays (0 = Sun .. 6 = Sat). */
+  workDays?: ReadonlyArray<number> | null;
+  /** Calculation scope: "working_hours" scopes calculation modules to [workStart, workEnd] while 24h raw telemetry remains intact. */
+  scope?: WorkingHoursCalcScope;
+}
+
+export interface CompanyTimeZoneOption {
+  id: string;
+  region: "UTC" | "Americas" | "Europe & Africa" | "Middle East & South Asia" | "Asia-Pacific";
+  label: string;
+}
+
+export const COMMON_COMPANY_TIMEZONES: ReadonlyArray<CompanyTimeZoneOption> = [
+  { id: "UTC", region: "UTC", label: "UTC — Coordinated Universal Time" },
+  { id: "Pacific/Honolulu", region: "Americas", label: "Honolulu (HST)" },
+  { id: "America/Anchorage", region: "Americas", label: "Anchorage (AKST)" },
+  { id: "America/Los_Angeles", region: "Americas", label: "Los Angeles / San Francisco (PT)" },
+  { id: "America/Vancouver", region: "Americas", label: "Vancouver (PT)" },
+  { id: "America/Denver", region: "Americas", label: "Denver / Phoenix (MT)" },
+  { id: "America/Chicago", region: "Americas", label: "Chicago / Dallas (CT)" },
+  { id: "America/Mexico_City", region: "Americas", label: "Mexico City (CST)" },
+  { id: "America/New_York", region: "Americas", label: "New York / Miami (ET)" },
+  { id: "America/Toronto", region: "Americas", label: "Toronto (ET)" },
+  { id: "America/Bogota", region: "Americas", label: "Bogotá / Lima" },
+  { id: "America/Sao_Paulo", region: "Americas", label: "São Paulo (BRT)" },
+  { id: "America/Argentina/Buenos_Aires", region: "Americas", label: "Buenos Aires (ART)" },
+  { id: "Europe/London", region: "Europe & Africa", label: "London / Dublin (GMT/BST)" },
+  { id: "Europe/Lisbon", region: "Europe & Africa", label: "Lisbon" },
+  { id: "Europe/Paris", region: "Europe & Africa", label: "Paris / Brussels (CET)" },
+  { id: "Europe/Berlin", region: "Europe & Africa", label: "Berlin / Zurich / Amsterdam (CET)" },
+  { id: "Europe/Madrid", region: "Europe & Africa", label: "Madrid / Rome (CET)" },
+  { id: "Europe/Warsaw", region: "Europe & Africa", label: "Warsaw / Prague (CET)" },
+  { id: "Europe/Athens", region: "Europe & Africa", label: "Athens / Helsinki (EET)" },
+  { id: "Europe/Istanbul", region: "Europe & Africa", label: "Istanbul (TRT)" },
+  { id: "Africa/Johannesburg", region: "Europe & Africa", label: "Johannesburg (SAST)" },
+  { id: "Asia/Jerusalem", region: "Middle East & South Asia", label: "Tel Aviv / Jerusalem (IST)" },
+  { id: "Asia/Riyadh", region: "Middle East & South Asia", label: "Riyadh (AST)" },
+  { id: "Asia/Dubai", region: "Middle East & South Asia", label: "Dubai / Abu Dhabi (GST)" },
+  { id: "Asia/Karachi", region: "Middle East & South Asia", label: "Karachi (PKT)" },
+  { id: "Asia/Kolkata", region: "Middle East & South Asia", label: "Mumbai / Bengaluru / Delhi (IST)" },
+  { id: "Asia/Dhaka", region: "Middle East & South Asia", label: "Dhaka (BST)" },
+  { id: "Asia/Bangkok", region: "Asia-Pacific", label: "Bangkok / Jakarta (ICT)" },
+  { id: "Asia/Ho_Chi_Minh", region: "Asia-Pacific", label: "Ho Chi Minh City / Hanoi (ICT)" },
+  { id: "Asia/Singapore", region: "Asia-Pacific", label: "Singapore / Kuala Lumpur (SGT)" },
+  { id: "Asia/Hong_Kong", region: "Asia-Pacific", label: "Hong Kong (HKT)" },
+  { id: "Asia/Taipei", region: "Asia-Pacific", label: "Taipei (CST)" },
+  { id: "Asia/Shanghai", region: "Asia-Pacific", label: "Shanghai / Beijing / Shenzhen (CST)" },
+  { id: "Asia/Manila", region: "Asia-Pacific", label: "Manila (PHT)" },
+  { id: "Asia/Seoul", region: "Asia-Pacific", label: "Seoul (KST)" },
+  { id: "Asia/Tokyo", region: "Asia-Pacific", label: "Tokyo / Osaka (JST)" },
+  { id: "Australia/Perth", region: "Asia-Pacific", label: "Perth (AWST)" },
+  { id: "Australia/Sydney", region: "Asia-Pacific", label: "Sydney / Melbourne (AEST)" },
+  { id: "Pacific/Auckland", region: "Asia-Pacific", label: "Auckland (NZST)" },
+];
+
+export function detectLocalTimeZone(): string {
+  try {
+    const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (detected && isValidIanaTimeZone(detected)) return detected;
+  } catch {
+    // Fallback below
+  }
+  return "UTC";
+}
+
+export function resolveEffectiveTimeZone(tz?: string | null): string | null {
+  if (!tz || typeof tz !== "string") return null;
+  const trimmed = tz.trim();
+  if (!trimmed) return null;
+  return isValidIanaTimeZone(trimmed) ? trimmed : null;
+}
+
+interface ZonedParts {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+}
+
+const dtfPartsCache = new Map<string, Intl.DateTimeFormat>();
+
+function getPartsFormatter(tz: string): Intl.DateTimeFormat {
+  let fmt = dtfPartsCache.get(tz);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    });
+    dtfPartsCache.set(tz, fmt);
+  }
+  return fmt;
+}
+
+function getZonedParts(epochSec: number, tz: string): ZonedParts {
+  const parts = getPartsFormatter(tz).formatToParts(new Date(epochSec * 1000));
+  let year = 1970;
+  let month = 1;
+  let day = 1;
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
+  for (const p of parts) {
+    if (p.type === "year") year = Number(p.value);
+    else if (p.type === "month") month = Number(p.value);
+    else if (p.type === "day") day = Number(p.value);
+    else if (p.type === "hour") hour = Number(p.value) % 24;
+    else if (p.type === "minute") minute = Number(p.value);
+    else if (p.type === "second") second = Number(p.value);
+  }
+  return { year, month, day, hour, minute, second };
+}
+
+function tzOffsetMsAt(guessEpochSec: number, tz: string): number {
+  const p = getZonedParts(guessEpochSec, tz);
+  const zonedAsUtcMs = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  return zonedAsUtcMs - guessEpochSec * 1000;
+}
+
+/**
+ * DST-safe conversion from wall-clock (year, month, day, hour, minute, second)
+ * in `tz` (or local runtime timezone when `tz` is null/empty) to UTC epoch seconds.
+ */
+export function zonedWallClockToEpochSec(
+  year: number,
+  month: number,
+  day: number,
+  hour = 0,
+  minute = 0,
+  second = 0,
+  timeZone?: string | null
+): number {
+  const tz = resolveEffectiveTimeZone(timeZone);
+  if (!tz) {
+    return Math.floor(new Date(year, month - 1, day, hour, minute, second, 0).getTime() / 1000);
+  }
+  const targetUtcMs = Date.UTC(year, month - 1, day, hour, minute, second);
+  const guess1Sec = Math.floor(targetUtcMs / 1000);
+  const off1 = tzOffsetMsAt(guess1Sec, tz);
+  const guess2Sec = Math.floor((targetUtcMs - off1) / 1000);
+  const off2 = tzOffsetMsAt(guess2Sec, tz);
+  return Math.floor((targetUtcMs - off2) / 1000);
+}
+
+export function getTimeZoneOffsetLabel(
+  timeZone?: string | null,
+  epochSec = Math.floor(Date.now() / 1000)
+): string {
+  const tz = resolveEffectiveTimeZone(timeZone) || detectLocalTimeZone();
+  const offsetMin = Math.round(tzOffsetMsAt(epochSec, tz) / 60000);
+  if (offsetMin === 0) return "UTC+00:00";
+  const sign = offsetMin > 0 ? "+" : "-";
+  const abs = Math.abs(offsetMin);
+  const hh = String(Math.floor(abs / 60)).padStart(2, "0");
+  const mm = String(abs % 60).padStart(2, "0");
+  return `UTC${sign}${hh}:${mm}`;
+}
+
+export function parseHmToMinutes(hm: string | null | undefined, fallbackMin = 540): number {
+  if (!hm || typeof hm !== "string") return fallbackMin;
+  const trimmed = hm.trim();
+  if (trimmed === "24:00") return 1440;
+  if (trimmed === "23:59") return 1439;
+  const m = /^(\d{1,2}):(\d{2})$/.exec(trimmed);
+  if (!m) return fallbackMin;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (!Number.isInteger(hh) || !Number.isInteger(mm)) return fallbackMin;
+  if (hh === 24 && mm === 0) return 1440;
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return fallbackMin;
+  return hh * 60 + mm;
+}
+
+export function minutesToHm(totalMin: number): string {
+  const clamped = Math.max(0, Math.min(1440, Math.round(totalMin)));
+  if (clamped === 1440) return "24:00";
+  const hh = Math.floor(clamped / 60);
+  const mm = clamped % 60;
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+}
+
+export function computeScheduledShiftSeconds(
+  workStart?: string | null,
+  workEnd?: string | null
+): number {
+  const startMin = parseHmToMinutes(workStart, 540);
+  const endMin = parseHmToMinutes(workEnd, 1080);
+  if (startMin === endMin) return 86400;
+  const diffMin = endMin > startMin ? endMin - startMin : 1440 - startMin + endMin;
+  return diffMin * 60;
+}
+
+export function computeScheduledShiftHours(
+  workStart?: string | null,
+  workEnd?: string | null
+): number {
+  return +(computeScheduledShiftSeconds(workStart, workEnd) / 3600).toFixed(2);
+}
+
+export function offsetCalendarDateIso(baseDateIso: string, daysDelta: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((baseDateIso || "").trim());
+  const d = m
+    ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + daysDelta, 12, 0, 0))
+    : new Date(Date.now() + daysDelta * 86400000);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(
+    d.getUTCDate()
+  ).padStart(2, "0")}`;
+}
 
 /**
  * Permissive legacy/raw interval input shape so historical or partial rows
@@ -81,6 +307,10 @@ export interface TimesheetRow {
   spanSec: number;
   offlineGapSec: number;
   productivityPct: number;
+  withinShiftSec?: number;
+  outsideShiftSec?: number;
+  all24hTotalSec?: number;
+  scheduledShiftSec?: number;
 }
 
 export interface UnclassifiedItem {
@@ -230,10 +460,16 @@ export function normalizeEmployeeTimeline(
 }
 
 /**
- * Formats an epoch timestamp (seconds) into local YYYY-MM-DD.
+ * Formats an epoch timestamp (seconds) into YYYY-MM-DD in `timeZone`
+ * (or runtime local timezone when `timeZone` is omitted/empty).
  */
-export function formatLocalDateIso(epochSec: number): string {
+export function formatLocalDateIso(epochSec: number, timeZone?: string | null): string {
   if (!Number.isFinite(epochSec) || epochSec <= 0) return "";
+  const tz = resolveEffectiveTimeZone(timeZone);
+  if (tz) {
+    const p = getZonedParts(epochSec, tz);
+    return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
+  }
   const dt = new Date(epochSec * 1000);
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(
     dt.getDate()
@@ -241,25 +477,34 @@ export function formatLocalDateIso(epochSec: number): string {
 }
 
 /**
- * Parses a YYYY-MM-DD string into exact DST-safe local midnight epoch bounds
- * [startSec, endExclusiveSec). Never adds fixed 86400s, avoiding 23h/25h DST drift.
+ * Parses a YYYY-MM-DD string into exact DST-safe midnight epoch bounds
+ * [startSec, endExclusiveSec) in `timeZone` (or runtime local timezone when omitted).
  */
 export function parseLocalDateBounds(
-  dateIso: string
+  dateIso: string,
+  timeZone?: string | null
 ): { startSec: number; endExclusiveSec: number } | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateIso.trim());
   if (!m) return null;
   const year = Number(m[1]);
   const month = Number(m[2]);
   const day = Number(m[3]);
-  const start = new Date(year, month - 1, day, 0, 0, 0, 0);
+  const check = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
   if (
-    start.getFullYear() !== year ||
-    start.getMonth() !== month - 1 ||
-    start.getDate() !== day
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
   ) {
     return null;
   }
+  const tz = resolveEffectiveTimeZone(timeZone);
+  if (tz) {
+    return {
+      startSec: zonedWallClockToEpochSec(year, month, day, 0, 0, 0, tz),
+      endExclusiveSec: zonedWallClockToEpochSec(year, month, day + 1, 0, 0, 0, tz),
+    };
+  }
+  const start = new Date(year, month - 1, day, 0, 0, 0, 0);
   const next = new Date(year, month - 1, day + 1, 0, 0, 0, 0);
   return {
     startSec: Math.floor(start.getTime() / 1000),
@@ -267,21 +512,30 @@ export function parseLocalDateBounds(
   };
 }
 
-export function isInSelectedDate(epochSec: number, dateIso: string): boolean {
+export function isInSelectedDate(
+  epochSec: number,
+  dateIso: string,
+  timeZone?: string | null
+): boolean {
   if (!Number.isFinite(epochSec) || epochSec <= 0) return false;
   if (!dateIso) return true;
-  const bounds = parseLocalDateBounds(dateIso);
+  const bounds = parseLocalDateBounds(dateIso, timeZone);
   if (!bounds) return true;
   return epochSec >= bounds.startSec && epochSec < bounds.endExclusiveSec;
 }
 
-export function isInDateRange(epochSec: number, fromIso: string, toIso: string): boolean {
+export function isInDateRange(
+  epochSec: number,
+  fromIso: string,
+  toIso: string,
+  timeZone?: string | null
+): boolean {
   if (!Number.isFinite(epochSec) || epochSec <= 0) return false;
   if (!fromIso && !toIso) return true;
   const f = fromIso || toIso;
   const t = toIso || fromIso;
-  const b1 = parseLocalDateBounds(f);
-  const b2 = parseLocalDateBounds(t);
+  const b1 = parseLocalDateBounds(f, timeZone);
+  const b2 = parseLocalDateBounds(t, timeZone);
   if (!b1 || !b2) return true;
   const startSec = Math.min(b1.startSec, b2.startSec);
   const endExclusive = Math.max(b1.endExclusiveSec, b2.endExclusiveSec);
@@ -330,10 +584,145 @@ export function formatHms(totalSec: number): string {
   return [h, m, sec].map((v) => String(v).padStart(2, "0")).join(":");
 }
 
-export function formatHm(epochSec: number): string {
+export function formatHm(epochSec: number, timeZone?: string | null): string {
   if (!Number.isFinite(epochSec) || epochSec <= 0) return "--:--";
+  const tz = resolveEffectiveTimeZone(timeZone);
+  if (tz) {
+    const p = getZonedParts(epochSec, tz);
+    return `${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`;
+  }
   const d = new Date(epochSec * 1000);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+export interface PartitionedScheduleIntervals {
+  withinShift: SanitizedInterval[];
+  outsideShift: SanitizedInterval[];
+  all24h: SanitizedInterval[];
+}
+
+function makeSubSlice(iv: SanitizedInterval, subStart: number, subEnd: number): SanitizedInterval {
+  const subDur = subEnd - subStart;
+  if (subStart === iv.startedAt && subDur === iv.durationSec) {
+    return iv;
+  }
+  const ratio = subDur / iv.durationSec;
+  const scaledIdle =
+    iv.state === "idle" ? subDur : Math.min(subDur, Math.max(0, Math.round(iv.idleSec * ratio)));
+  return {
+    ...iv,
+    startedAt: subStart,
+    durationSec: subDur,
+    idleSec: scaledIdle,
+  };
+}
+
+/**
+ * Partitions normalized 24-hour intervals into `withinShift` ([workStart, workEnd] in company `timezone`)
+ * and `outsideShift` (before shift / after-hours overtime) with exact second-level clipping so
+ * sum(withinShift) + sum(outsideShift) === sum(all24h).
+ */
+export function partitionIntervalsByWorkSchedule(
+  rawIntervals: ReadonlyArray<RawIntervalLike>,
+  schedule?: WorkScheduleOptions | null
+): PartitionedScheduleIntervals {
+  const all24h = normalizeEmployeeTimeline(rawIntervals);
+  if (all24h.length === 0) {
+    return { withinShift: [], outsideShift: [], all24h: [] };
+  }
+  const startMin = parseHmToMinutes(schedule?.workStart, 540);
+  const endMin = parseHmToMinutes(schedule?.workEnd, 1080);
+  if ((startMin === 0 && endMin === 1440) || startMin === endMin) {
+    return { withinShift: all24h, outsideShift: [], all24h };
+  }
+
+  const tz = resolveEffectiveTimeZone(schedule?.timezone);
+  const withinShift: SanitizedInterval[] = [];
+  const outsideShift: SanitizedInterval[] = [];
+  const windowCache = new Map<string, { startSec: number; endSec: number }>();
+
+  const getShiftWindowForDate = (dateIso: string): { startSec: number; endSec: number } | null => {
+    const hit = windowCache.get(dateIso);
+    if (hit) return hit;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateIso);
+    if (!m) return null;
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    const d = Number(m[3]);
+    const startH = Math.floor(startMin / 60);
+    const startM = startMin % 60;
+    const startSec = zonedWallClockToEpochSec(y, mo, d, startH, startM, 0, tz);
+    let endSec: number;
+    if (endMin === 1440) {
+      endSec = zonedWallClockToEpochSec(y, mo, d + 1, 0, 0, 0, tz);
+    } else if (endMin > startMin) {
+      endSec = zonedWallClockToEpochSec(y, mo, d, Math.floor(endMin / 60), endMin % 60, 0, tz);
+    } else {
+      // Overnight shift (e.g. 22:00 -> 06:00 next day)
+      endSec = zonedWallClockToEpochSec(y, mo, d + 1, Math.floor(endMin / 60), endMin % 60, 0, tz);
+    }
+    const win = { startSec, endSec };
+    windowCache.set(dateIso, win);
+    return win;
+  };
+
+  for (const iv of all24h) {
+    const s = iv.startedAt;
+    const e = iv.startedAt + iv.durationSec;
+    const d0 = formatLocalDateIso(s, tz);
+    const candidateDates = [
+      offsetCalendarDateIso(d0, -1),
+      d0,
+      offsetCalendarDateIso(d0, 1),
+    ];
+    const windows: Array<{ startSec: number; endSec: number }> = [];
+    for (const cDate of candidateDates) {
+      const w = getShiftWindowForDate(cDate);
+      if (w && w.endSec > s && w.startSec < e) {
+        windows.push(w);
+      }
+    }
+    if (windows.length === 0) {
+      outsideShift.push(iv);
+      continue;
+    }
+    windows.sort((a, b) => a.startSec - b.startSec);
+
+    let cursor = s;
+    for (const w of windows) {
+      if (cursor >= e) break;
+      if (w.endSec <= cursor) continue;
+      if (w.startSec > cursor) {
+        const outEnd = Math.min(e, w.startSec);
+        if (outEnd > cursor) {
+          outsideShift.push(makeSubSlice(iv, cursor, outEnd));
+          cursor = outEnd;
+        }
+      }
+      if (cursor < e && w.startSec <= cursor && w.endSec > cursor) {
+        const inEnd = Math.min(e, w.endSec);
+        if (inEnd > cursor) {
+          withinShift.push(makeSubSlice(iv, cursor, inEnd));
+          cursor = inEnd;
+        }
+      }
+    }
+    if (cursor < e) {
+      outsideShift.push(makeSubSlice(iv, cursor, e));
+    }
+  }
+
+  return { withinShift, outsideShift, all24h };
+}
+
+function resolveIntervalsForSchedule(
+  rawIntervals: ReadonlyArray<RawIntervalLike>,
+  schedule?: WorkScheduleOptions | null
+): SanitizedInterval[] {
+  if (schedule?.scope === "working_hours") {
+    return partitionIntervalsByWorkSchedule(rawIntervals, schedule).withinShift;
+  }
+  return normalizeEmployeeTimeline(rawIntervals);
 }
 
 export function safePct(numerator: number, denominator: number): number {
@@ -358,9 +747,11 @@ export function computePeriodDelta(current: number, previous: number): PeriodDel
  * Timesheets, TeamComparisonChart, and CSV/JSON exports.
  */
 export function summarizeIntervals(
-  rawIntervals: ReadonlyArray<RawIntervalLike>
+  rawIntervals: ReadonlyArray<RawIntervalLike>,
+  schedule?: WorkScheduleOptions | null
 ): IntervalSummary {
-  const normalized = normalizeEmployeeTimeline(rawIntervals);
+  const normalized = resolveIntervalsForSchedule(rawIntervals, schedule);
+  const tz = resolveEffectiveTimeZone(schedule?.timezone);
 
   let productiveSec = 0;
   let meetingSec = 0;
@@ -397,7 +788,7 @@ export function summarizeIntervals(
       }
     }
 
-    const dayKey = formatLocalDateIso(iv.startedAt);
+    const dayKey = formatLocalDateIso(iv.startedAt, tz);
     uniqueDays.add(dayKey);
     const empDayKey = `${iv.employeeId}|${dayKey}`;
     const endTs = iv.startedAt + iv.durationSec;
@@ -443,12 +834,14 @@ export function summarizeIntervals(
 }
 
 export function buildDailyBreakdown(
-  rawIntervals: ReadonlyArray<RawIntervalLike>
+  rawIntervals: ReadonlyArray<RawIntervalLike>,
+  schedule?: WorkScheduleOptions | null
 ): DailyBreakdownRow[] {
-  const normalized = normalizeEmployeeTimeline(rawIntervals);
+  const scoped = resolveIntervalsForSchedule(rawIntervals, schedule);
+  const tz = resolveEffectiveTimeZone(schedule?.timezone);
   const byDay = new Map<string, SanitizedInterval[]>();
-  for (const iv of normalized) {
-    const day = formatLocalDateIso(iv.startedAt);
+  for (const iv of scoped) {
+    const day = formatLocalDateIso(iv.startedAt, tz);
     const arr = byDay.get(day) ?? [];
     arr.push(iv);
     byDay.set(day, arr);
@@ -456,7 +849,7 @@ export function buildDailyBreakdown(
 
   const rows: DailyBreakdownRow[] = [];
   for (const [date, list] of byDay.entries()) {
-    const summary = summarizeIntervals(list);
+    const summary = summarizeIntervals(list, { timezone: tz, scope: "all_24h" });
     const firstTs = list[0]?.startedAt ?? 0;
     const lastTs = list.reduce((mx, iv) => Math.max(mx, iv.startedAt + iv.durationSec), 0);
     rows.push({
@@ -481,9 +874,12 @@ export function buildDailyBreakdown(
 
 export function buildTimesheetRows(
   members: ReadonlyArray<OrgMember>,
-  intervals: ReadonlyArray<RawIntervalLike>
+  intervals: ReadonlyArray<RawIntervalLike>,
+  schedule?: WorkScheduleOptions | null
 ): TimesheetRow[] {
   const normalized = normalizeEmployeeTimeline(intervals);
+  const tz = resolveEffectiveTimeZone(schedule?.timezone);
+  const scheduledShiftSec = computeScheduledShiftSeconds(schedule?.workStart, schedule?.workEnd);
   const byEmp = new Map<string, SanitizedInterval[]>();
   for (const iv of normalized) {
     const arr = byEmp.get(iv.employeeId) ?? [];
@@ -492,18 +888,23 @@ export function buildTimesheetRows(
   }
 
   return members.map((m) => {
-    const list = byEmp.get(m.id) ?? [];
-    const s = summarizeIntervals(list);
-    const firstTs = list[0]?.startedAt ?? 0;
-    const lastTs = list.reduce((mx, iv) => Math.max(mx, iv.startedAt + iv.durationSec), 0);
+    const allList = byEmp.get(m.id) ?? [];
+    const partitioned = partitionIntervalsByWorkSchedule(allList, schedule);
+    const scopedList = schedule?.scope === "working_hours" ? partitioned.withinShift : partitioned.all24h;
+    const s = summarizeIntervals(scopedList, { timezone: tz, scope: "all_24h" });
+    const withinShiftSec = partitioned.withinShift.reduce((acc, iv) => acc + iv.durationSec, 0);
+    const outsideShiftSec = partitioned.outsideShift.reduce((acc, iv) => acc + iv.durationSec, 0);
+    const all24hTotalSec = withinShiftSec + outsideShiftSec;
+    const firstTs = allList[0]?.startedAt ?? 0;
+    const lastTs = allList.reduce((mx, iv) => Math.max(mx, iv.startedAt + iv.durationSec), 0);
 
     return {
       employeeId: m.id,
       employeeCode: m.employeeCode || m.id,
       displayName: m.displayName,
       teamId: m.teamId,
-      clockIn: firstTs ? formatHm(firstTs) : "--:--",
-      clockOut: lastTs ? formatHm(lastTs) : "--:--",
+      clockIn: firstTs ? formatHm(firstTs, tz) : "--:--",
+      clockOut: lastTs ? formatHm(lastTs, tz) : "--:--",
       totalSec: s.totalTrackedSec,
       activeWorkedSec: s.activeWorkedSec,
       productiveSec: s.productiveSec,
@@ -515,6 +916,10 @@ export function buildTimesheetRows(
       spanSec: s.shiftSpanSec,
       offlineGapSec: s.offlineGapSec,
       productivityPct: s.productivityPct,
+      withinShiftSec,
+      outsideShiftSec,
+      all24hTotalSec,
+      scheduledShiftSec,
     };
   });
 }
@@ -655,9 +1060,10 @@ export function findUnclassifiedItems(
 
 export function computeProcrastinationAlerts(
   members: ReadonlyArray<OrgMember>,
-  intervals: ReadonlyArray<RawIntervalLike>
+  intervals: ReadonlyArray<RawIntervalLike>,
+  schedule?: WorkScheduleOptions | null
 ): ProcrastinationAlert[] {
-  const normalized = normalizeEmployeeTimeline(intervals);
+  const normalized = resolveIntervalsForSchedule(intervals, schedule);
   const byEmp = new Map<string, SanitizedInterval[]>();
   for (const iv of normalized) {
     const arr = byEmp.get(iv.employeeId) ?? [];
@@ -884,9 +1290,14 @@ export function summarizeEmployeeCardMetrics(
   allEmployeeIntervals: ReadonlyArray<RawIntervalLike>,
   anchorDateIso: string,
   rangeFromIso?: string,
-  rangeToIso?: string
+  rangeToIso?: string,
+  schedule?: WorkScheduleOptions | null
 ): EmployeeCardMetrics {
-  const normalized = normalizeEmployeeTimeline(allEmployeeIntervals);
+  const all24h = normalizeEmployeeTimeline(allEmployeeIntervals);
+  const scoped = schedule?.scope === "working_hours"
+    ? partitionIntervalsByWorkSchedule(all24h, schedule).withinShift
+    : all24h;
+  const tz = resolveEffectiveTimeZone(schedule?.timezone);
 
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((anchorDateIso || "").trim());
   const anchorDt = m
@@ -923,14 +1334,16 @@ export function summarizeEmployeeCardMetrics(
   const perDaySec = new Map<string, number>();
 
   let lastSeenTs = 0;
+  for (const iv of all24h) {
+    const endTs = iv.startedAt + iv.durationSec;
+    if (endTs > lastSeenTs) lastSeenTs = endTs;
+  }
+
   const rangeIntervals: SanitizedInterval[] = [];
   const anchorDayIntervals: SanitizedInterval[] = [];
 
-  for (const iv of normalized) {
-    const endTs = iv.startedAt + iv.durationSec;
-    if (endTs > lastSeenTs) lastSeenTs = endTs;
-
-    const dIso = formatLocalDateIso(iv.startedAt);
+  for (const iv of scoped) {
+    const dIso = formatLocalDateIso(iv.startedAt, tz);
     if (weekSet.has(dIso)) {
       perDaySec.set(dIso, (perDaySec.get(dIso) ?? 0) + iv.durationSec);
     }
@@ -938,7 +1351,7 @@ export function summarizeEmployeeCardMetrics(
       anchorDayIntervals.push(iv);
     }
     if (rangeFromIso && rangeToIso) {
-      if (isInDateRange(iv.startedAt, rangeFromIso, rangeToIso)) {
+      if (isInDateRange(iv.startedAt, rangeFromIso, rangeToIso, tz)) {
         rangeIntervals.push(iv);
       }
     } else if (dIso === anchorIso) {
@@ -946,8 +1359,8 @@ export function summarizeEmployeeCardMetrics(
     }
   }
 
-  const dailySummary = summarizeIntervals(anchorDayIntervals);
-  const barSummary = summarizeIntervals(rangeIntervals);
+  const dailySummary = summarizeIntervals(anchorDayIntervals, { timezone: tz, scope: "all_24h" });
+  const barSummary = summarizeIntervals(rangeIntervals, { timezone: tz, scope: "all_24h" });
 
   const productiveSec = barSummary.productiveSec + barSummary.meetingSec + barSummary.manualSec;
   const neutralSec = barSummary.neutralSec;
@@ -1018,6 +1431,11 @@ export interface CardTopActivity {
 export interface EmployeeHolisticSnapshot extends EmployeeCardMetrics {
   rangeTotalSec: number;
   rangeFormatted: string;
+  withinShiftSec: number;
+  outsideShiftSec: number;
+  all24hRangeSec: number;
+  workStartPct: number;
+  workEndPct: number;
   meetingSec: number;
   manualSec: number;
   focusedOnlySec: number;
@@ -1060,44 +1478,56 @@ export function buildEmployeeHolisticSnapshot(
   allEmployeeIntervals: ReadonlyArray<RawIntervalLike>,
   anchorDateIso: string,
   rangeFromIso?: string,
-  rangeToIso?: string
+  rangeToIso?: string,
+  schedule?: WorkScheduleOptions | null
 ): EmployeeHolisticSnapshot {
   const normalized = normalizeEmployeeTimeline(allEmployeeIntervals);
+  const tz = resolveEffectiveTimeZone(schedule?.timezone);
   const baseCard = summarizeEmployeeCardMetrics(
     normalized,
     anchorDateIso,
     rangeFromIso,
-    rangeToIso
+    rangeToIso,
+    schedule
   );
 
-  const bounds = parseLocalDateBounds(anchorDateIso);
+  const bounds = parseLocalDateBounds(anchorDateIso, tz);
   const effectiveFrom = rangeFromIso || anchorDateIso;
   const effectiveTo = rangeToIso || anchorDateIso;
 
-  const rangeIntervals: SanitizedInterval[] = [];
+  const rangeAll24h: SanitizedInterval[] = [];
   const anchorIntervals: SanitizedInterval[] = [];
   const activeDaySet = new Set<string>();
   let firstRangeTs = 0;
   let lastRangeEndTs = 0;
 
   for (const iv of normalized) {
-    const dIso = formatLocalDateIso(iv.startedAt);
-    if (isInDateRange(iv.startedAt, effectiveFrom, effectiveTo)) {
-      rangeIntervals.push(iv);
+    const dIso = formatLocalDateIso(iv.startedAt, tz);
+    if (isInDateRange(iv.startedAt, effectiveFrom, effectiveTo, tz)) {
+      rangeAll24h.push(iv);
       activeDaySet.add(dIso);
       if (firstRangeTs === 0 || iv.startedAt < firstRangeTs) firstRangeTs = iv.startedAt;
       const endTs = iv.startedAt + iv.durationSec;
       if (endTs > lastRangeEndTs) lastRangeEndTs = endTs;
     }
-    if (bounds && iv.startedAt >= bounds.startSec && iv.startedAt < bounds.endExclusiveSec) {
+    // Full 24h timeline blocks always preserve continuous 24h tracking visibility!
+    const ivEnd = iv.startedAt + iv.durationSec;
+    if (bounds && ivEnd > bounds.startSec && iv.startedAt < bounds.endExclusiveSec) {
       anchorIntervals.push(iv);
     }
   }
 
-  const rangeSummary = summarizeIntervals(rangeIntervals);
+  const partitionedRange = partitionIntervalsByWorkSchedule(rangeAll24h, schedule);
+  const withinShiftSec = partitionedRange.withinShift.reduce((acc, iv) => acc + iv.durationSec, 0);
+  const outsideShiftSec = partitionedRange.outsideShift.reduce((acc, iv) => acc + iv.durationSec, 0);
+  const all24hRangeSec = withinShiftSec + outsideShiftSec;
+  const rangeIntervals =
+    schedule?.scope === "working_hours" ? partitionedRange.withinShift : partitionedRange.all24h;
+
+  const rangeSummary = summarizeIntervals(rangeIntervals, { timezone: tz, scope: "all_24h" });
   const rangeTotalSec = rangeSummary.totalTrackedSec;
 
-  // Risk calculation aligned 1:1 with computeProcrastinationAlerts
+  // Risk calculation aligned 1:1 with computeProcrastinationAlerts (scoped to working hours when active!)
   const wasted = rangeSummary.unproductiveSec + rangeSummary.idleSec;
   const isHighRisk =
     rangeSummary.unproductiveSec >= 1800 ||
@@ -1114,7 +1544,7 @@ export function buildEmployeeHolisticSnapshot(
       ? "medium"
       : "none";
 
-  // Build compact merged 24-hour timeline blocks on anchorDateIso
+  // Build compact merged 24-hour timeline blocks on anchorDateIso (always full 24h!)
   const timelineBlocks: MiniTimelineBlock[] = [];
   if (bounds && anchorIntervals.length > 0) {
     const daySpan = Math.max(1, bounds.endExclusiveSec - bounds.startSec);
@@ -1135,7 +1565,7 @@ export function buildEmployeeHolisticSnapshot(
           0.35,
           +((prev.durationSec / daySpan) * 100).toFixed(2)
         );
-        prev.endHm = formatHm(prev.endSec);
+        prev.endHm = formatHm(prev.endSec, tz);
       } else {
         const dur = endSec - startSec;
         timelineBlocks.push({
@@ -1144,8 +1574,8 @@ export function buildEmployeeHolisticSnapshot(
           durationSec: dur,
           startPct: +(((startSec - bounds.startSec) / daySpan) * 100).toFixed(2),
           widthPct: Math.max(0.35, +((dur / daySpan) * 100).toFixed(2)),
-          startHm: formatHm(startSec),
-          endHm: formatHm(endSec),
+          startHm: formatHm(startSec, tz),
+          endHm: formatHm(endSec, tz),
           category: cat,
           label: lbl,
         });
@@ -1188,19 +1618,28 @@ export function buildEmployeeHolisticSnapshot(
     }));
 
   const focusedOnlySec = rangeSummary.productiveSec + rangeSummary.manualSec;
+  const startMin = parseHmToMinutes(schedule?.workStart, 540);
+  const endMin = parseHmToMinutes(schedule?.workEnd, 1080);
+  const workStartPct = +((startMin / 1440) * 100).toFixed(2);
+  const workEndPct = +((endMin / 1440) * 100).toFixed(2);
 
   return {
     ...baseCard,
     rangeTotalSec,
     rangeFormatted: formatShortHm(rangeTotalSec),
+    withinShiftSec,
+    outsideShiftSec,
+    all24hRangeSec,
+    workStartPct,
+    workEndPct,
     meetingSec: rangeSummary.meetingSec,
     manualSec: rangeSummary.manualSec,
     focusedOnlySec,
     meetingPct: safePct(rangeSummary.meetingSec, rangeTotalSec),
     activeInputPct: rangeSummary.activeInputPct,
     maxIdleSecObserved: rangeSummary.maxIdleSecObserved,
-    clockIn: formatHm(firstRangeTs),
-    clockOut: formatHm(lastRangeEndTs),
+    clockIn: formatHm(firstRangeTs, tz),
+    clockOut: formatHm(lastRangeEndTs, tz),
     shiftSpanSec: rangeSummary.shiftSpanSec,
     activeDays: activeDaySet.size,
     riskLevel,

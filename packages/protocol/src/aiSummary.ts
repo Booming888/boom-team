@@ -7,6 +7,7 @@ import {
   SanitizedInterval,
   TimelineVisualCategory,
   UnclassifiedItem,
+  WorkScheduleOptions,
   buildDailyBreakdown,
   computePeriodDelta,
   computeProcrastinationAlerts,
@@ -18,6 +19,8 @@ import {
   getPreviousDateRange,
   normalizeEmployeeTimeline,
   parseLocalDateBounds,
+  partitionIntervalsByWorkSchedule,
+  resolveEffectiveTimeZone,
   safePct,
   summarizeIntervals,
 } from "./analytics.js";
@@ -177,6 +180,7 @@ export interface BuildWorkspaceAiDigestInput {
   tasks?: ReadonlyArray<TaskItem>;
   manualRequests?: ReadonlyArray<ManualTimeRequest>;
   appRules?: ReadonlyArray<AppRule>;
+  schedule?: WorkScheduleOptions | null;
 }
 
 export interface DetectedPromptIntent {
@@ -196,12 +200,16 @@ function offsetLocalCalendarIso(baseDateIso: string, daysDelta: number): string 
   ).padStart(2, "0")}`;
 }
 
-function formatDateTimeRangeLabel(startSec: number, endExclusiveSec: number): string {
-  const startIso = formatLocalDateIso(startSec);
+function formatDateTimeRangeLabel(
+  startSec: number,
+  endExclusiveSec: number,
+  timeZone?: string | null
+): string {
+  const startIso = formatLocalDateIso(startSec, timeZone);
   const endAdjusted = Math.max(startSec, endExclusiveSec - 1);
-  const endIso = formatLocalDateIso(endAdjusted);
-  const startHm = formatHm(startSec);
-  const endHm = formatHm(endExclusiveSec);
+  const endIso = formatLocalDateIso(endAdjusted, timeZone);
+  const startHm = formatHm(startSec, timeZone);
+  const endHm = formatHm(endExclusiveSec, timeZone);
   if (startIso === endIso) {
     return `${startIso} ${startHm}–${endHm}`;
   }
@@ -260,14 +268,16 @@ export function resolveSummaryWindow(params: {
   customToIso?: string;
   isDemoMode?: boolean;
   normalizedIntervals?: ReadonlyArray<SanitizedInterval>;
+  timeZone?: string | null;
 }): AiResolvedWindow {
+  const tz = resolveEffectiveTimeZone(params.timeZone);
   const nowSec =
     typeof params.nowSec === "number" && Number.isFinite(params.nowSec) && params.nowSec > 0
       ? Math.floor(params.nowSec)
       : Math.floor(Date.now() / 1000);
-  const todayIso = formatLocalDateIso(nowSec);
+  const todayIso = formatLocalDateIso(nowSec, tz);
   const anchorIso =
-    params.anchorDateIso && parseLocalDateBounds(params.anchorDateIso)
+    params.anchorDateIso && parseLocalDateBounds(params.anchorDateIso, tz)
       ? params.anchorDateIso.trim()
       : todayIso;
 
@@ -296,7 +306,7 @@ export function resolveSummaryWindow(params: {
           latestPastEnd = endTs;
         }
         if (params.isDemoMode) {
-          const ivDate = formatLocalDateIso(iv.startedAt);
+          const ivDate = formatLocalDateIso(iv.startedAt, tz);
           if (ivDate === anchorIso && endTs > latestTodayOrAnyEnd) {
             latestTodayOrAnyEnd = endTs;
           }
@@ -334,11 +344,11 @@ export function resolveSummaryWindow(params: {
       labelEn,
       labelZhCn,
       labelZhTw,
-      rangeText: formatDateTimeRangeLabel(startSec, effectiveEnd),
-      prevRangeText: formatDateTimeRangeLabel(prevStartSec, prevEndExclusiveSec),
+      rangeText: formatDateTimeRangeLabel(startSec, effectiveEnd, tz),
+      prevRangeText: formatDateTimeRangeLabel(prevStartSec, prevEndExclusiveSec, tz),
       usedRecentShiftFallback: usedFallback,
       requestedWallClockRangeText: usedFallback
-        ? formatDateTimeRangeLabel(wallStart, wallEnd)
+        ? formatDateTimeRangeLabel(wallStart, wallEnd, tz)
         : null,
     };
   }
@@ -346,11 +356,11 @@ export function resolveSummaryWindow(params: {
   if (horizon === "yesterday") {
     const yestIso = offsetLocalCalendarIso(todayIso, -1);
     const twoDaysAgoIso = offsetLocalCalendarIso(todayIso, -2);
-    const bCur = parseLocalDateBounds(yestIso) ?? {
+    const bCur = parseLocalDateBounds(yestIso, tz) ?? {
       startSec: nowSec - 86400,
       endExclusiveSec: nowSec,
     };
-    const bPrev = parseLocalDateBounds(twoDaysAgoIso) ?? {
+    const bPrev = parseLocalDateBounds(twoDaysAgoIso, tz) ?? {
       startSec: bCur.startSec - 86400,
       endExclusiveSec: bCur.startSec,
     };
@@ -373,14 +383,14 @@ export function resolveSummaryWindow(params: {
   if (horizon === "weekly") {
     const endIso = anchorIso;
     const startIso = offsetLocalCalendarIso(endIso, -6);
-    const bStart = parseLocalDateBounds(startIso);
-    const bEnd = parseLocalDateBounds(endIso);
+    const bStart = parseLocalDateBounds(startIso, tz);
+    const bEnd = parseLocalDateBounds(endIso, tz);
     const startSec = bStart?.startSec ?? nowSec - 7 * 86400;
     const endExclusiveSec = bEnd?.endExclusiveSec ?? nowSec;
 
     const prevRange = getPreviousDateRange(startIso, endIso);
-    const bPrevStart = prevRange ? parseLocalDateBounds(prevRange.from) : null;
-    const bPrevEnd = prevRange ? parseLocalDateBounds(prevRange.to) : null;
+    const bPrevStart = prevRange ? parseLocalDateBounds(prevRange.from, tz) : null;
+    const bPrevEnd = prevRange ? parseLocalDateBounds(prevRange.to, tz) : null;
 
     return {
       horizon,
@@ -401,14 +411,14 @@ export function resolveSummaryWindow(params: {
   if (horizon === "monthly") {
     const endIso = anchorIso;
     const startIso = offsetLocalCalendarIso(endIso, -29);
-    const bStart = parseLocalDateBounds(startIso);
-    const bEnd = parseLocalDateBounds(endIso);
+    const bStart = parseLocalDateBounds(startIso, tz);
+    const bEnd = parseLocalDateBounds(endIso, tz);
     const startSec = bStart?.startSec ?? nowSec - 30 * 86400;
     const endExclusiveSec = bEnd?.endExclusiveSec ?? nowSec;
 
     const prevRange = getPreviousDateRange(startIso, endIso);
-    const bPrevStart = prevRange ? parseLocalDateBounds(prevRange.from) : null;
-    const bPrevEnd = prevRange ? parseLocalDateBounds(prevRange.to) : null;
+    const bPrevStart = prevRange ? parseLocalDateBounds(prevRange.from, tz) : null;
+    const bPrevEnd = prevRange ? parseLocalDateBounds(prevRange.to, tz) : null;
 
     return {
       horizon,
@@ -431,13 +441,13 @@ export function resolveSummaryWindow(params: {
     const rawTo = params.customToIso?.trim() || rawFrom;
     const fromIso = rawFrom <= rawTo ? rawFrom : rawTo;
     const toIso = rawFrom <= rawTo ? rawTo : rawFrom;
-    const b1 = parseLocalDateBounds(fromIso);
-    const b2 = parseLocalDateBounds(toIso);
+    const b1 = parseLocalDateBounds(fromIso, tz);
+    const b2 = parseLocalDateBounds(toIso, tz);
     const startSec = b1?.startSec ?? nowSec - 86400;
     const endExclusiveSec = b2?.endExclusiveSec ?? nowSec;
     const prevRange = getPreviousDateRange(fromIso, toIso);
-    const bPrevStart = prevRange ? parseLocalDateBounds(prevRange.from) : null;
-    const bPrevEnd = prevRange ? parseLocalDateBounds(prevRange.to) : null;
+    const bPrevStart = prevRange ? parseLocalDateBounds(prevRange.from, tz) : null;
+    const bPrevEnd = prevRange ? parseLocalDateBounds(prevRange.to, tz) : null;
 
     return {
       horizon,
@@ -460,12 +470,12 @@ export function resolveSummaryWindow(params: {
   }
 
   // Default: "daily"
-  const bToday = parseLocalDateBounds(anchorIso) ?? {
+  const bToday = parseLocalDateBounds(anchorIso, tz) ?? {
     startSec: nowSec - 86400,
     endExclusiveSec: nowSec,
   };
   const prevDayIso = offsetLocalCalendarIso(anchorIso, -1);
-  const bPrevDay = parseLocalDateBounds(prevDayIso) ?? {
+  const bPrevDay = parseLocalDateBounds(prevDayIso, tz) ?? {
     startSec: bToday.startSec - 86400,
     endExclusiveSec: bToday.startSec,
   };
@@ -538,6 +548,10 @@ export function buildWorkspaceAiDigest(
   );
   const allNormalized = normalizeEmployeeTimeline(scopedRawIntervals);
 
+  const tz = resolveEffectiveTimeZone(input.schedule?.timezone);
+  const isSubDayHorizon =
+    input.horizon === "1h" || input.horizon === "4h" || input.horizon === "8h";
+
   const window = resolveSummaryWindow({
     horizon: input.horizon,
     nowSec,
@@ -546,21 +560,33 @@ export function buildWorkspaceAiDigest(
     customToIso: input.customToIso,
     isDemoMode: input.isDemoMode,
     normalizedIntervals: allNormalized,
+    timeZone: tz,
   });
 
-  const windowIntervals = sliceIntervalsToEpochWindow(
+  const rawWindowIntervals = sliceIntervalsToEpochWindow(
     allNormalized,
     window.startSec,
     window.endExclusiveSec
   );
-  const prevWindowIntervals = sliceIntervalsToEpochWindow(
+  const rawPrevWindowIntervals = sliceIntervalsToEpochWindow(
     allNormalized,
     window.prevStartSec,
     window.prevEndExclusiveSec
   );
 
-  const teamSummary = summarizeIntervals(windowIntervals);
-  const previousTeamSummary = summarizeIntervals(prevWindowIntervals);
+  const applyWorkingHours = !isSubDayHorizon && input.schedule?.scope === "working_hours";
+  const windowIntervals = applyWorkingHours
+    ? partitionIntervalsByWorkSchedule(rawWindowIntervals, input.schedule).withinShift
+    : rawWindowIntervals;
+  const prevWindowIntervals = applyWorkingHours
+    ? partitionIntervalsByWorkSchedule(rawPrevWindowIntervals, input.schedule).withinShift
+    : rawPrevWindowIntervals;
+
+  const teamSummary = summarizeIntervals(windowIntervals, { timezone: tz, scope: "all_24h" });
+  const previousTeamSummary = summarizeIntervals(prevWindowIntervals, {
+    timezone: tz,
+    scope: "all_24h",
+  });
   const trackedDelta = computePeriodDelta(
     teamSummary.totalTrackedSec,
     previousTeamSummary.totalTrackedSec
@@ -600,7 +626,7 @@ export function buildWorkspaceAiDigest(
     const empIntervals = (intervalsByEmp.get(m.id) ?? []).sort(
       (a, b) => a.startedAt - b.startedAt
     );
-    const empSummary = summarizeIntervals(empIntervals);
+    const empSummary = summarizeIntervals(empIntervals, { timezone: tz, scope: "all_24h" });
     const peer = peerMap.get(m.id);
     const alert = alertMap.get(m.id);
 
@@ -672,7 +698,7 @@ export function buildWorkspaceAiDigest(
       const cat = classifyPhaseCategory(iv);
       const lbl = iv.state === "idle" ? "Idle / Away" : cleanWorkItemLabel(iv);
       const proj = iv.projectId ? (projectMap.get(iv.projectId)?.name ?? null) : null;
-      const dIso = formatLocalDateIso(iv.startedAt);
+      const dIso = formatLocalDateIso(iv.startedAt, tz);
       const ivEnd = iv.startedAt + iv.durationSec;
       const prev = mergedPhases[mergedPhases.length - 1];
 
@@ -707,8 +733,8 @@ export function buildWorkspaceAiDigest(
       const dur = Math.max(0, p.endSec - p.startSec);
       return {
         dateIso: p.dateIso,
-        startHm: formatHm(p.startSec),
-        endHm: formatHm(p.endSec),
+        startHm: formatHm(p.startSec, tz),
+        endHm: formatHm(p.endSec, tz),
         durationSec: dur,
         formattedDuration: formatShortHm(dur),
         category: p.category,
@@ -743,8 +769,8 @@ export function buildWorkspaceAiDigest(
       unproductiveSec: empSummary.unproductiveSec,
       productivityPct: empSummary.productivityPct,
       activeInputPct: empSummary.activeInputPct,
-      clockIn: firstTs ? formatHm(firstTs) : "--:--",
-      clockOut: lastTs ? formatHm(lastTs) : "--:--",
+      clockIn: firstTs ? formatHm(firstTs, tz) : "--:--",
+      clockOut: lastTs ? formatHm(lastTs, tz) : "--:--",
       activeDaysCount: empSummary.activeDaysCount,
       riskLevel: alert?.risk ?? "none",
       whatTheyDid,
@@ -794,7 +820,7 @@ export function buildWorkspaceAiDigest(
         .slice(0, 5),
     }));
 
-  const dailyTrend = buildDailyBreakdown(windowIntervals);
+  const dailyTrend = buildDailyBreakdown(windowIntervals, { timezone: tz, scope: "all_24h" });
 
   const pendingManualClaims: PendingClaimAiDigest[] = (input.manualRequests ?? [])
     .filter((r) => r.status === "pending" && memberIds.has(r.employeeId))

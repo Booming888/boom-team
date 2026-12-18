@@ -47,6 +47,7 @@ pub fn hid_idle_seconds() -> u64 {
 
     #[cfg(target_os = "linux")]
     {
+        use x11rb::connection::Connection;
         if let Ok((conn, screen_num)) = x11rb::connect(None) {
             if let Ok(screen) = conn.setup().roots.get(screen_num).ok_or(()) {
                 if let Ok(cookie) = x11rb::protocol::screensaver::query_info(&conn, screen.root) {

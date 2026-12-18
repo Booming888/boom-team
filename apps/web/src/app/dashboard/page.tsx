@@ -50,7 +50,11 @@ import {
   exportTimesheetJson,
   findUnclassifiedItems,
   formatHms,
+  formatLocalDateIso,
+  formatShortHm,
+  getTimeZoneOffsetLabel,
   isInDateRange,
+  partitionIntervalsByWorkSchedule,
   safePct,
   summarizeIntervals,
 } from "@/lib/db";
@@ -93,6 +97,10 @@ export default function DashboardPage() {
     compareEnabled,
     previousDateRange,
     selectedEmployeeId,
+    calcScope,
+    workSchedule,
+    effectiveTimeZone,
+    scheduledShiftHours,
     simulatorActive,
     openAiSummaryChat,
     refreshVault,
@@ -233,9 +241,11 @@ export default function DashboardPage() {
   const filteredIntervals = useMemo(
     () =>
       intervals.filter(
-        (iv) => visibleIds.has(iv.employeeId) && isInDateRange(iv.startedAt, dateFrom, dateTo)
+        (iv) =>
+          visibleIds.has(iv.employeeId) &&
+          isInDateRange(iv.startedAt, dateFrom, dateTo, workSchedule.timezone)
       ),
-    [intervals, visibleIds, dateFrom, dateTo]
+    [intervals, visibleIds, dateFrom, dateTo, workSchedule.timezone]
   );
 
   const prevIntervals = useMemo(() => {
@@ -243,12 +253,16 @@ export default function DashboardPage() {
     return intervals.filter(
       (iv) =>
         visibleIds.has(iv.employeeId) &&
-        isInDateRange(iv.startedAt, previousDateRange.from, previousDateRange.to)
+        isInDateRange(
+          iv.startedAt,
+          previousDateRange.from,
+          previousDateRange.to,
+          workSchedule.timezone
+        )
     );
-  }, [compareEnabled, previousDateRange, intervals, visibleIds]);
+  }, [compareEnabled, previousDateRange, intervals, visibleIds, workSchedule.timezone]);
 
-  const nowDt = new Date();
-  const todayIsoStr = `${nowDt.getFullYear()}-${String(nowDt.getMonth() + 1).padStart(2, "0")}-${String(nowDt.getDate()).padStart(2, "0")}`;
+  const todayIsoStr = formatLocalDateIso(Math.floor(Date.now() / 1000), workSchedule.timezone);
   const viewingToday = dateFrom === todayIsoStr && dateTo === todayIsoStr;
   const peerMap = useMemo(() => new Map(livePeers.map((p) => [p.employeeId, p])), [livePeers]);
 
@@ -256,10 +270,22 @@ export default function DashboardPage() {
   const inMeeting = visibleMembers.filter((m) => peerMap.get(m.id)?.state === "meeting").length;
   const idleNow = visibleMembers.filter((m) => peerMap.get(m.id)?.state === "idle").length;
 
-  const summary = useMemo(() => summarizeIntervals(filteredIntervals), [filteredIntervals]);
+  const afterHoursSec = useMemo(
+    () =>
+      partitionIntervalsByWorkSchedule(filteredIntervals, workSchedule).outsideShift.reduce(
+        (acc, iv) => acc + iv.durationSec,
+        0
+      ),
+    [filteredIntervals, workSchedule]
+  );
+
+  const summary = useMemo(
+    () => summarizeIntervals(filteredIntervals, workSchedule),
+    [filteredIntervals, workSchedule]
+  );
   const prevSummary = useMemo(
-    () => (compareEnabled ? summarizeIntervals(prevIntervals) : null),
-    [compareEnabled, prevIntervals]
+    () => (compareEnabled ? summarizeIntervals(prevIntervals, workSchedule) : null),
+    [compareEnabled, prevIntervals, workSchedule]
   );
 
   const prodPctDelta = prevSummary
@@ -278,8 +304,8 @@ export default function DashboardPage() {
   const teamProductivePct = summary.productivityPct;
 
   const alerts = useMemo(
-    () => computeProcrastinationAlerts(visibleMembers, filteredIntervals),
-    [visibleMembers, filteredIntervals]
+    () => computeProcrastinationAlerts(visibleMembers, filteredIntervals, workSchedule),
+    [visibleMembers, filteredIntervals, workSchedule]
   );
   const unclassifiedItems = useMemo(
     () => findUnclassifiedItems(filteredIntervals, appRules),
@@ -298,7 +324,7 @@ export default function DashboardPage() {
     const shotsByEmp = new Map<string, ScreenshotMeta[]>();
     for (const s of screenshots) {
       if (!visibleIds.has(s.employeeId)) continue;
-      if (!isInDateRange(s.capturedAt, dateFrom, dateTo)) continue;
+      if (!isInDateRange(s.capturedAt, dateFrom, dateTo, workSchedule.timezone)) continue;
       const arr = shotsByEmp.get(s.employeeId) ?? [];
       arr.push(s);
       shotsByEmp.set(s.employeeId, arr);
@@ -315,12 +341,13 @@ export default function DashboardPage() {
             ? "pending_setup"
             : "offline";
       const empRangeIntervals = filteredIntervals.filter((iv) => iv.employeeId === m.id);
-      const empSummary = summarizeIntervals(empRangeIntervals);
+      const empSummary = summarizeIntervals(empRangeIntervals, workSchedule);
       const holisticSnapshot = buildEmployeeHolisticSnapshot(
         intervalsByEmp.get(m.id) ?? [],
         dateTo,
         dateFrom,
-        dateTo
+        dateTo,
+        workSchedule
       );
       const empShots = (shotsByEmp.get(m.id) ?? []).sort((a, b) => b.capturedAt - a.capturedAt);
       const latestScreenshot = empShots[0] ?? null;
@@ -389,6 +416,7 @@ export default function DashboardPage() {
     statusFilter,
     sortCol,
     sortDir,
+    workSchedule,
   ]);
 
   function toggleSort(col: SortCol) {
@@ -404,7 +432,8 @@ export default function DashboardPage() {
     const rangeLabel = dateFrom === dateTo ? dateTo : `${dateFrom}_to_${dateTo}`;
     const tsRows = buildTimesheetRows(
       rosterRows.map((r) => r.member),
-      filteredIntervals
+      filteredIntervals,
+      workSchedule
     );
     const content =
       format === "csv"
@@ -464,6 +493,29 @@ export default function DashboardPage() {
                       "同時適配電腦與手機螢幕，掌握全員即時工作、會議、分心預警與連線狀態。"
                     )}
               </p>
+              <div className="flex items-center gap-2 flex-wrap mt-1.5">
+                <Link
+                  href="/settings"
+                  data-testid="dashboard-schedule-pill"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#F7F7F5] border border-[#EAEAEA] text-[11px] font-mono font-semibold text-zinc-700 hover:border-[#FF4D00] transition-colors tabular-nums"
+                >
+                  <Globe className="w-3 h-3 text-[#FF4D00]" />
+                  <span>
+                    {effectiveTimeZone} ({getTimeZoneOffsetLabel(effectiveTimeZone)})
+                  </span>
+                  <span>·</span>
+                  <span className="text-[#FF4D00] font-bold">
+                    {calcScope === "working_hours"
+                      ? `${tx("Shift", "工作时段", "工作時段")} ${workSchedule.workStart}–${workSchedule.workEnd}`
+                      : tx("24h Full Calc", "24h 全天统计", "24h 全天統計")}
+                  </span>
+                  {afterHoursSec > 60 && (
+                    <span className="text-zinc-500">
+                      · +{formatShortHm(afterHoursSec)} {tx("after-hours", "班外加班", "班外加班")}
+                    </span>
+                  )}
+                </Link>
+              </div>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               <button
@@ -862,7 +914,8 @@ export default function DashboardPage() {
                     <TeamComparisonChart
                       members={visibleMembers}
                       intervals={filteredIntervals}
-                      targetHours={singleDayView ? 8 : 0}
+                      targetHours={singleDayView ? scheduledShiftHours : 0}
+                      schedule={workSchedule}
                     />
 
                     <div className="h-3.5 w-full rounded-full bg-zinc-100 overflow-hidden flex">

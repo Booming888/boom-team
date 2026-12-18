@@ -9,7 +9,7 @@
  *   or parameterized templates to `DYNAMIC_PHRASE_RULES`.
  */
 
-export const LOCALE_CATALOG_VERSION = "2.0.0";
+export const LOCALE_CATALOG_VERSION = "2.1.0";
 export const LOCALE_UPDATED_AT = "2026-12-18";
 
 export type CoreThreeLang = "en" | "zh-CN" | "zh-TW";
@@ -370,6 +370,71 @@ export const GLOBAL_PHRASE_CATALOG: Readonly<Record<string, GlobalFiveTuple>> = 
     "อธิบายวิธีคำนวณทุกตัวชี้วัด การแจ้งเตือน และกราฟอย่างชัดเจน",
     "Giải thích chi tiết cách hoạt động của mọi chỉ số, cảnh báo và biểu đồ",
   ],
+
+  // Company Timezone & Dual-Point Working Hours Schedule
+  "Company Timezone & Working Hours Window": [
+    "Zona horaria de la empresa y horario laboral",
+    "Fuseau horaire de l'entreprise et horaires de travail",
+    "会社のタイムゾーンと標準勤務時間帯",
+    "เขตเวลาบริษัทและช่วงเวลาทำงานมาตรฐาน",
+    "Múi giờ công ty & Khung giờ làm việc",
+  ],
+  "Company Timezone": [
+    "Zona horaria de la empresa",
+    "Fuseau horaire de l'entreprise",
+    "会社のタイムゾーン",
+    "เขตเวลาบริษัท",
+    "Múi giờ công ty",
+  ],
+  "Detect Local": [
+    "Detectar hora local",
+    "Détecter le fuseau local",
+    "現在地のタイムゾーンを検出",
+    "ตรวจจับเขตเวลาปัจจุบัน",
+    "Tự nhận diện múi giờ",
+  ],
+  "Drag Start & End Handles to Set Working Hours": [
+    "Arrastra los puntos de inicio y fin para fijar el horario laboral",
+    "Faites glisser les poignées de début et de fin pour définir les heures de travail",
+    "左右のハンドルをドラッグして勤務時間帯を設定",
+    "ลากปุ่มเริ่มต้นและสิ้นสุดเพื่อกำหนดเวลาทำงาน",
+    "Kéo hai điểm đầu & cuối để đặt giờ làm việc",
+  ],
+  "24-hour tracking stays active continuously; drag either point or slide the orange bar.": [
+    "El seguimiento de 24 horas sigue activo; arrastra cualquier punto o desliza la barra naranja.",
+    "Le suivi 24h/24 reste actif en continu ; glissez un point ou déplacez la barre orange.",
+    "24時間連続記録を維持したまま、両端の点またはオレンジのバーをドラッグして調整できます。",
+    "ระบบยังคงบันทึกต่อเนื่องตลอด 24 ชั่วโมง ลากจุดซ้าย-ขวาหรือเลื่อนแถบสีส้มเพื่อปรับกะงาน",
+    "Hệ thống vẫn ghi nhận liên tục 24 giờ; kéo hai nút hoặc trượt thanh màu cam để chỉnh ca làm.",
+  ],
+  "Start": ["Inicio", "Début", "開始", "เริ่มงาน", "Bắt đầu"],
+  "End": ["Fin", "Fin", "終了", "เลิกงาน", "Kết thúc"],
+  "Workdays:": ["Días laborales:", "Jours ouvrés :", "稼働曜日:", "วันทำงาน:", "Ngày làm việc:"],
+  "Mon": ["Lun", "Lun", "月", "จ.", "T2"],
+  "Tue": ["Mar", "Mar", "火", "อ.", "T3"],
+  "Wed": ["Mié", "Mer", "水", "พ.", "T4"],
+  "Thu": ["Jue", "Jeu", "木", "พฤ.", "T5"],
+  "Fri": ["Vie", "Ven", "金", "ศ.", "T6"],
+  "Sat": ["Sáb", "Sam", "土", "ส.", "T7"],
+  "Sun": ["Dom", "Dim", "日", "อา.", "CN"],
+  "Scope productivity & alerts to working hours (24h timeline kept)": [
+    "Ajustar productividad y alertas al horario laboral (se conserva línea de 24h)",
+    "Calculer productivité et alertes sur les heures ouvrées (chronologie 24h conservée)",
+    "生産性・アラート計算を勤務時間帯に適用（24時間タイムラインは保持）",
+    "คำนวณประสิทธิภาพและการแจ้งเตือนตามเวลาทำงาน (ยังคงแสดงไทม์ไลน์ 24 ชม.)",
+    "Tính năng suất & cảnh báo theo giờ làm việc (vẫn giữ dòng thời gian 24h)",
+  ],
+  "Desktop Agent & Working Hours Policy": [
+    "Zona horaria, horario laboral y políticas del agente",
+    "Fuseau horaire, horaires ouvrés et politique de l'agent",
+    "タイムゾーン・標準勤務時間・追跡ポリシー",
+    "เขตเวลา เวลาทำงาน และนโยบายแอปติดตาม",
+    "Múi giờ, Giờ làm việc & Chính sách theo dõi",
+  ],
+  "24h All": ["24h Completo", "24h Complet", "24時間全体", "เต็ม 24 ชม.", "Toàn bộ 24h"],
+  "Shift": ["Horario", "Horaire", "勤務帯", "กะงาน", "Ca làm"],
+  "24h Full Calc": ["Cálculo 24h", "Calcul 24h", "24時間集計", "คำนวณ 24 ชม.", "Tính đủ 24h"],
+  "after-hours": ["fuera de turno", "hors horaire", "時間外", "นอกเวลา", "ngoài giờ"],
 };
 
 interface DynamicPhraseRule {

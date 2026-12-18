@@ -1,8 +1,24 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { AiSummaryHorizon, OrgMember, PeerPresence } from "@pulselite/protocol";
-import { db, getPreviousDateRange, scopedMembersForViewer, WorkspaceSession } from "./db";
+import {
+  AiSummaryHorizon,
+  OrgMember,
+  PeerPresence,
+  WorkingHoursCalcScope,
+  WorkScheduleOptions,
+} from "@pulselite/protocol";
+import {
+  computeScheduledShiftHours,
+  db,
+  detectLocalTimeZone,
+  formatLocalDateIso,
+  getPreviousDateRange,
+  offsetCalendarDateIso,
+  resolveEffectiveTimeZone,
+  scopedMembersForViewer,
+  WorkspaceSession,
+} from "./db";
 import {
   buildDemoSandbox,
   DemoSandboxData,
@@ -43,6 +59,10 @@ interface WorkspaceContextValue {
   compareEnabled: boolean;
   previousDateRange: { from: string; to: string; daySpan: number } | null;
   selectedEmployeeId: string;
+  calcScope: WorkingHoursCalcScope;
+  workSchedule: WorkScheduleOptions;
+  effectiveTimeZone: string;
+  scheduledShiftHours: number;
   sidebarCollapsed: boolean;
   commandPaletteOpen: boolean;
   aiChatOpen: boolean;
@@ -52,6 +72,7 @@ interface WorkspaceContextValue {
   setDateRange: (from: string, to: string) => void;
   setCompareEnabled: (v: boolean) => void;
   setSelectedEmployeeId: (id: string) => void;
+  setCalcScope: (scope: WorkingHoursCalcScope) => void;
   toggleSidebarCollapsed: () => void;
   setCommandPaletteOpen: (v: boolean) => void;
   setAiChatOpen: (v: boolean) => void;
@@ -68,14 +89,16 @@ interface WorkspaceContextValue {
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
-function offsetDateIso(daysDelta: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + daysDelta);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+function todayIsoInTz(tz?: string | null): string {
+  return formatLocalDateIso(Math.floor(Date.now() / 1000), tz);
+}
+
+function offsetDateIsoInTz(daysDelta: number, tz?: string | null): string {
+  return offsetCalendarDateIso(todayIsoInTz(tz), daysDelta);
 }
 
 function todayIso(): string {
-  return offsetDateIso(0);
+  return todayIsoInTz(null);
 }
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
@@ -95,6 +118,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [datePreset, setDatePresetState] = useState<DatePreset>("today");
   const [compareEnabled, setCompareEnabled] = useState<boolean>(false);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>("ALL");
+  const [calcScopeOverride, setCalcScopeOverride] = useState<WorkingHoursCalcScope | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
   const [aiChatOpen, setAiChatOpen] = useState<boolean>(false);
@@ -122,12 +146,20 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setVaultVersion((v) => v + 1);
   }, []);
 
-  const setSelectedDate = useCallback((d: string) => {
-    setSelectedDateState(d);
-    setDateFrom(d);
-    setDateTo(d);
-    setDatePresetState(d === todayIso() ? "today" : "custom");
-  }, []);
+  const activePolicyTz = useMemo(() => {
+    const sess = simulatorActive ? null : realSession;
+    return resolveEffectiveTimeZone(sess?.policy?.timezone);
+  }, [simulatorActive, realSession]);
+
+  const setSelectedDate = useCallback(
+    (d: string) => {
+      setSelectedDateState(d);
+      setDateFrom(d);
+      setDateTo(d);
+      setDatePresetState(d === todayIsoInTz(activePolicyTz) ? "today" : "custom");
+    },
+    [activePolicyTz]
+  );
 
   const setDateRange = useCallback((from: string, to: string) => {
     setDateFrom(from);
@@ -136,23 +168,45 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setDatePresetState("custom");
   }, []);
 
-  const setDatePreset = useCallback((p: DatePreset) => {
-    setDatePresetState(p);
-    const tod = todayIso();
-    if (p === "today") {
+  const setDatePreset = useCallback(
+    (p: DatePreset) => {
+      setDatePresetState(p);
+      const tod = todayIsoInTz(activePolicyTz);
+      if (p === "today") {
+        setDateFrom(tod);
+        setDateTo(tod);
+        setSelectedDateState(tod);
+      } else if (p === "week") {
+        setDateFrom(offsetDateIsoInTz(-6, activePolicyTz));
+        setDateTo(tod);
+        setSelectedDateState(tod);
+      } else if (p === "month") {
+        setDateFrom(offsetDateIsoInTz(-29, activePolicyTz));
+        setDateTo(tod);
+        setSelectedDateState(tod);
+      }
+    },
+    [activePolicyTz]
+  );
+
+  // Keep preset date range aligned when company timezone loads or changes
+  useEffect(() => {
+    if (datePreset === "custom") return;
+    const tod = todayIsoInTz(activePolicyTz);
+    if (datePreset === "today") {
       setDateFrom(tod);
       setDateTo(tod);
       setSelectedDateState(tod);
-    } else if (p === "week") {
-      setDateFrom(offsetDateIso(-6));
+    } else if (datePreset === "week") {
+      setDateFrom(offsetDateIsoInTz(-6, activePolicyTz));
       setDateTo(tod);
       setSelectedDateState(tod);
-    } else if (p === "month") {
-      setDateFrom(offsetDateIso(-29));
+    } else if (datePreset === "month") {
+      setDateFrom(offsetDateIsoInTz(-29, activePolicyTz));
       setDateTo(tod);
       setSelectedDateState(tod);
     }
-  }, []);
+  }, [activePolicyTz, datePreset]);
 
   const toggleSidebarCollapsed = useCallback(() => {
     setSidebarCollapsed((prev) => {
@@ -356,6 +410,49 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [dateFrom, dateTo]
   );
 
+  const policyApplyWorkingHours = activeSession?.policy?.applyWorkingHoursToCalculations ?? true;
+  useEffect(() => {
+    setCalcScopeOverride(null);
+  }, [policyApplyWorkingHours, activeSession?.orgId]);
+
+  const calcScope: WorkingHoursCalcScope =
+    calcScopeOverride ?? (policyApplyWorkingHours ? "working_hours" : "all_24h");
+
+  const setCalcScope = useCallback((scope: WorkingHoursCalcScope) => {
+    setCalcScopeOverride(scope);
+  }, []);
+
+  const resolvedTz = useMemo(
+    () => resolveEffectiveTimeZone(activeSession?.policy?.timezone),
+    [activeSession?.policy?.timezone]
+  );
+  const effectiveTimeZone = useMemo(
+    () => resolvedTz || detectLocalTimeZone(),
+    [resolvedTz]
+  );
+
+  const workSchedule = useMemo<WorkScheduleOptions>(
+    () => ({
+      timezone: resolvedTz,
+      workStart: activeSession?.policy?.workStart || "09:00",
+      workEnd: activeSession?.policy?.workEnd || "18:00",
+      workDays: activeSession?.policy?.workDays ?? [1, 2, 3, 4, 5],
+      scope: calcScope,
+    }),
+    [
+      resolvedTz,
+      activeSession?.policy?.workStart,
+      activeSession?.policy?.workEnd,
+      activeSession?.policy?.workDays,
+      calcScope,
+    ]
+  );
+
+  const scheduledShiftHours = useMemo(
+    () => computeScheduledShiftHours(workSchedule.workStart, workSchedule.workEnd),
+    [workSchedule.workStart, workSchedule.workEnd]
+  );
+
   return (
     <WorkspaceContext.Provider
       value={{
@@ -376,6 +473,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         compareEnabled,
         previousDateRange,
         selectedEmployeeId,
+        calcScope,
+        workSchedule,
+        effectiveTimeZone,
+        scheduledShiftHours,
         sidebarCollapsed,
         commandPaletteOpen,
         aiChatOpen,
@@ -385,6 +486,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         setDateRange,
         setCompareEnabled,
         setSelectedEmployeeId,
+        setCalcScope,
         toggleSidebarCollapsed,
         setCommandPaletteOpen,
         setAiChatOpen,
