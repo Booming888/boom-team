@@ -31,6 +31,7 @@ import { OrgMember, ScreenshotMeta } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { AddEmployeeModal } from "@/components/AddEmployeeModal";
+import { AiExternalShareBar } from "@/components/AiExternalShareBar";
 import {
   CardLiveState,
   CardPropertiesConfig,
@@ -53,6 +54,7 @@ const TeamComparisonChart = dynamic(
   }
 );
 import {
+  buildAiWorkflowAnalysisPrompt,
   buildEmployeeHolisticSnapshot,
   buildTimesheetRows,
   compareSemver,
@@ -111,7 +113,7 @@ interface CachedDashboardKpis {
 
 export default function DashboardPage() {
   const router = useRouter();
-  const { tx } = useI18n();
+  const { tx, lang } = useI18n();
   const { pushToast } = useToast();
   const {
     session,
@@ -138,6 +140,7 @@ export default function DashboardPage() {
     screenshotsByEmployee,
     appRules,
     projects,
+    tasks,
     watermarks: watermarkList,
   } = useTelemetryData();
 
@@ -310,13 +313,49 @@ export default function DashboardPage() {
   const inMeeting = visibleMembers.filter((m) => peerMap.get(m.id)?.state === "meeting").length;
   const idleNow = visibleMembers.filter((m) => peerMap.get(m.id)?.state === "idle").length;
 
-  const afterHoursSec = useMemo(
-    () =>
-      partitionIntervalsByWorkSchedule(filteredIntervals, workSchedule).outsideShift.reduce(
-        (acc, iv) => acc + iv.durationSec,
-        0
-      ),
+  const partitionedSchedule = useMemo(
+    () => partitionIntervalsByWorkSchedule(filteredIntervals, workSchedule),
     [filteredIntervals, workSchedule]
+  );
+  const afterHoursSec = useMemo(
+    () => partitionedSchedule.outsideShift.reduce((acc, iv) => acc + iv.durationSec, 0),
+    [partitionedSchedule]
+  );
+  const duringBreakSec = useMemo(
+    () => partitionedSchedule.duringBreak.reduce((acc, iv) => acc + iv.durationSec, 0),
+    [partitionedSchedule]
+  );
+
+  const buildTeamAiWorkflowScript = useCallback(
+    () =>
+      buildAiWorkflowAnalysisPrompt({
+        lang,
+        orgName: session?.orgName || "BOOM TEAM Workspace",
+        dateFrom,
+        dateTo,
+        schedule: workSchedule,
+        members: visibleMembers,
+        teams: session?.teams,
+        intervals: filteredIntervals,
+        projects,
+        tasks,
+        appRules,
+        targetEmployeeId: selectedEmployeeId,
+      }),
+    [
+      lang,
+      session?.orgName,
+      session?.teams,
+      dateFrom,
+      dateTo,
+      workSchedule,
+      visibleMembers,
+      filteredIntervals,
+      projects,
+      tasks,
+      appRules,
+      selectedEmployeeId,
+    ]
   );
 
   const summary = useMemo(
@@ -659,9 +698,18 @@ export default function DashboardPage() {
                   <span>·</span>
                   <span className="text-[#FF4D00] font-bold">
                     {calcScope === "working_hours"
-                      ? `${tx("Shift", "工作时段", "工作時段")} ${workSchedule.workStart}–${workSchedule.workEnd}`
-                      : tx("24h Full Calc", "24h 全天统计", "24h 全天統計")}
+                      ? `${tx("Shift", "工作时段", "工作時段")} ${workSchedule.workStart}–${workSchedule.workEnd}${
+                          workSchedule.breakEnabled
+                            ? ` · ☕ ${workSchedule.breakStart}–${workSchedule.breakEnd}`
+                            : ""
+                        }`
+                      : tx("24h Flexible Mode", "24h 全天弹性统计", "24h 全天彈性統計")}
                   </span>
+                  {duringBreakSec > 60 && calcScope === "working_hours" && (
+                    <span className="text-amber-700 dark:text-amber-400">
+                      · {formatShortHm(duringBreakSec)} {tx("break excluded", "午休已豁免", "午休已豁免")}
+                    </span>
+                  )}
                   {afterHoursSec > 60 && (
                     <span className="text-zinc-500">
                       · +{formatShortHm(afterHoursSec)} {tx("after-hours", "班外加班", "班外加班")}
@@ -771,14 +819,25 @@ export default function DashboardPage() {
               </button>
               <button
                 type="button"
+                data-testid="dash-ai-feedback-btn"
+                onClick={() => openAiSummaryChat({ tab: "feedback", autoSend: false })}
+                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#F8F9FC] border border-[#E5E7EB] text-xs font-bold text-[#09090B] hover:border-[#FF4D00] transition-colors"
+              >
+                {tx("💡 Feature Request", "💡 提功能建议", "💡 提功能建議")}
+              </button>
+              <button
+                type="button"
                 data-testid="dash-ai-open-chat-btn"
-                onClick={() => openAiSummaryChat({ autoSend: false })}
+                onClick={() => openAiSummaryChat({ tab: "feed", autoSend: false })}
                 className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#09090B] text-white text-xs font-bold hover:bg-zinc-800 transition-colors"
               >
                 {tx("Open Feed →", "查看通知框 →", "查看通知框 →")}
               </button>
             </div>
           </div>
+
+          {/* 1-Click AI Workflow, Daily Routine, Repetitive-Task & Strategic Effectiveness Share Bar */}
+          <AiExternalShareBar buildPrompt={buildTeamAiWorkflowScript} />
 
           {/* Layout Customizer Panel */}
           {layoutOpen && (
@@ -1365,7 +1424,7 @@ export default function DashboardPage() {
                   ) : rosterView === "cards" ? (
                     <div
                       data-testid="roster-cards-grid"
-                      className={`p-4 sm:p-5 bg-[#F8F9FC]/70 grid grid-cols-1 gap-4 sm:gap-5 ${
+                      className={`p-4 sm:p-5 bg-[#F4F4F1] dark:bg-[#121212] grid grid-cols-1 gap-4 sm:gap-5 ${
                         cardDensity === "wide"
                           ? "xl:grid-cols-2"
                           : "md:grid-cols-2 xl:grid-cols-3"
@@ -1630,6 +1689,9 @@ export default function DashboardPage() {
         timeZone={workSchedule.timezone}
         workStart={workSchedule.workStart}
         workEnd={workSchedule.workEnd}
+        breakEnabled={Boolean(workSchedule.breakEnabled)}
+        breakStart={workSchedule.breakStart}
+        breakEnd={workSchedule.breakEnd}
         onClose={() => setQuickPeekEmpId(null)}
         onPrev={handleQuickPeekPrev}
         onNext={handleQuickPeekNext}

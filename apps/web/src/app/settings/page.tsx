@@ -12,9 +12,16 @@ import {
   Shield,
   Sliders,
   Sparkles,
+  Trash2,
   Upload,
 } from "lucide-react";
-import { AppRule, OrgMember, ProductivityScore, Role } from "@pulselite/protocol";
+import {
+  AppRule,
+  DEFAULT_APP_CATALOG,
+  OrgMember,
+  ProductivityScore,
+  Role,
+} from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
 import { HelpTip } from "@/components/HelpTip";
@@ -30,9 +37,14 @@ import {
   findUnclassifiedItems,
   formatHms,
   hashAgentLockPassword,
+  isCustomOrModifiedAppRule,
   matchAppRule,
+  normalizeAppRulePattern,
   normalizeTrackingPolicy,
+  readOwnerCustomRulesJournal,
   reclassifyAllStoredIntervals,
+  recordOwnerCustomRulesBatch,
+  recordOwnerDeletedRule,
   UnclassifiedItem,
 } from "@/lib/db";
 import {
@@ -56,7 +68,7 @@ import { useWorkspace } from "@/lib/workspaceContext";
 type SettingsTab = "rules" | "policy" | "backup" | "roles";
 
 export default function SettingsPage() {
-  const { tx } = useI18n();
+  const { tx, lang, currentLangMeta } = useI18n();
   const { pushToast } = useToast();
   const {
     session,
@@ -84,6 +96,9 @@ export default function SettingsPage() {
     workEnd: "18:00",
     workDays: [1, 2, 3, 4, 5],
     applyWorkingHoursToCalculations: true,
+    breakEnabled: false,
+    breakStart: "12:00",
+    breakEnd: "13:00",
   }));
 
   // Custom Rule Creator
@@ -118,6 +133,9 @@ export default function SettingsPage() {
             : [1, 2, 3, 4, 5],
         applyWorkingHoursToCalculations:
           session.policy.applyWorkingHoursToCalculations ?? true,
+        breakEnabled: Boolean(session.policy.breakEnabled),
+        breakStart: session.policy.breakStart || "12:00",
+        breakEnd: session.policy.breakEnd || "13:00",
       });
     }
     const d = getDriveByosConfig();
@@ -128,18 +146,21 @@ export default function SettingsPage() {
     }
   }, [session]);
 
-  // Reconcile durable remote policy (incl. lock flag) after refresh / navigation
+  // Reconcile durable remote policy & push any pending local custom rules first so owner labels never revert
   useEffect(() => {
     if (simulatorActive || !session?.token || session.token === "sim-jwt-token") return;
     let cancelled = false;
     void (async () => {
+      if (session.orgId && readOwnerCustomRulesJournal(session.orgId).hasPendingCloudSync) {
+        await pushCurrentVaultConfigToRemote();
+      }
       const remote = await pullRemoteOrgConfig();
       if (!cancelled && remote) await refreshVault();
     })();
     return () => {
       cancelled = true;
     };
-  }, [simulatorActive, session?.orgId, session?.token]);
+  }, [simulatorActive, session?.orgId, session?.token, refreshVault]);
 
   const lockPasswordActive = Boolean(
     (session?.policy?.hasAgentLockPassword || session?.policy?.agentLockPasswordHash) &&
@@ -178,9 +199,19 @@ export default function SettingsPage() {
       await db.sessions.update("active", { rulesVersion: nextVer });
     }
     const reclass = await reclassifyAllStoredIntervals(updatedRules);
-    await pushCurrentVaultConfigToRemote();
+    const pushRes = await pushCurrentVaultConfigToRemote();
     await refreshVault();
-    const msg = `${actionLabel} (Rules v${nextVer} · Reclassified ${reclass.updatedCount} intervals automatically).`;
+    if (!pushRes.ok) {
+      const warnMsg = tx(
+        `${actionLabel} — saved in durable local rule vault (Rules v${nextVer}) and will auto-sync to cloud when online.`,
+        `${actionLabel} — 已永久锁定在本地规则保护库 (Rules v${nextVer})，网络恢复后将自动同步至云端，版本更新不会丢失。`,
+        `${actionLabel} — 已永久鎖定於本地規則保護庫 (Rules v${nextVer})，網路恢復後將自動同步至雲端，版本更新不會遺失。`
+      );
+      setStatusMsg(warnMsg);
+      pushToast(warnMsg, "warning");
+      return;
+    }
+    const msg = `${actionLabel} (Rules v${nextVer} · Reclassified ${reclass.updatedCount} intervals & synced to cloud).`;
     setStatusMsg(msg);
     pushToast(msg, "success");
   }
@@ -216,6 +247,9 @@ export default function SettingsPage() {
       workEnd: scheduleVal.workEnd,
       workDays: scheduleVal.workDays,
       applyWorkingHoursToCalculations: scheduleVal.applyWorkingHoursToCalculations,
+      breakEnabled: Boolean(scheduleVal.breakEnabled),
+      breakStart: scheduleVal.breakStart || "12:00",
+      breakEnd: scheduleVal.breakEnd || "13:00",
       agentLockPasswordHash: nextLockHash,
       hasAgentLockPassword: Boolean(nextLockHash),
     });
@@ -291,13 +325,16 @@ export default function SettingsPage() {
     const nextList = appRules.map((r) => (r.pattern === rule.pattern ? next : r));
     if (!simulatorActive) {
       await db.appRules.put(next);
+      if (session?.orgId) {
+        recordOwnerCustomRulesBatch(session.orgId, [next]);
+      }
     }
     await bumpRulesVersionAndSync(nextList, `Updated "${rule.pattern}"`);
   }
 
   async function addCustomRule(e: React.FormEvent) {
     e.preventDefault();
-    const pat = newPattern.trim().toLowerCase();
+    const pat = normalizeAppRulePattern(newPattern);
     const disp = newDisplay.trim() || pat;
     const cat = newCat.trim() || "Custom";
     if (!pat) return;
@@ -310,11 +347,26 @@ export default function SettingsPage() {
     };
     if (!simulatorActive) {
       await db.appRules.put(rule);
+      if (session?.orgId) {
+        recordOwnerCustomRulesBatch(session.orgId, [rule]);
+      }
     }
     const nextList = [rule, ...appRules.filter((r) => r.pattern.toLowerCase() !== pat)];
     setNewPattern("");
     setNewDisplay("");
-    await bumpRulesVersionAndSync(nextList, `Added rule "${pat}"`);
+    await bumpRulesVersionAndSync(nextList, `Saved rule "${pat}"`);
+  }
+
+  async function deleteCustomRule(rule: AppRule) {
+    const key = rule.pattern.toLowerCase();
+    const nextList = appRules.filter((r) => r.pattern.toLowerCase() !== key);
+    if (!simulatorActive) {
+      await db.appRules.delete(rule.pattern);
+      if (session?.orgId) {
+        recordOwnerDeletedRule(session.orgId, rule.pattern);
+      }
+    }
+    await bumpRulesVersionAndSync(nextList, `Removed custom rule "${rule.pattern}"`);
   }
 
   function prefillFromUnclassified(item: UnclassifiedItem) {
@@ -328,15 +380,21 @@ export default function SettingsPage() {
     const listText = items
       .map((u) => `- ${u.identifier} (${u.kind}, logged ${formatHms(u.totalSec)})`)
       .join("\n");
+    const langDirective =
+      lang === "zh-CN"
+        ? "请将 displayName 和 category 字段使用简体中文命名，但只输出合法的 JSON 数组（不要包裹 Markdown 代码块）："
+        : lang === "zh-TW"
+          ? "請將 displayName 與 category 欄位使用繁體中文命名，但只輸出合法的 JSON 陣列（不要包裹 Markdown 程式碼區塊）："
+          : `Name "displayName" and "category" in ${currentLangMeta.nativeName}, and respond ONLY with a valid JSON array (no markdown fences):`;
     return [
-      `You are a business workforce productivity analyst.`,
+      `You are a business workforce productivity analyst (Active UI Language: ${currentLangMeta.nativeName}).`,
       `Classify each unclassified employee software executable or website domain below into a clean JSON array.`,
       `Rules for "productivityScore":`,
       `- 1  = Productive (work tools, CRM, ERP, email, office docs, design, engineering, client comms)`,
       `- 0  = Neutral (OS utilities, login pages, neutral search, banking/admin unless clearly work)`,
       `- -1 = Unproductive (gaming, video streaming, shopping, personal social media distractions)`,
       ``,
-      `Respond ONLY with valid JSON matching this schema (no markdown fences):`,
+      langDirective,
       `[{"pattern":"exact_pattern_below","displayName":"Clean Name","category":"Category","productivityScore":1}]`,
       ``,
       `Unclassified items from ${session?.orgName || "company"} logs:`,
@@ -373,7 +431,7 @@ export default function SettingsPage() {
       }
       const imported: AppRule[] = [];
       for (const item of parsed) {
-        const pat = String(item.pattern || "").trim().toLowerCase();
+        const pat = normalizeAppRulePattern(String(item.pattern || ""));
         if (!pat) continue;
         const sc = Number(item.productivityScore);
         const score: ProductivityScore = sc > 0 ? 1 : sc < 0 ? -1 : 0;
@@ -392,6 +450,9 @@ export default function SettingsPage() {
       }
       if (!simulatorActive) {
         await db.appRules.bulkPut(imported);
+        if (session?.orgId) {
+          recordOwnerCustomRulesBatch(session.orgId, imported);
+        }
       }
       const mergedMap = new Map(appRules.map((r) => [r.pattern.toLowerCase(), r]));
       for (const r of imported) mergedMap.set(r.pattern.toLowerCase(), r);
@@ -458,6 +519,15 @@ export default function SettingsPage() {
       pushToast(msg, "error");
     }
   }
+
+  const defaultPatternSet = useMemo(
+    () => new Set(DEFAULT_APP_CATALOG.map((r) => r.pattern.toLowerCase())),
+    []
+  );
+  const customRuleCount = useMemo(
+    () => appRules.filter((r) => isCustomOrModifiedAppRule(r)).length,
+    [appRules]
+  );
 
   const filteredRules = useMemo(
     () =>
@@ -733,9 +803,21 @@ export default function SettingsPage() {
 
               <div className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
                 <div className="px-4 sm:px-5 py-3.5 border-b border-[#E5E7EB] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <h2 className="font-bold text-sm text-[#09090B]">
-                    {tx(`App & Website Classification Matrix (${appRules.length} rules)`, `软件与网站分类总库 (${appRules.length} 条规则)`, `軟件與網站分類總庫 (${appRules.length} 條規則)`)}
-                  </h2>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="font-bold text-sm text-[#09090B]">
+                      {tx(`App & Website Classification Matrix (${appRules.length} rules)`, `软件与网站分类总库 (${appRules.length} 条规则)`, `軟件與網站分類總庫 (${appRules.length} 條規則)`)}
+                    </h2>
+                    <span
+                      data-testid="custom-rules-protected-badge"
+                      className="px-2.5 py-0.5 rounded-full bg-[#DCFCE7] text-emerald-800 font-mono text-[10px] font-bold"
+                    >
+                      {tx(
+                        `${customRuleCount} Owner Rules Protected Across Updates`,
+                        `${customRuleCount} 条企业自定义规则（跨版本永久保留）`,
+                        `${customRuleCount} 條企業自訂規則（跨版本永久保留）`
+                      )}
+                    </span>
+                  </div>
                   <div className="relative w-full sm:w-64 min-w-0">
                     <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
@@ -761,31 +843,56 @@ export default function SettingsPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E5E7EB]">
-                      {filteredRules.slice(0, rulesLimit).map((r) => (
-                        <tr key={r.pattern} className="hover:bg-[#F3F4F6]/60">
-                          <td className="px-4 sm:px-5 py-2 font-mono text-zinc-700">{r.pattern}</td>
-                          <td className="px-4 sm:px-5 py-2 font-medium text-[#09090B]">{r.displayName}</td>
-                          <td className="px-4 sm:px-5 py-2 text-zinc-600">{r.category}</td>
-                          <td className="px-4 sm:px-5 py-2">
-                            <select
-                              aria-label={`Productivity score for ${r.displayName}`}
-                              value={r.productivityScore}
-                              onChange={(e) => void updateRuleScore(r, Number(e.target.value) as ProductivityScore)}
-                              className={`min-h-[44px] sm:min-h-[32px] px-2.5 py-1 border border-[#E5E7EB] rounded-lg sm:rounded font-semibold ${
-                                r.productivityScore > 0
-                                  ? "text-emerald-800 bg-[#DCFCE7]"
-                                  : r.productivityScore < 0
-                                    ? "text-rose-800 bg-[#FEE2E2]"
-                                    : "text-zinc-700 bg-zinc-50"
-                              }`}
-                            >
-                              <option value={1}>Productive (+1)</option>
-                              <option value={0}>Neutral (0)</option>
-                              <option value={-1}>Unproductive (-1)</option>
-                            </select>
-                          </td>
-                        </tr>
-                      ))}
+                      {filteredRules.slice(0, rulesLimit).map((r) => {
+                        const isCustom = isCustomOrModifiedAppRule(r);
+                        const isAddedNonDefault = !defaultPatternSet.has(r.pattern.toLowerCase());
+                        return (
+                          <tr key={r.pattern} className="hover:bg-[#F3F4F6]/60">
+                            <td className="px-4 sm:px-5 py-2 font-mono text-zinc-700">
+                              <div className="inline-flex items-center gap-1.5 flex-wrap">
+                                <span>{r.pattern}</span>
+                                {isCustom && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[#FFF3EB] border border-[#FFD5B8] text-[#FF4D00] font-sans text-[10px] font-bold">
+                                    {tx("Custom", "自定义", "自訂")}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-4 sm:px-5 py-2 font-medium text-[#09090B]">{r.displayName}</td>
+                            <td className="px-4 sm:px-5 py-2 text-zinc-600">{r.category}</td>
+                            <td className="px-4 sm:px-5 py-2">
+                              <div className="flex items-center gap-2">
+                                <select
+                                  aria-label={`Productivity score for ${r.displayName}`}
+                                  value={r.productivityScore}
+                                  onChange={(e) => void updateRuleScore(r, Number(e.target.value) as ProductivityScore)}
+                                  className={`min-h-[44px] sm:min-h-[32px] px-2.5 py-1 border border-[#E5E7EB] rounded-lg sm:rounded font-semibold ${
+                                    r.productivityScore > 0
+                                      ? "text-emerald-800 bg-[#DCFCE7]"
+                                      : r.productivityScore < 0
+                                        ? "text-rose-800 bg-[#FEE2E2]"
+                                        : "text-zinc-700 bg-zinc-50"
+                                  }`}
+                                >
+                                  <option value={1}>Productive (+1)</option>
+                                  <option value={0}>Neutral (0)</option>
+                                  <option value={-1}>Unproductive (-1)</option>
+                                </select>
+                                {isAddedNonDefault && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void deleteCustomRule(r)}
+                                    title={tx("Delete custom rule", "删除此自定义规则", "刪除此自訂規則")}
+                                    className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

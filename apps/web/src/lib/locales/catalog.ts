@@ -9,7 +9,7 @@
  *   or parameterized templates to `DYNAMIC_PHRASE_RULES`.
  */
 
-export const LOCALE_CATALOG_VERSION = "2.2.0";
+export const LOCALE_CATALOG_VERSION = "2.3.0";
 export const LOCALE_UPDATED_AT = "2026-12-18";
 
 export type CoreThreeLang = "en" | "zh-CN" | "zh-TW";
@@ -466,6 +466,75 @@ export const GLOBAL_PHRASE_CATALOG: Readonly<Record<string, GlobalFiveTuple>> = 
   "Manual Only": ["Solo manual", "Manuel", "手動のみ", "กดดูเอง", "Thủ công"],
   "Post Report": ["Generar", "Générer", "通知を生成", "สร้างสรุป", "Tạo báo cáo"],
   "Open Feed →": ["Abrir notificaciones →", "Ouvrir le flux →", "通知フィードを開く →", "เปิดกล่องแจ้งเตือน →", "Mở thông báo →"],
+
+  // MECE Schedule Modes, Lunch Break, AI Workflow Script & Feature Requests
+  "Choose Tracking & Productivity Mode": [
+    "Elegir modo de seguimiento y cálculo de productividad",
+    "Choisir le mode de suivi et de productivité",
+    "勤務体系・生産性集計モードを選択",
+    "เลือกรูปแบบการคำนวณเวลาทำงานและประสิทธิภาพ",
+    "Chọn chế độ theo dõi & tính năng suất",
+  ],
+  "Standard Shift + Lunch": [
+    "Turno estándar + Almuerzo",
+    "Horaire standard + Pause déjeuner",
+    "標準シフト＋昼休み除外",
+    "กะมาตรฐาน + พักเที่ยง",
+    "Ca tiêu chuẩn + Nghỉ trưa",
+  ],
+  "Best for Teams": ["Ideal equipos", "Idéal équipes", "チーム推奨", "แนะนำสำหรับทีม", "Tốt nhất cho nhóm"],
+  "Continuous Shift": [
+    "Turno continuo",
+    "Horaire continu",
+    "連続シフト（休憩除外なし）",
+    "กะต่อเนื่อง (ไม่หักพักเที่ยง)",
+    "Ca làm liên tục",
+  ],
+  "Solo / 24h Flexible": [
+    "Solo / 24h Flexible",
+    "Solo / 24h Flexible",
+    "1人会社・24時間フレックス",
+    "บริษัทคนเดียว / ยืดหยุ่น 24 ชม.",
+    "Cá nhân / Linh hoạt 24h",
+  ],
+  "24h Flexible Mode": [
+    "Modo flexible 24h",
+    "Mode flexible 24h",
+    "24時間フレックス集計",
+    "โหมดยืดหยุ่น 24 ชม.",
+    "Chế độ linh hoạt 24h",
+  ],
+  "break excluded": [
+    "pausa excluida",
+    "pause exclue",
+    "休憩除外済",
+    "ไม่นับเวลาพัก",
+    "đã trừ giờ nghỉ",
+  ],
+  "Break Start": ["Inicio pausa", "Début pause", "休憩開始", "เริ่มพัก", "Bắt đầu nghỉ"],
+  "Break End": ["Fin pausa", "Fin pause", "休憩終了", "สิ้นสุดพัก", "Kết thúc nghỉ"],
+  "Exclude Daily Lunch / Rest Break (e.g. 12:00 – 13:00)": [
+    "Excluir pausa diaria de almuerzo / descanso (ej. 12:00 – 13:00)",
+    "Exclure la pause déjeuner / repos quotidienne (ex. 12:00 – 13:00)",
+    "毎日の昼休み・休憩時間を除外する（例：12:00 – 13:00）",
+    "ยกเว้นเวลาพักเที่ยงรายวัน (เช่น 12:00 – 13:00)",
+    "Loại trừ giờ nghỉ trưa hàng ngày (VD: 12:00 – 13:00)",
+  ],
+  "1-Click AI Workflow, Routine & Automation Prompt": [
+    "Script IA en 1 clic: flujo de trabajo, rutina y automatización",
+    "Script IA en 1 clic : flux de travail, routine et automatisation",
+    "ワンクリック AI 業務フロー・日課・自動化分析プロンプト",
+    "สคริปต์ AI วิเคราะห์เวิร์กโฟลว์ กิจวัตร และงานซ้ำในคลิกเดียว",
+    "Script AI 1 chạm: Phân tích quy trình, thói quen & tự động hóa",
+  ],
+  "Copy AI Script": ["Copiar script IA", "Copier le script IA", "AIスクリプトをコピー", "คัดลอกสคริปต์ AI", "Chép Script AI"],
+  "Copied Script!": ["¡Script copiado!", "Script copié !", "コピー完了！", "คัดลอกสคริปต์แล้ว!", "Đã chép Script!"],
+  "View Script": ["Ver script", "Aperçu", "プレビュー", "ดูสคริปต์", "Xem trước"],
+  "Copy Full Script": ["Copiar script completo", "Copier tout le script", "全文をコピー", "คัดลอกทั้งหมด", "Chép toàn bộ"],
+  "Productivity Feed": ["Resumen horario", "Flux productivité", "時間帯通知", "สรุปตามช่วงเวลา", "Bảng năng suất"],
+  "Feature Request": ["Sugerir función", "Suggérer une fonction", "機能リクエスト", "เสนอฟีเจอร์ใหม่", "Đề xuất tính năng"],
+  "💡 Feature Request": ["💡 Sugerir función", "💡 Idée / Fonction", "💡 機能リクエスト", "💡 เสนอฟีเจอร์", "💡 Đề xuất tính năng"],
+  "Send to Developer": ["Enviar al equipo", "Envoyer aux développeurs", "開発チームへ送信", "ส่งถึงทีมพัฒนา", "Gửi tới nhà phát triển"],
 };
 
 interface DynamicPhraseRule {

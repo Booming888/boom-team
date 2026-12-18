@@ -1,4 +1,4 @@
-import type { AppRule, ProductivityScore } from "./models.js";
+import { normalizeAppRulePattern, type AppRule, type ProductivityScore } from "./models.js";
 
 type CatalogTuple = readonly [string, string, string, ProductivityScore];
 
@@ -260,4 +260,82 @@ export function classifyByCatalog(
     category: dom ? "Web Browsing" : "Other Applications",
     productivityScore: 0,
   };
+}
+
+const DEFAULT_CATALOG_MAP: ReadonlyMap<string, AppRule> = new Map(
+  DEFAULT_APP_CATALOG.map((r) => [r.pattern.trim().toLowerCase(), r])
+);
+
+export function isCustomOrModifiedAppRule(rule: AppRule): boolean {
+  const key = normalizeAppRulePattern(rule.pattern);
+  const def = DEFAULT_CATALOG_MAP.get(key);
+  if (!def) return true;
+  return (
+    def.productivityScore !== rule.productivityScore ||
+    def.category !== rule.category ||
+    def.displayName !== rule.displayName
+  );
+}
+
+/**
+ * Indestructible merge across deployments & updates:
+ * 1. Starts from all owner-saved remote rules (`remoteRules`), normalized by pattern.
+ * 2. Overlays any locally journaled owner custom/modified rules (`localCustomOverrides`) so even offline edits are never lost.
+ * 3. Appends any newly shipped `DEFAULT_APP_CATALOG` entries from newer software versions that the owner has neither customized nor explicitly deleted.
+ * 4. Places custom/modified owner rules first so custom domain/wildcard rules always win precedence.
+ */
+export function mergeAppRulesPreservingCustom(
+  remoteRules: ReadonlyArray<AppRule>,
+  localCustomOverrides: ReadonlyArray<AppRule> = [],
+  deletedPatterns: ReadonlyArray<string> = [],
+  defaultCatalog: ReadonlyArray<AppRule> = DEFAULT_APP_CATALOG
+): AppRule[] {
+  const deletedSet = new Set(
+    deletedPatterns.map((p) => normalizeAppRulePattern(p)).filter(Boolean)
+  );
+  const byPattern = new Map<string, AppRule>();
+  const customPriorityKeys: string[] = [];
+
+  // 1. Local owner journal overrides take highest precedence
+  for (const r of localCustomOverrides) {
+    const pat = normalizeAppRulePattern(r.pattern);
+    if (!pat || deletedSet.has(pat)) continue;
+    if (!byPattern.has(pat)) {
+      byPattern.set(pat, { ...r, pattern: pat });
+      customPriorityKeys.push(pat);
+    }
+  }
+
+  // 2. Remote saved org rules (includes owner customizations persisted in Cloud KV)
+  const regularKeys: string[] = [];
+  for (const r of remoteRules) {
+    const pat = normalizeAppRulePattern(r.pattern);
+    if (!pat || deletedSet.has(pat) || byPattern.has(pat)) continue;
+    const normalizedRule: AppRule = { ...r, pattern: pat };
+    byPattern.set(pat, normalizedRule);
+    if (isCustomOrModifiedAppRule(normalizedRule)) {
+      customPriorityKeys.push(pat);
+    } else {
+      regularKeys.push(pat);
+    }
+  }
+
+  // 3. Any new built-in rules added to DEFAULT_APP_CATALOG in newer app releases
+  for (const def of defaultCatalog) {
+    const pat = normalizeAppRulePattern(def.pattern);
+    if (!pat || deletedSet.has(pat) || byPattern.has(pat)) continue;
+    byPattern.set(pat, { ...def, pattern: pat });
+    regularKeys.push(pat);
+  }
+
+  const ordered: AppRule[] = [];
+  for (const k of customPriorityKeys) {
+    const item = byPattern.get(k);
+    if (item) ordered.push(item);
+  }
+  for (const k of regularKeys) {
+    const item = byPattern.get(k);
+    if (item) ordered.push(item);
+  }
+  return ordered;
 }

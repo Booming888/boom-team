@@ -43,7 +43,7 @@ import { getTrialStatus, GUMROAD_CHECKOUT_URL } from "@/lib/subscription";
 import { SetupThemeSelector } from "@/lib/theme";
 import { useWorkspace } from "@/lib/workspaceContext";
 
-const TEAM_SIZE_PRESETS = [3, 5, 10, 25, 50];
+const TEAM_SIZE_PRESETS = [1, 3, 5, 10, 25, 50];
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -76,6 +76,9 @@ export default function OnboardingPage() {
     workEnd: "18:00",
     workDays: [1, 2, 3, 4, 5],
     applyWorkingHoursToCalculations: true,
+    breakEnabled: true,
+    breakStart: "12:00",
+    breakEnd: "13:00",
   }));
   const [idleSec, setIdleSec] = useState(300);
   const [shotSec, setShotSec] = useState(900);
@@ -117,7 +120,10 @@ export default function OnboardingPage() {
             ? session.policy.workDays
             : [1, 2, 3, 4, 5],
         applyWorkingHoursToCalculations:
-          session.policy.applyWorkingHoursToCalculations ?? true,
+          session.policy.applyWorkingHoursToCalculations ?? initialSeats > 1,
+        breakEnabled: session.policy.breakEnabled ?? initialSeats > 1,
+        breakStart: session.policy.breakStart || "12:00",
+        breakEnd: session.policy.breakEnd || "13:00",
       });
       setIdleSec(session.policy.idleThresholdSec);
       setShotSec(session.policy.screenshotIntervalSec);
@@ -210,6 +216,9 @@ export default function OnboardingPage() {
         workEnd: scheduleVal.workEnd,
         workDays: scheduleVal.workDays,
         applyWorkingHoursToCalculations: scheduleVal.applyWorkingHoursToCalculations,
+        breakEnabled: Boolean(scheduleVal.breakEnabled),
+        breakStart: scheduleVal.breakStart || "12:00",
+        breakEnd: scheduleVal.breakEnd || "13:00",
         idleThresholdSec: idleSec,
         screenshotIntervalSec: shotSec,
         blurEnabled,
@@ -641,6 +650,21 @@ export default function OnboardingPage() {
                       onClick={() => {
                         setExpectedSeats(n);
                         setCheckoutSeats(n);
+                        setScheduleVal((prev) =>
+                          n === 1
+                            ? {
+                                ...prev,
+                                applyWorkingHoursToCalculations: false,
+                                breakEnabled: false,
+                              }
+                            : {
+                                ...prev,
+                                applyWorkingHoursToCalculations: true,
+                                breakEnabled: true,
+                                breakStart: prev.breakStart || "12:00",
+                                breakEnd: prev.breakEnd || "13:00",
+                              }
+                        );
                       }}
                       className={`min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-xl sm:rounded-lg border text-xs font-mono font-bold tabular-nums transition-colors ${
                         expectedSeats === n
@@ -648,7 +672,9 @@ export default function OnboardingPage() {
                           : "bg-white text-zinc-700 border-[#E5E7EB] hover:border-[#FF6600]"
                       }`}
                     >
-                      {n} {tx("seats", "人", "人")}
+                      {n === 1
+                        ? tx("1 (Solo / 24h)", "1 人（一人公司）", "1 人（一人公司）")
+                        : `${n} ${tx("seats", "人", "人")}`}
                     </button>
                   ))}
                   <input

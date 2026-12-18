@@ -10,21 +10,23 @@ import {
   CheckCircle2,
   Copy,
   KeyRound,
+  Lightbulb,
   Lock,
   Mail,
+  MessageSquareText,
   Plus,
   RefreshCw,
   Search,
+  Send,
   ShieldAlert,
   ShieldCheck,
   Trash2,
   Users,
 } from "lucide-react";
+import { FeedbackItemRecord, FeedbackStatus } from "@pulselite/protocol";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
-import { resolveApiBaseUrl } from "@/lib/orgApi";
+import { smartEdgeFetch } from "@/lib/orgApi";
 import { useWorkspace } from "@/lib/workspaceContext";
-
-const API_BASE_URL = resolveApiBaseUrl();
 
 interface AdminOrgSummary {
   orgId: string;
@@ -36,6 +38,16 @@ interface AdminOrgSummary {
   onboardingCompletedAt: number | null;
   rulesVersion: number;
   rulesCount: number;
+  customRulesCount?: number;
+  scheduleSummary?: string;
+  feedbackCount?: number;
+  usageStats?: {
+    loginCount?: number;
+    lastLoginAt?: number | null;
+    lastDashboardSyncAt?: number | null;
+    lastAgentSyncAt?: number | null;
+    agentSyncCount?: number;
+  };
   memberCount: number;
   pairedDeviceCount: number;
   ownerEmail: string;
@@ -81,9 +93,20 @@ interface AuditEvent {
   meta?: Record<string, string | number | boolean | null>;
 }
 
-type AdminTab = "companies" | "licenses" | "audit";
+type AdminTab = "companies" | "feedback" | "licenses" | "audit";
 type OrgFilter = "all" | "trial" | "active" | "past_due" | "cancelled" | "unverified";
 type AuditFilter = "all" | "gumroad" | "auth" | "admin";
+type FeedbackFilter = "all" | FeedbackStatus;
+
+function formatRelativeAgo(epochSec: number | null | undefined): string {
+  if (!epochSec) return "Never";
+  const diff = Math.max(0, Math.floor(Date.now() / 1000) - epochSec);
+  if (diff < 60) return "Just now";
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  if (diff < 30 * 86400) return `${Math.floor(diff / 86400)}d ago`;
+  return formatShortDate(epochSec);
+}
 
 function formatShortDate(epochSec: number | null | undefined): string {
   if (!epochSec) return "--";
@@ -125,6 +148,11 @@ export default function SuperAdminPortalPage() {
   const [orgs, setOrgs] = useState<AdminOrgSummary[]>([]);
   const [licenses, setLicenses] = useState<IssuedLicense[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditEvent[]>([]);
+  const [feedbackItems, setFeedbackItems] = useState<FeedbackItemRecord[]>([]);
+  const [feedbackFilter, setFeedbackFilter] = useState<FeedbackFilter>("all");
+  const [feedbackSearch, setFeedbackSearch] = useState("");
+  const [fbStatusDrafts, setFbStatusDrafts] = useState<Record<string, FeedbackStatus>>({});
+  const [fbNoteDrafts, setFbNoteDrafts] = useState<Record<string, string>>({});
 
   // New License Key generator state
   const [customKey, setCustomKey] = useState("");
@@ -160,7 +188,7 @@ export default function SuperAdminPortalPage() {
       }
       try {
         const headers = buildAuthHeaders(opts?.secret, opts?.mode);
-        const res = await fetch(`${API_BASE_URL}/api/admin/overview`, { headers });
+        const { res } = await smartEdgeFetch("/api/admin/overview", { headers });
         const json = (await res.json().catch(() => ({}))) as {
           ok?: boolean;
           error?: string;
@@ -168,6 +196,7 @@ export default function SuperAdminPortalPage() {
           organizations?: AdminOrgSummary[];
           licenses?: IssuedLicense[];
           auditLogs?: AuditEvent[];
+          feedbackItems?: FeedbackItemRecord[];
         };
         if (!res.ok || !json.ok) {
           if (!opts?.silent) {
@@ -178,6 +207,7 @@ export default function SuperAdminPortalPage() {
         setOrgs(json.organizations ?? []);
         setLicenses(json.licenses ?? []);
         setAuditLogs(json.auditLogs ?? []);
+        setFeedbackItems(json.feedbackItems ?? []);
         setActorLabel(json.actor || "admin");
         setAuthMode(opts?.mode ?? (opts?.secret ? "secret" : authMode === "none" ? "jwt" : authMode));
         setUnlocked(true);
@@ -216,6 +246,7 @@ export default function SuperAdminPortalPage() {
     setOrgs([]);
     setLicenses([]);
     setAuditLogs([]);
+    setFeedbackItems([]);
     setStatusMsg("");
     setError("");
   }
@@ -233,7 +264,7 @@ export default function SuperAdminPortalPage() {
     setBusyActionId(`${orgId}:${action}`);
     setStatusMsg("");
     try {
-      const res = await fetch(`${API_BASE_URL}/api/admin/org-action`, {
+      const { res } = await smartEdgeFetch("/api/admin/org-action", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -271,7 +302,7 @@ export default function SuperAdminPortalPage() {
     setBusyActionId(`${orgId}:sub`);
     setStatusMsg("");
     try {
-      const res = await fetch(`${API_BASE_URL}/api/admin/org-subscription`, {
+      const { res } = await smartEdgeFetch("/api/admin/org-subscription", {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
@@ -294,7 +325,7 @@ export default function SuperAdminPortalPage() {
   async function createLicenseKey(e: React.FormEvent) {
     e.preventDefault();
     setStatusMsg("");
-    const res = await fetch(`${API_BASE_URL}/api/admin/licenses`, {
+    const { res } = await smartEdgeFetch("/api/admin/licenses", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -324,12 +355,56 @@ export default function SuperAdminPortalPage() {
   }
 
   async function revokeLicense(keyId: string) {
-    await fetch(`${API_BASE_URL}/api/admin/licenses?keyId=${encodeURIComponent(keyId)}`, {
+    await smartEdgeFetch(`/api/admin/licenses?keyId=${encodeURIComponent(keyId)}`, {
       method: "DELETE",
       headers: buildAuthHeaders(),
     });
     setStatusMsg(`Revoked ${keyId}`);
     await loadOverview({ silent: true });
+  }
+
+  async function saveAdminFeedbackUpdate(item: FeedbackItemRecord) {
+    const nextStatus = fbStatusDrafts[item.id] ?? item.status;
+    const nextNote = fbNoteDrafts[item.id] ?? item.adminReply ?? "";
+    setBusyActionId(`fb:${item.id}`);
+    setStatusMsg("");
+    try {
+      const { res } = await smartEdgeFetch("/api/admin/feedback", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          ...buildAuthHeaders(),
+        },
+        body: JSON.stringify({
+          id: item.id,
+          status: nextStatus,
+          adminReply: nextNote,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setStatusMsg(json.error || "Failed to update feature request");
+        return;
+      }
+      setStatusMsg(`Saved status (${nextStatus}) & developer reply for ${item.orgName}`);
+      await loadOverview({ silent: true });
+    } finally {
+      setBusyActionId("");
+    }
+  }
+
+  async function deleteAdminFeedback(id: string) {
+    setBusyActionId(`fb-del:${id}`);
+    try {
+      await smartEdgeFetch(`/api/admin/feedback?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: buildAuthHeaders(),
+      });
+      setStatusMsg(`Deleted feedback item ${id}`);
+      await loadOverview({ silent: true });
+    } finally {
+      setBusyActionId("");
+    }
   }
 
   const filteredOrgs = useMemo(() => {
@@ -367,6 +442,26 @@ export default function SuperAdminPortalPage() {
       );
     });
   }, [auditLogs, auditFilter, auditSearch]);
+
+  const filteredFeedback = useMemo(() => {
+    const q = feedbackSearch.trim().toLowerCase();
+    return feedbackItems.filter((fb) => {
+      if (feedbackFilter !== "all" && fb.status !== feedbackFilter) return false;
+      if (!q) return true;
+      return (
+        fb.orgName.toLowerCase().includes(q) ||
+        fb.authorEmail.toLowerCase().includes(q) ||
+        fb.authorName.toLowerCase().includes(q) ||
+        fb.message.toLowerCase().includes(q) ||
+        fb.category.toLowerCase().includes(q)
+      );
+    });
+  }, [feedbackItems, feedbackFilter, feedbackSearch]);
+
+  const newFeedbackCount = useMemo(
+    () => feedbackItems.filter((f) => f.status === "new").length,
+    [feedbackItems]
+  );
 
   const totalMembers = orgs.reduce((a, o) => a + o.memberCount, 0);
   const totalPaired = orgs.reduce((a, o) => a + o.pairedDeviceCount, 0);
@@ -582,7 +677,7 @@ export default function SuperAdminPortalPage() {
                 ))}
               </div>
             ) : (
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
                 <div className="bg-white border border-[#E5E7EB] rounded-xl p-4">
                   <div className="flex items-center justify-between text-[11px] font-bold text-zinc-600">
                     <span>COMPANIES</span>
@@ -613,7 +708,25 @@ export default function SuperAdminPortalPage() {
                   </div>
                   <div className="text-2xl font-black mt-1.5 tabular-nums">{totalPaired}</div>
                 </div>
-                <div className="bg-white border border-[#E5E7EB] rounded-xl p-4 col-span-2 md:col-span-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("feedback")}
+                  className="bg-white border border-[#E5E7EB] hover:border-[#FF6600] rounded-xl p-4 text-left transition-colors"
+                >
+                  <div className="flex items-center justify-between text-[11px] font-bold text-zinc-600">
+                    <span>FEATURE REQUESTS</span>
+                    <Lightbulb className="w-4 h-4 text-[#FF6600]" />
+                  </div>
+                  <div className="flex items-baseline gap-2 mt-1.5">
+                    <span className="text-2xl font-black tabular-nums">{feedbackItems.length}</span>
+                    {newFeedbackCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-[#FFF3EB] text-[#FF6600] text-[10px] font-mono font-bold">
+                        {newFeedbackCount} NEW
+                      </span>
+                    )}
+                  </div>
+                </button>
+                <div className="bg-white border border-[#E5E7EB] rounded-xl p-4">
                   <div className="flex items-center justify-between text-[11px] font-bold text-zinc-600">
                     <span>AUDIT LOGS</span>
                     <Activity className="w-4 h-4 text-[#818CF8]" />
@@ -635,7 +748,26 @@ export default function SuperAdminPortalPage() {
                     : "border-transparent text-zinc-600 hover:text-[#09090B]"
                 }`}
               >
-                {tx("Companies & Subscriptions", "客户公司与订阅", "客戶公司與訂閱")} ({orgs.length})
+                {tx("Companies, Usage & Subscriptions", "客户公司、活跃度与订阅", "客戶公司、活躍度與訂閱")} ({orgs.length})
+              </button>
+              <button
+                type="button"
+                data-testid="admin-tab-feedback"
+                onClick={() => setActiveTab("feedback")}
+                className={`min-h-[44px] px-4 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap inline-flex items-center gap-1.5 transition-colors ${
+                  activeTab === "feedback"
+                    ? "border-[#FF6600] text-[#09090B]"
+                    : "border-transparent text-zinc-600 hover:text-[#09090B]"
+                }`}
+              >
+                <span>
+                  {tx("Feature Requests & Feedback", "客户功能建议与反馈", "客戶功能建議與回饋")} ({feedbackItems.length})
+                </span>
+                {newFeedbackCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-[#FF6600] text-white font-mono text-[10px]">
+                    {newFeedbackCount}
+                  </span>
+                )}
               </button>
               <button
                 type="button"
@@ -748,6 +880,20 @@ export default function SuperAdminPortalPage() {
                               <strong>{o.memberCount}</strong> users · <strong>{o.pairedDeviceCount}</strong> paired ·{" "}
                               <span className="text-[#15803D] font-bold">{o.license.paidSeats} paid</span>
                             </div>
+                            <div className="col-span-2 pt-1.5 border-t border-[#E5E7EB] text-[11px] text-zinc-600 space-y-0.5 font-mono">
+                              <div>
+                                Login: <strong>{formatRelativeAgo(o.usageStats?.lastLoginAt)}</strong> (
+                                {o.usageStats?.loginCount ?? 0}x) · Web:{" "}
+                                <strong>{formatRelativeAgo(o.usageStats?.lastDashboardSyncAt)}</strong>
+                              </div>
+                              <div>
+                                Agent PC: <strong>{formatRelativeAgo(o.usageStats?.lastAgentSyncAt)}</strong> (
+                                {o.usageStats?.agentSyncCount ?? 0} syncs)
+                              </div>
+                              <div className="truncate">
+                                {o.scheduleSummary || "09:00–18:00"} · {o.customRulesCount ?? 0} custom rules
+                              </div>
+                            </div>
                           </div>
 
                           <div className="grid grid-cols-2 gap-2">
@@ -851,6 +997,7 @@ export default function SuperAdminPortalPage() {
                       <tr>
                         <th className="px-4 py-3">Company / Workspace</th>
                         <th className="px-4 py-3">Owner &amp; Verification</th>
+                        <th className="px-4 py-3">Usage &amp; Activity</th>
                         <th className="px-4 py-3">Subscription &amp; Trial</th>
                         <th className="px-4 py-3">Seats / Override</th>
                         <th className="px-4 py-3 text-right">1-Click Admin Overrides</th>
@@ -859,7 +1006,7 @@ export default function SuperAdminPortalPage() {
                     <tbody className="divide-y divide-[#E5E7EB]">
                       {filteredOrgs.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="px-4 py-10 text-center text-zinc-500">
+                          <td colSpan={6} className="px-4 py-10 text-center text-zinc-500">
                             No workspaces match your current filter.
                           </td>
                         </tr>
@@ -912,6 +1059,32 @@ export default function SuperAdminPortalPage() {
                                   >
                                     <Mail className="w-2.5 h-2.5" /> Resend OTP
                                   </button>
+                                </div>
+                              </td>
+
+                              <td className="px-4 py-3.5 space-y-1 font-mono text-[11px] tabular-nums">
+                                <div className="text-zinc-800">
+                                  Web Active:{" "}
+                                  <strong className="text-[#09090B]">
+                                    {formatRelativeAgo(
+                                      o.usageStats?.lastDashboardSyncAt || o.usageStats?.lastLoginAt
+                                    )}
+                                  </strong>{" "}
+                                  <span className="text-zinc-500">({o.usageStats?.loginCount ?? 0} logins)</span>
+                                </div>
+                                <div className="text-zinc-700">
+                                  PC Agent:{" "}
+                                  <strong className="text-[#15803D]">
+                                    {formatRelativeAgo(o.usageStats?.lastAgentSyncAt)}
+                                  </strong>{" "}
+                                  <span className="text-zinc-500">
+                                    ({o.usageStats?.agentSyncCount ?? 0} syncs)
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-zinc-500 font-sans truncate max-w-[230px]">
+                                  {o.scheduleSummary || "Standard Shift"} ·{" "}
+                                  <strong>{o.customRulesCount ?? 0}</strong> custom rules
+                                  {(o.feedbackCount ?? 0) > 0 ? ` · 💡 ${o.feedbackCount} req` : ""}
                                 </div>
                               </td>
 
@@ -1014,6 +1187,161 @@ export default function SuperAdminPortalPage() {
                     </tbody>
                   </table>
                 </div>
+              </div>
+            )}
+
+            {/* TAB 1.5: BUSINESS OWNER FEATURE REQUESTS & PRODUCT FEEDBACK */}
+            {activeTab === "feedback" && (
+              <div
+                data-testid="admin-feedback-panel"
+                className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden shadow-xs"
+              >
+                <div className="p-4 border-b border-[#E5E7EB] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="relative flex-1 max-w-full sm:max-w-md min-w-0">
+                    <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="search"
+                      value={feedbackSearch}
+                      onChange={(e) => setFeedbackSearch(e.target.value)}
+                      data-testid="admin-feedback-search"
+                      placeholder={tx(
+                        "Search feature requests by company, email, or keyword...",
+                        "按公司名、客户邮箱或需求关键词搜索...",
+                        "按公司名、客戶信箱或需求關鍵字搜尋..."
+                      )}
+                      className="w-full min-h-[44px] sm:min-h-[38px] pl-9 pr-3 py-2 border border-[#E5E7EB] rounded-xl sm:rounded-lg text-base sm:text-xs focus:border-[#FF6600] outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-[11px] font-bold">
+                    {(["all", "new", "planned", "in_progress", "shipped", "archived"] as FeedbackFilter[]).map(
+                      (st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => setFeedbackFilter(st)}
+                          className={`min-h-[36px] px-3 py-1.5 rounded-lg border uppercase whitespace-nowrap shrink-0 ${
+                            feedbackFilter === st
+                              ? "bg-[#09090B] text-white border-[#09090B]"
+                              : "bg-white text-zinc-700 border-[#E5E7EB] hover:border-[#FF6600]"
+                          }`}
+                        >
+                          {st.replace("_", " ")}
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+
+                {filteredFeedback.length === 0 ? (
+                  <div className="p-10 text-center text-xs text-zinc-500 space-y-1">
+                    <MessageSquareText className="w-6 h-6 text-zinc-400 mx-auto mb-1" />
+                    <div className="font-bold text-[#09090B]">
+                      {tx("No feature requests match this filter", "当前筛选条件下暂无功能需求记录", "目前篩選條件下尚無功能需求紀錄")}
+                    </div>
+                    <div>
+                      {tx(
+                        "Requests submitted by business owners in the dashboard chatbox appear here automatically.",
+                        "企业主在控制台聊天通知框提交的功能建议会实时汇总在此处。",
+                        "企業主於控制台聊天通知框提交的功能建議會即時彙總於此處。"
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[#E5E7EB]">
+                    {filteredFeedback.map((fb) => {
+                      const draftStatus = fbStatusDrafts[fb.id] ?? fb.status;
+                      const draftNote = fbNoteDrafts[fb.id] ?? fb.adminReply ?? "";
+                      const prioBadge =
+                        fb.priority === "critical"
+                          ? "bg-[#FEE2E2] text-[#B91C1C]"
+                          : fb.priority === "important"
+                            ? "bg-[#FEF3C7] text-[#92400E]"
+                            : "bg-zinc-100 text-zinc-700";
+                      return (
+                        <div key={fb.id} className="p-4 sm:p-5 space-y-3 text-xs">
+                          <div className="flex items-start justify-between gap-3 flex-wrap">
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-black text-sm text-[#09090B]">{fb.orgName}</span>
+                                <span className="px-2 py-0.5 rounded bg-[#FFF3EB] text-[#FF6600] font-mono text-[10px] font-bold uppercase">
+                                  {fb.category.replace("_", " ")}
+                                </span>
+                                <span className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase ${prioBadge}`}>
+                                  {fb.priority}
+                                </span>
+                                <span className="px-2 py-0.5 rounded bg-zinc-100 text-zinc-700 font-mono text-[10px]">
+                                  {fb.plan.toUpperCase()} · {fb.memberCount} seats · {fb.lang}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-zinc-500 font-mono">
+                                {fb.authorName} ({fb.authorEmail || fb.authorRole}) · Org {fb.orgId}
+                                {fb.pagePath ? ` · from ${fb.pagePath}` : ""} · {formatDateTime(fb.createdAt)}
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={busyActionId === `fb-del:${fb.id}`}
+                              onClick={() => void deleteAdminFeedback(fb.id)}
+                              className="p-2 rounded-lg text-zinc-400 hover:text-rose-600 hover:bg-rose-50"
+                              title="Delete feedback"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          <div className="p-3.5 rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] text-xs text-[#09090B] whitespace-pre-wrap leading-relaxed">
+                            {fb.message}
+                          </div>
+
+                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                            <select
+                              aria-label={`Status for ${fb.id}`}
+                              value={draftStatus}
+                              onChange={(e) =>
+                                setFbStatusDrafts((prev) => ({
+                                  ...prev,
+                                  [fb.id]: e.target.value as FeedbackStatus,
+                                }))
+                              }
+                              className="min-h-[38px] px-3 py-1.5 rounded-lg border border-[#E5E7EB] bg-white font-bold uppercase text-xs"
+                            >
+                              <option value="new">Status: NEW</option>
+                              <option value="planned">Status: PLANNED</option>
+                              <option value="in_progress">Status: IN PROGRESS</option>
+                              <option value="shipped">Status: SHIPPED</option>
+                              <option value="archived">Status: ARCHIVED</option>
+                            </select>
+
+                            <input
+                              type="text"
+                              value={draftNote}
+                              onChange={(e) =>
+                                setFbNoteDrafts((prev) => ({ ...prev, [fb.id]: e.target.value }))
+                              }
+                              placeholder={tx(
+                                "Write developer reply visible to business owner in their chatbox...",
+                                "输入给该企业主的回复（客户在控制台通知框可直接看到进展）...",
+                                "輸入給該企業主的回覆（客戶於控制台通知框可直接看到進展）..."
+                              )}
+                              className="flex-1 min-h-[38px] px-3 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs"
+                            />
+
+                            <button
+                              type="button"
+                              disabled={busyActionId === `fb:${fb.id}`}
+                              onClick={() => void saveAdminFeedbackUpdate(fb)}
+                              className="min-h-[38px] px-4 py-1.5 rounded-lg bg-[#FF6600] text-white font-bold text-xs hover:bg-[#E55A00] inline-flex items-center justify-center gap-1.5 shrink-0"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              <span>{tx("Save & Reply", "保存并回复", "儲存並回覆")}</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 

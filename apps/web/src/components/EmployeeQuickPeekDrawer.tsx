@@ -50,6 +50,9 @@ interface EmployeeQuickPeekDrawerProps {
   timeZone?: string | null;
   workStart?: string | null;
   workEnd?: string | null;
+  breakEnabled?: boolean;
+  breakStart?: string | null;
+  breakEnd?: string | null;
   onClose: () => void;
   onPrev: () => void;
   onNext: () => void;
@@ -72,6 +75,9 @@ export const EmployeeQuickPeekDrawer = React.memo(function EmployeeQuickPeekDraw
   timeZone,
   workStart = "09:00",
   workEnd = "18:00",
+  breakEnabled = false,
+  breakStart = "12:00",
+  breakEnd = "13:00",
   onClose,
   onPrev,
   onNext,
@@ -421,6 +427,16 @@ export const EmployeeQuickPeekDrawer = React.memo(function EmployeeQuickPeekDraw
                   />
                 </>
               )}
+              {snapshot.breakEnabled && snapshot.breakEndPct > snapshot.breakStartPct && (
+                <div
+                  style={{
+                    left: `${snapshot.breakStartPct}%`,
+                    width: `${snapshot.breakEndPct - snapshot.breakStartPct}%`,
+                  }}
+                  title={tx("Lunch / Break Excluded", "午休豁免时段", "午休豁免時段")}
+                  className="absolute inset-y-0 bg-amber-400/20 dark:bg-amber-500/15 border-x border-dashed border-amber-500/60 pointer-events-none"
+                />
+              )}
               {snapshot.timelineBlocks.map((blk, idx) => (
                 <div
                   key={`${blk.startSec}-${idx}`}
@@ -438,6 +454,7 @@ export const EmployeeQuickPeekDrawer = React.memo(function EmployeeQuickPeekDraw
               <span>00:00</span>
               <span className="text-[#FF4D00] font-semibold">
                 {workStart}–{workEnd}
+                {breakEnabled ? ` (☕ ${breakStart}–${breakEnd})` : ""}
               </span>
               <span>24:00</span>
             </div>

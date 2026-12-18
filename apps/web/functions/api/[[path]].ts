@@ -2,6 +2,7 @@ const TARGET_ORIGIN = "https://pulselite-signaling.bentleyhsh88.workers.dev";
 
 const ALLOWED_STATIC_ORIGINS = new Set([
   "https://pulselite-web.pages.dev",
+  "https://boomteam-web.pages.dev",
   "http://localhost:3000",
   "http://localhost:3001",
   "http://localhost:5173",
@@ -12,9 +13,9 @@ const ALLOWED_STATIC_ORIGINS = new Set([
 
 function resolveProxyCorsOrigin(req: Request): string {
   const origin = req.headers.get("Origin") || "";
-  if (!origin) return "https://pulselite-web.pages.dev";
+  if (!origin) return "https://boomteam-web.pages.dev";
   if (ALLOWED_STATIC_ORIGINS.has(origin)) return origin;
-  if (/^https:\/\/[a-z0-9-]+\.pulselite-web\.pages\.dev$/i.test(origin)) return origin;
+  if (/^https:\/\/[a-z0-9-]+\.(?:pulselite-web|boomteam-web)\.pages\.dev$/i.test(origin)) return origin;
   if (/^http:\/\/127\.0\.0\.1:\d+$/i.test(origin)) return origin;
   return "https://pulselite-web.pages.dev";
 }

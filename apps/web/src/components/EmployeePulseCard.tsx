@@ -66,11 +66,11 @@ interface EmployeePulseCardProps {
 }
 
 const TIMELINE_COLORS: Record<TimelineVisualCategory, string> = {
-  productive: "#22C55E",
+  productive: "#16A36A",
   meeting: "#0EA5E9",
   neutral: "#818CF8",
-  idle: "#F59E0B",
-  unproductive: "#EF4444",
+  idle: "#F2A900",
+  unproductive: "#E5484D",
 };
 
 function formatTimeHm(ts: number): string {
@@ -147,9 +147,9 @@ export const EmployeePulseCard = React.memo(function EmployeePulseCard({
       default:
         return {
           label: tx("Offline", "离线", "離線"),
-          pill: "bg-zinc-100 text-zinc-600 border-zinc-200",
+          pill: "bg-zinc-100 dark:bg-[#252525] text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-[#383838]",
           dot: "bg-zinc-400",
-          rail: "bg-zinc-300",
+          rail: "bg-zinc-300 dark:bg-zinc-600",
           pulse: false,
         };
     }
@@ -245,7 +245,7 @@ export const EmployeePulseCard = React.memo(function EmployeePulseCard({
       onMouseEnter={warmProfileRoute}
       onTouchStart={warmProfileRoute}
       onClick={handleCardSurfaceClick}
-      className="cv-card group cursor-pointer bg-white border border-[#E5E7EB] rounded-2xl overflow-hidden flex flex-col justify-between transition-colors hover:border-[#FF6600] hover:shadow-lg focus-within:ring-2 focus-within:ring-[#FF6600]"
+      className="cv-card group cursor-pointer bg-white dark:bg-[#181818] border border-[#E4E4E2] dark:border-[#2C2C2C] rounded-2xl overflow-hidden flex flex-col justify-between transition-colors hover:border-[#FF4D00] hover:shadow-lg focus-within:ring-2 focus-within:ring-[#FF4D00]"
     >
       <div>
         {/* 0. Notion-Style Card Cover (Latest Screen Capture Preview OR Semantic Top Accent Rail) */}
@@ -304,12 +304,12 @@ export const EmployeePulseCard = React.memo(function EmployeePulseCard({
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <Link
                     href={profileHref}
-                    className="font-black text-sm sm:text-[15px] text-[#09090B] group-hover:text-[#FF6600] hover:underline truncate"
+                    className="font-black text-[15px] sm:text-base text-[#111111] dark:text-white group-hover:text-[#FF4D00] hover:underline truncate"
                   >
                     {member.displayName}
                   </Link>
                   {member.employeeCode && (
-                    <span className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 font-mono text-[10px] font-bold shrink-0">
+                    <span className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-[#252525] text-zinc-800 dark:text-zinc-200 font-mono text-[10px] font-bold shrink-0">
                       {member.employeeCode}
                     </span>
                   )}
@@ -367,7 +367,7 @@ export const EmployeePulseCard = React.memo(function EmployeePulseCard({
           </div>
 
           {/* 2. Live Current Screen Context Bar */}
-          <div className="rounded-xl bg-[#F8F9FC] border border-[#E5E7EB] px-3 py-2 flex items-center justify-between gap-2 min-h-[42px]">
+          <div className="rounded-xl bg-[#F7F7F5] dark:bg-[#202020] border border-[#E5E7EB] dark:border-[#2E2E2E] px-3 py-2 flex items-center justify-between gap-2 min-h-[42px]">
             {hasLiveContext ? (
               <>
                 <div className="flex items-center gap-2 min-w-0 text-xs">
@@ -446,17 +446,17 @@ export const EmployeePulseCard = React.memo(function EmployeePulseCard({
           {/* 3. Holistic 4-Metric KPI Strip (Direct from Employee Deep Analytics) */}
           {cardProperties.showKpis && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <div className="rounded-xl bg-[#F8F9FC] border border-[#E5E7EB]/90 px-3 py-2">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-600">
+              <div className="rounded-xl bg-[#F7F7F5] dark:bg-[#202020] border border-[#E5E7EB] dark:border-[#2E2E2E] px-3 py-2">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">
                   {tx("Tracked", "累计工时", "累計工時")}
                 </div>
                 <div
                   data-testid={`employee-card-daily-${member.id}`}
-                  className="text-sm font-black font-mono text-[#09090B] tabular-nums mt-0.5"
+                  className="text-[15px] font-black font-mono text-[#111111] dark:text-white tabular-nums mt-0.5"
                 >
                   {snapshot.rangeFormatted}
                 </div>
-                <div className="text-[10px] font-mono text-zinc-600 tabular-nums truncate">
+                <div className="text-[10px] font-mono text-zinc-600 dark:text-zinc-400 tabular-nums truncate">
                   {snapshot.clockIn !== "--:--"
                     ? `${snapshot.clockIn}–${snapshot.clockOut}${
                         snapshot.outsideShiftSec > 60
@@ -467,45 +467,47 @@ export const EmployeePulseCard = React.memo(function EmployeePulseCard({
                 </div>
               </div>
 
-              <div className="rounded-xl bg-[#F8F9FC] border border-[#E5E7EB]/90 px-3 py-2">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-600">
+              <div className="rounded-xl bg-[#F7F7F5] dark:bg-[#202020] border border-[#E5E7EB] dark:border-[#2E2E2E] px-3 py-2">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">
                   {tx("Focus + Meet", "高效与会议", "高效與會議")}
                 </div>
-                <div className="text-sm font-black font-mono text-[#15803D] tabular-nums mt-0.5">
+                <div className="text-[15px] font-black font-mono text-[#15803D] dark:text-emerald-400 tabular-nums mt-0.5">
                   {formatShortHm(snapshot.focusedOnlySec + snapshot.meetingSec)}
                 </div>
-                <div className="text-[10px] font-mono text-[#0369A1] tabular-nums truncate">
+                <div className="text-[10px] font-mono text-[#0369A1] dark:text-sky-400 tabular-nums truncate">
                   {tx("Calls:", "会议:", "會議:")} {formatShortHm(snapshot.meetingSec)}
                 </div>
               </div>
 
-              <div className="rounded-xl bg-[#F8F9FC] border border-[#E5E7EB]/90 px-3 py-2">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-600">
+              <div className="rounded-xl bg-[#F7F7F5] dark:bg-[#202020] border border-[#E5E7EB] dark:border-[#2E2E2E] px-3 py-2">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">
                   {tx("Idle / HID", "空闲与输入", "閒置與輸入")}
                 </div>
-                <div className="text-sm font-black font-mono text-[#92400E] tabular-nums mt-0.5">
+                <div className="text-[15px] font-black font-mono text-[#B45309] dark:text-amber-400 tabular-nums mt-0.5">
                   {formatShortHm(snapshot.idleSec)}
                 </div>
-                <div className="text-[10px] font-mono text-zinc-600 tabular-nums inline-flex items-center gap-0.5">
-                  <MousePointer className="w-2.5 h-2.5 text-[#FF6600]" />
+                <div className="text-[10px] font-mono text-zinc-600 dark:text-zinc-400 tabular-nums inline-flex items-center gap-0.5">
+                  <MousePointer className="w-2.5 h-2.5 text-[#FF4D00]" />
                   {snapshot.activeInputPct}% {tx("input", "活跃", "活躍")}
                 </div>
               </div>
 
-              <div className="rounded-xl bg-[#F8F9FC] border border-[#E5E7EB]/90 px-3 py-2">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-600">
+              <div className="rounded-xl bg-[#F7F7F5] dark:bg-[#202020] border border-[#E5E7EB] dark:border-[#2E2E2E] px-3 py-2">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">
                   {tx("Alert / Week", "分心 / 本周", "分心 / 本週")}
                 </div>
                 <div
-                  className={`text-sm font-black font-mono tabular-nums mt-0.5 ${
-                    snapshot.unproductiveSec > 0 ? "text-[#B91C1C]" : "text-zinc-600"
+                  className={`text-[15px] font-black font-mono tabular-nums mt-0.5 ${
+                    snapshot.unproductiveSec > 0
+                      ? "text-[#B91C1C] dark:text-rose-400"
+                      : "text-zinc-700 dark:text-zinc-300"
                   }`}
                 >
                   {formatShortHm(snapshot.unproductiveSec)}
                 </div>
                 <div
                   data-testid={`employee-card-weekly-${member.id}`}
-                  className="text-[10px] font-mono text-zinc-600 tabular-nums truncate"
+                  className="text-[10px] font-mono text-zinc-600 dark:text-zinc-400 tabular-nums truncate"
                 >
                   {tx("Wk:", "周:", "週:")} {snapshot.weeklyFormatted}
                 </div>
@@ -536,21 +538,31 @@ export const EmployeePulseCard = React.memo(function EmployeePulseCard({
                 data-testid={`employee-card-24h-${member.id}`}
                 data-card-action="timeline-inspect"
                 onClick={(e) => e.stopPropagation()}
-                className="relative h-6 sm:h-5 w-full rounded-lg bg-[#F1F5F9] border border-[#E5E7EB] overflow-hidden"
+                className="relative h-6 sm:h-5 w-full rounded-lg bg-[#EFEFEC] dark:bg-[#121212] border border-[#E2E4E9] dark:border-[#2E2E2E] overflow-hidden"
               >
-                {/* Working-hours window band + subtle workday guide lines at 06:00, 12:00, 18:00 */}
+                {/* Working-hours window band + lunch break cutout + workday guide lines */}
                 {snapshot.workEndPct > snapshot.workStartPct && (
                   <div
                     style={{
                       left: `${snapshot.workStartPct}%`,
                       width: `${snapshot.workEndPct - snapshot.workStartPct}%`,
                     }}
-                    className="absolute inset-y-0 bg-[#FF4D00]/[0.07] border-x border-dashed border-[#FF4D00]/50 pointer-events-none"
+                    className="absolute inset-y-0 bg-[#FF4D00]/[0.08] border-x border-dashed border-[#FF4D00]/55 pointer-events-none"
                   />
                 )}
-                <div className="absolute inset-y-0 left-1/4 w-px bg-zinc-300/60 pointer-events-none" />
-                <div className="absolute inset-y-0 left-1/2 w-px bg-zinc-300/60 pointer-events-none" />
-                <div className="absolute inset-y-0 left-3/4 w-px bg-zinc-300/60 pointer-events-none" />
+                {snapshot.breakEnabled && snapshot.breakEndPct > snapshot.breakStartPct && (
+                  <div
+                    style={{
+                      left: `${snapshot.breakStartPct}%`,
+                      width: `${snapshot.breakEndPct - snapshot.breakStartPct}%`,
+                    }}
+                    title={tx("Lunch / Break Excluded", "午休豁免时段", "午休豁免時段")}
+                    className="absolute inset-y-0 bg-amber-400/20 dark:bg-amber-500/15 border-x border-dashed border-amber-500/60 pointer-events-none"
+                  />
+                )}
+                <div className="absolute inset-y-0 left-1/4 w-px bg-zinc-300/60 dark:bg-zinc-700/50 pointer-events-none" />
+                <div className="absolute inset-y-0 left-1/2 w-px bg-zinc-300/60 dark:bg-zinc-700/50 pointer-events-none" />
+                <div className="absolute inset-y-0 left-3/4 w-px bg-zinc-300/60 dark:bg-zinc-700/50 pointer-events-none" />
 
                 {snapshot.timelineBlocks.map((blk, idx) => (
                   <div
@@ -663,7 +675,7 @@ export const EmployeePulseCard = React.memo(function EmployeePulseCard({
                   </span>
                 </div>
                 <div
-                  className="flex items-end gap-1 h-11 sm:h-10 px-1.5 pt-1 rounded-lg bg-[#F8F9FC] border border-[#E5E7EB]/80"
+                  className="flex items-end gap-1 h-11 sm:h-10 px-1.5 pt-1 rounded-lg bg-[#F7F7F5] dark:bg-[#202020] border border-[#E5E7EB] dark:border-[#2E2E2E]"
                   data-testid={`employee-card-sparkline-${member.id}`}
                   data-card-action="spark-inspect"
                   onClick={(e) => e.stopPropagation()}
@@ -688,12 +700,12 @@ export const EmployeePulseCard = React.memo(function EmployeePulseCard({
                           style={{ height: `${heightPct}%` }}
                           className={`w-full rounded-t-[2px] transition-all ${
                             pt.sec === 0
-                              ? "bg-zinc-200"
+                              ? "bg-zinc-200 dark:bg-[#2E2E2E]"
                               : pt.isAnchorDay
-                                ? "bg-[#FF6600]"
+                                ? "bg-[#FF4D00]"
                                 : hoveredDay === idx
-                                  ? "bg-[#09090B]"
-                                  : "bg-zinc-700/80"
+                                  ? "bg-[#111111] dark:bg-white"
+                                  : "bg-zinc-700 dark:bg-zinc-400"
                           }`}
                         />
                       </div>
@@ -784,7 +796,7 @@ export const EmployeePulseCard = React.memo(function EmployeePulseCard({
       </div>
 
       {/* 7. Notion Card Footer: Sync Metadata + Deep Analytics CTA */}
-      <div className="px-4 sm:px-5 py-2.5 bg-[#F8F9FC] border-t border-[#E5E7EB] flex items-center justify-between gap-2 text-[11px]">
+      <div className="px-4 sm:px-5 py-2.5 bg-[#F7F7F5] dark:bg-[#141414] border-t border-[#E5E7EB] dark:border-[#2A2A2A] flex items-center justify-between gap-2 text-[11px]">
         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
           <span className="px-2 py-0.5 rounded-md bg-white border border-[#E5E7EB] text-zinc-700 font-semibold">
             {syncLabel}

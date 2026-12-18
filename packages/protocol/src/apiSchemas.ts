@@ -126,3 +126,60 @@ export const AdminOrgActionSchema = z.object({
   ]),
   days: z.coerce.number().int().min(1).max(365).optional().default(7),
 });
+
+export const FeedbackCategorySchema = z.enum([
+  "feature_request",
+  "workflow_ai",
+  "ux_improvement",
+  "bug_report",
+]);
+export type FeedbackCategory = z.infer<typeof FeedbackCategorySchema>;
+
+export const FeedbackPrioritySchema = z.enum(["normal", "important", "critical"]);
+export type FeedbackPriority = z.infer<typeof FeedbackPrioritySchema>;
+
+export const FeedbackStatusSchema = z.enum([
+  "new",
+  "planned",
+  "in_progress",
+  "shipped",
+  "archived",
+]);
+export type FeedbackStatus = z.infer<typeof FeedbackStatusSchema>;
+
+export const FeedbackSubmitReqSchema = z.object({
+  category: FeedbackCategorySchema.optional().default("feature_request"),
+  priority: FeedbackPrioritySchema.optional().default("normal"),
+  message: z.string().trim().min(3).max(2000),
+  pagePath: z.string().trim().max(160).optional(),
+  lang: SupportedAppLangSchema.optional().default("en"),
+});
+
+export const AdminFeedbackPatchSchema = z.object({
+  id: z.string().trim().min(1).max(128),
+  status: FeedbackStatusSchema.optional(),
+  adminReply: z.string().trim().max(1500).nullable().optional(),
+});
+
+export interface FeedbackItemRecord {
+  id: string;
+  orgId: string;
+  orgName: string;
+  inviteCode: string;
+  plan: "free" | "pro" | "enterprise";
+  memberCount: number;
+  authorId: string;
+  authorName: string;
+  authorEmail: string;
+  authorRole: z.infer<typeof RoleSchema>;
+  category: FeedbackCategory;
+  priority: FeedbackPriority;
+  message: string;
+  pagePath?: string;
+  lang: SupportedAppLang;
+  status: FeedbackStatus;
+  adminReply?: string | null;
+  repliedAt?: number | null;
+  createdAt: number;
+  updatedAt: number;
+}

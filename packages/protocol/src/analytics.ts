@@ -16,9 +16,15 @@ export interface WorkScheduleOptions {
   workStart?: string | null;
   /** Daily working-hours end "HH:MM" (00:01 - 24:00), default "18:00". */
   workEnd?: string | null;
+  /** When true, excludes [breakStart, breakEnd] (e.g. 12:00-13:00 lunch break) from net working hours & idle alerts. */
+  breakEnabled?: boolean | null;
+  /** Daily lunch / break start "HH:MM", default "12:00". */
+  breakStart?: string | null;
+  /** Daily lunch / break end "HH:MM", default "13:00". */
+  breakEnd?: string | null;
   /** Scheduled active workdays (0 = Sun .. 6 = Sat). */
   workDays?: ReadonlyArray<number> | null;
-  /** Calculation scope: "working_hours" scopes calculation modules to [workStart, workEnd] while 24h raw telemetry remains intact. */
+  /** Calculation scope: "working_hours" scopes calculation modules to [workStart, workEnd] minus break while 24h raw telemetry remains intact. */
   scope?: WorkingHoursCalcScope;
 }
 
@@ -289,22 +295,73 @@ export function minutesToHm(totalMin: number): string {
   return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
 }
 
+export function computeScheduledBreakOverlapMinutes(
+  workStart?: string | null,
+  workEnd?: string | null,
+  breakEnabled?: boolean | null,
+  breakStart?: string | null,
+  breakEnd?: string | null
+): number {
+  if (!breakEnabled) return 0;
+  const sMin = parseHmToMinutes(workStart, 540);
+  const eRaw = parseHmToMinutes(workEnd, 1080);
+  if (sMin === eRaw) return 0;
+  const eMin = eRaw > sMin ? eRaw : eRaw + 1440;
+
+  const bStart = parseHmToMinutes(breakStart, 720);
+  const bEndRaw = parseHmToMinutes(breakEnd, 780);
+  if (bStart === bEndRaw) return 0;
+  const bEnd = bEndRaw > bStart ? bEndRaw : bEndRaw + 1440;
+
+  let overlap = 0;
+  for (const offset of [-1440, 0, 1440]) {
+    const bs = bStart + offset;
+    const be = bEnd + offset;
+    const lo = Math.max(sMin, bs);
+    const hi = Math.min(eMin, be);
+    if (hi > lo) {
+      overlap += hi - lo;
+    }
+  }
+  return Math.min(eMin - sMin, overlap);
+}
+
 export function computeScheduledShiftSeconds(
   workStart?: string | null,
-  workEnd?: string | null
+  workEnd?: string | null,
+  breakEnabled?: boolean | null,
+  breakStart?: string | null,
+  breakEnd?: string | null
 ): number {
   const startMin = parseHmToMinutes(workStart, 540);
   const endMin = parseHmToMinutes(workEnd, 1080);
-  if (startMin === endMin) return 86400;
-  const diffMin = endMin > startMin ? endMin - startMin : 1440 - startMin + endMin;
-  return diffMin * 60;
+  const grossMin =
+    startMin === endMin
+      ? 1440
+      : endMin > startMin
+        ? endMin - startMin
+        : 1440 - startMin + endMin;
+  const breakOverlapMin = computeScheduledBreakOverlapMinutes(
+    workStart,
+    workEnd,
+    breakEnabled,
+    breakStart,
+    breakEnd
+  );
+  return Math.max(0, grossMin - breakOverlapMin) * 60;
 }
 
 export function computeScheduledShiftHours(
   workStart?: string | null,
-  workEnd?: string | null
+  workEnd?: string | null,
+  breakEnabled?: boolean | null,
+  breakStart?: string | null,
+  breakEnd?: string | null
 ): number {
-  return +(computeScheduledShiftSeconds(workStart, workEnd) / 3600).toFixed(2);
+  return +(
+    computeScheduledShiftSeconds(workStart, workEnd, breakEnabled, breakStart, breakEnd) /
+    3600
+  ).toFixed(2);
 }
 
 export function offsetCalendarDateIso(baseDateIso: string, daysDelta: number): string {
@@ -393,6 +450,7 @@ export interface TimesheetRow {
   offlineGapSec: number;
   productivityPct: number;
   withinShiftSec?: number;
+  duringBreakSec?: number;
   outsideShiftSec?: number;
   all24hTotalSec?: number;
   scheduledShiftSec?: number;
@@ -729,6 +787,7 @@ export function formatHm(epochSec: number, timeZone?: string | null): string {
 
 export interface PartitionedScheduleIntervals {
   withinShift: SanitizedInterval[];
+  duringBreak: SanitizedInterval[];
   outsideShift: SanitizedInterval[];
   all24h: SanitizedInterval[];
 }
@@ -749,10 +808,19 @@ function makeSubSlice(iv: SanitizedInterval, subStart: number, subEnd: number): 
   };
 }
 
+interface TaggedScheduleSegment {
+  startSec: number;
+  endSec: number;
+  kind: "shift" | "break";
+}
+
 /**
- * Partitions normalized 24-hour intervals into `withinShift` ([workStart, workEnd] in company `timezone`)
- * and `outsideShift` (before shift / after-hours overtime) with exact second-level clipping so
- * sum(withinShift) + sum(outsideShift) === sum(all24h).
+ * MECE 3-bucket partitioner: divides normalized 24-hour intervals into:
+ * - `withinShift`: active working hours `[workStart, workEnd]` MINUS `[breakStart, breakEnd]` (when `breakEnabled`)
+ * - `duringBreak`: scheduled lunch/break window `[breakStart, breakEnd]` (never penalized as idle/distraction)
+ * - `outsideShift`: before shift / after-hours overtime
+ * Guaranteeing exact second-level conservation:
+ * `sum(withinShift) + sum(duringBreak) + sum(outsideShift) === sum(all24h)`.
  */
 export function partitionIntervalsByWorkSchedule(
   rawIntervals: ReadonlyArray<RawIntervalLike>,
@@ -760,42 +828,104 @@ export function partitionIntervalsByWorkSchedule(
 ): PartitionedScheduleIntervals {
   const all24h = normalizeEmployeeTimeline(rawIntervals);
   if (all24h.length === 0) {
-    return { withinShift: [], outsideShift: [], all24h: [] };
+    return { withinShift: [], duringBreak: [], outsideShift: [], all24h: [] };
   }
   const startMin = parseHmToMinutes(schedule?.workStart, 540);
   const endMin = parseHmToMinutes(schedule?.workEnd, 1080);
-  if ((startMin === 0 && endMin === 1440) || startMin === endMin) {
-    return { withinShift: all24h, outsideShift: [], all24h };
+  const breakOn = Boolean(schedule?.breakEnabled);
+  const bStartMin = parseHmToMinutes(schedule?.breakStart, 720);
+  const bEndMin = parseHmToMinutes(schedule?.breakEnd, 780);
+  const hasValidBreak = breakOn && bStartMin !== bEndMin;
+
+  if (((startMin === 0 && endMin === 1440) || startMin === endMin) && !hasValidBreak) {
+    return { withinShift: all24h, duringBreak: [], outsideShift: [], all24h };
   }
 
   const tz = resolveEffectiveTimeZone(schedule?.timezone);
   const withinShift: SanitizedInterval[] = [];
+  const duringBreak: SanitizedInterval[] = [];
   const outsideShift: SanitizedInterval[] = [];
-  const windowCache = new Map<string, { startSec: number; endSec: number }>();
+  const segmentsCache = new Map<string, TaggedScheduleSegment[]>();
 
-  const getShiftWindowForDate = (dateIso: string): { startSec: number; endSec: number } | null => {
-    const hit = windowCache.get(dateIso);
+  const toWallEpoch = (y: number, mo: number, d: number, minOfDay: number): number => {
+    if (minOfDay === 1440) {
+      return zonedWallClockToEpochSec(y, mo, d + 1, 0, 0, 0, tz);
+    }
+    return zonedWallClockToEpochSec(
+      y,
+      mo,
+      d,
+      Math.floor(minOfDay / 60),
+      minOfDay % 60,
+      0,
+      tz
+    );
+  };
+
+  const getSegmentsForDate = (dateIso: string): TaggedScheduleSegment[] => {
+    const hit = segmentsCache.get(dateIso);
     if (hit) return hit;
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateIso);
-    if (!m) return null;
+    if (!m) return [];
     const y = Number(m[1]);
     const mo = Number(m[2]);
     const d = Number(m[3]);
-    const startH = Math.floor(startMin / 60);
-    const startM = startMin % 60;
-    const startSec = zonedWallClockToEpochSec(y, mo, d, startH, startM, 0, tz);
-    let endSec: number;
-    if (endMin === 1440) {
-      endSec = zonedWallClockToEpochSec(y, mo, d + 1, 0, 0, 0, tz);
+
+    let shiftStartSec: number;
+    let shiftEndSec: number;
+    if ((startMin === 0 && endMin === 1440) || startMin === endMin) {
+      shiftStartSec = toWallEpoch(y, mo, d, 0);
+      shiftEndSec = toWallEpoch(y, mo, d, 1440);
     } else if (endMin > startMin) {
-      endSec = zonedWallClockToEpochSec(y, mo, d, Math.floor(endMin / 60), endMin % 60, 0, tz);
+      shiftStartSec = toWallEpoch(y, mo, d, startMin);
+      shiftEndSec = toWallEpoch(y, mo, d, endMin);
     } else {
-      // Overnight shift (e.g. 22:00 -> 06:00 next day)
-      endSec = zonedWallClockToEpochSec(y, mo, d + 1, Math.floor(endMin / 60), endMin % 60, 0, tz);
+      shiftStartSec = toWallEpoch(y, mo, d, startMin);
+      shiftEndSec = toWallEpoch(y, mo, d + 1, endMin);
     }
-    const win = { startSec, endSec };
-    windowCache.set(dateIso, win);
-    return win;
+
+    if (!hasValidBreak) {
+      const single: TaggedScheduleSegment[] = [
+        { startSec: shiftStartSec, endSec: shiftEndSec, kind: "shift" },
+      ];
+      segmentsCache.set(dateIso, single);
+      return single;
+    }
+
+    // Collect break windows on `d` and `d + 1` (for overnight shifts) that overlap [shiftStartSec, shiftEndSec]
+    const breakWindows: Array<{ startSec: number; endSec: number }> = [];
+    for (const dayOffset of [0, 1]) {
+      const bs = toWallEpoch(y, mo, d + dayOffset, bStartMin);
+      const be =
+        bEndMin > bStartMin
+          ? toWallEpoch(y, mo, d + dayOffset, bEndMin)
+          : toWallEpoch(y, mo, d + dayOffset + 1, bEndMin);
+      const lo = Math.max(shiftStartSec, bs);
+      const hi = Math.min(shiftEndSec, be);
+      if (hi > lo) {
+        breakWindows.push({ startSec: lo, endSec: hi });
+      }
+    }
+    breakWindows.sort((a, b) => a.startSec - b.startSec);
+
+    const segs: TaggedScheduleSegment[] = [];
+    let cur = shiftStartSec;
+    for (const bw of breakWindows) {
+      if (bw.endSec <= cur) continue;
+      if (bw.startSec > cur) {
+        segs.push({ startSec: cur, endSec: bw.startSec, kind: "shift" });
+      }
+      const bLo = Math.max(cur, bw.startSec);
+      if (bw.endSec > bLo) {
+        segs.push({ startSec: bLo, endSec: bw.endSec, kind: "break" });
+        cur = bw.endSec;
+      }
+    }
+    if (cur < shiftEndSec) {
+      segs.push({ startSec: cur, endSec: shiftEndSec, kind: "shift" });
+    }
+    segmentsCache.set(dateIso, segs);
+    return segs;
   };
 
   for (const iv of all24h) {
@@ -807,11 +937,13 @@ export function partitionIntervalsByWorkSchedule(
       d0,
       offsetCalendarDateIso(d0, 1),
     ];
-    const windows: Array<{ startSec: number; endSec: number }> = [];
+    const windows: TaggedScheduleSegment[] = [];
     for (const cDate of candidateDates) {
-      const w = getShiftWindowForDate(cDate);
-      if (w && w.endSec > s && w.startSec < e) {
-        windows.push(w);
+      const daySegs = getSegmentsForDate(cDate);
+      for (const seg of daySegs) {
+        if (seg.endSec > s && seg.startSec < e) {
+          windows.push(seg);
+        }
       }
     }
     if (windows.length === 0) {
@@ -832,10 +964,15 @@ export function partitionIntervalsByWorkSchedule(
         }
       }
       if (cursor < e && w.startSec <= cursor && w.endSec > cursor) {
-        const inEnd = Math.min(e, w.endSec);
-        if (inEnd > cursor) {
-          withinShift.push(makeSubSlice(iv, cursor, inEnd));
-          cursor = inEnd;
+        const segEnd = Math.min(e, w.endSec);
+        if (segEnd > cursor) {
+          const slice = makeSubSlice(iv, cursor, segEnd);
+          if (w.kind === "break") {
+            duringBreak.push(slice);
+          } else {
+            withinShift.push(slice);
+          }
+          cursor = segEnd;
         }
       }
     }
@@ -845,8 +982,9 @@ export function partitionIntervalsByWorkSchedule(
   }
 
   normalizedTimelineSet.add(withinShift);
+  normalizedTimelineSet.add(duringBreak);
   normalizedTimelineSet.add(outsideShift);
-  return { withinShift, outsideShift, all24h };
+  return { withinShift, duringBreak, outsideShift, all24h };
 }
 
 function resolveIntervalsForSchedule(
@@ -1014,7 +1152,13 @@ export function buildTimesheetRows(
 ): TimesheetRow[] {
   const normalized = normalizeEmployeeTimeline(intervals);
   const tz = resolveEffectiveTimeZone(schedule?.timezone);
-  const scheduledShiftSec = computeScheduledShiftSeconds(schedule?.workStart, schedule?.workEnd);
+  const scheduledShiftSec = computeScheduledShiftSeconds(
+    schedule?.workStart,
+    schedule?.workEnd,
+    schedule?.breakEnabled,
+    schedule?.breakStart,
+    schedule?.breakEnd
+  );
   const byEmp = new Map<string, SanitizedInterval[]>();
   for (const iv of normalized) {
     const arr = byEmp.get(iv.employeeId) ?? [];
@@ -1029,8 +1173,9 @@ export function buildTimesheetRows(
     const scopedList = schedule?.scope === "working_hours" ? partitioned.withinShift : partitioned.all24h;
     const s = summarizeIntervals(scopedList, { timezone: tz, scope: "all_24h" });
     const withinShiftSec = partitioned.withinShift.reduce((acc, iv) => acc + iv.durationSec, 0);
+    const duringBreakSec = partitioned.duringBreak.reduce((acc, iv) => acc + iv.durationSec, 0);
     const outsideShiftSec = partitioned.outsideShift.reduce((acc, iv) => acc + iv.durationSec, 0);
-    const all24hTotalSec = withinShiftSec + outsideShiftSec;
+    const all24hTotalSec = withinShiftSec + duringBreakSec + outsideShiftSec;
     const firstTs = allList[0]?.startedAt ?? 0;
     const lastTs = allList.reduce((mx, iv) => Math.max(mx, iv.startedAt + iv.durationSec), 0);
 
@@ -1053,6 +1198,7 @@ export function buildTimesheetRows(
       offlineGapSec: s.offlineGapSec,
       productivityPct: s.productivityPct,
       withinShiftSec,
+      duringBreakSec,
       outsideShiftSec,
       all24hTotalSec,
       scheduledShiftSec,
@@ -1633,10 +1779,14 @@ export interface EmployeeHolisticSnapshot extends EmployeeCardMetrics {
   rangeTotalSec: number;
   rangeFormatted: string;
   withinShiftSec: number;
+  duringBreakSec: number;
   outsideShiftSec: number;
   all24hRangeSec: number;
   workStartPct: number;
   workEndPct: number;
+  breakEnabled: boolean;
+  breakStartPct: number;
+  breakEndPct: number;
   meetingSec: number;
   manualSec: number;
   focusedOnlySec: number;
@@ -1721,8 +1871,9 @@ export function buildEmployeeHolisticSnapshot(
   normalizedTimelineSet.add(rangeAll24h);
   const partitionedRange = partitionIntervalsByWorkSchedule(rangeAll24h, schedule);
   const withinShiftSec = partitionedRange.withinShift.reduce((acc, iv) => acc + iv.durationSec, 0);
+  const duringBreakSec = partitionedRange.duringBreak.reduce((acc, iv) => acc + iv.durationSec, 0);
   const outsideShiftSec = partitionedRange.outsideShift.reduce((acc, iv) => acc + iv.durationSec, 0);
-  const all24hRangeSec = withinShiftSec + outsideShiftSec;
+  const all24hRangeSec = withinShiftSec + duringBreakSec + outsideShiftSec;
   const rangeIntervals =
     schedule?.scope === "working_hours" ? partitionedRange.withinShift : partitionedRange.all24h;
 
@@ -1824,16 +1975,25 @@ export function buildEmployeeHolisticSnapshot(
   const endMin = parseHmToMinutes(schedule?.workEnd, 1080);
   const workStartPct = +((startMin / 1440) * 100).toFixed(2);
   const workEndPct = +((endMin / 1440) * 100).toFixed(2);
+  const breakOn = Boolean(schedule?.breakEnabled);
+  const bStartMin = parseHmToMinutes(schedule?.breakStart, 720);
+  const bEndMin = parseHmToMinutes(schedule?.breakEnd, 780);
+  const breakStartPct = +((bStartMin / 1440) * 100).toFixed(2);
+  const breakEndPct = +((bEndMin / 1440) * 100).toFixed(2);
 
   return {
     ...baseCard,
     rangeTotalSec,
     rangeFormatted: formatShortHm(rangeTotalSec),
     withinShiftSec,
+    duringBreakSec,
     outsideShiftSec,
     all24hRangeSec,
     workStartPct,
     workEndPct,
+    breakEnabled: breakOn,
+    breakStartPct,
+    breakEndPct,
     meetingSec: rangeSummary.meetingSec,
     manualSec: rangeSummary.manualSec,
     focusedOnlySec,

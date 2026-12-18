@@ -4,8 +4,11 @@ import {
   AppRule,
   DEFAULT_APP_CATALOG,
   hashAgentLockPassword,
+  isCustomOrModifiedAppRule,
   LicenseInfo,
   ManualTimeRequest,
+  mergeAppRulesPreservingCustom,
+  normalizeAppRulePattern,
   normalizeTrackingPolicy,
   OrgConfig,
   OrgMember,
@@ -80,6 +83,95 @@ let dbMutationEpoch = 0;
 let lastVaultConfigAppliedAtMs = 0;
 
 const FAST_BOOT_STORAGE_KEY = "boomteam_fast_boot_v1";
+const CUSTOM_RULES_JOURNAL_PREFIX = "boomteam_custom_rules_journal_v1:";
+
+export interface OwnerCustomRulesJournal {
+  overrides: AppRule[];
+  deletedPatterns: string[];
+  hasPendingCloudSync: boolean;
+  updatedAt: number;
+}
+
+export function readOwnerCustomRulesJournal(orgId: string): OwnerCustomRulesJournal {
+  const empty: OwnerCustomRulesJournal = {
+    overrides: [],
+    deletedPatterns: [],
+    hasPendingCloudSync: false,
+    updatedAt: 0,
+  };
+  if (!orgId || typeof localStorage === "undefined") return empty;
+  try {
+    const raw = localStorage.getItem(`${CUSTOM_RULES_JOURNAL_PREFIX}${orgId}`);
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw) as Partial<OwnerCustomRulesJournal>;
+    return {
+      overrides: Array.isArray(parsed.overrides) ? parsed.overrides : [],
+      deletedPatterns: Array.isArray(parsed.deletedPatterns) ? parsed.deletedPatterns : [],
+      hasPendingCloudSync: Boolean(parsed.hasPendingCloudSync),
+      updatedAt: Number(parsed.updatedAt ?? 0),
+    };
+  } catch {
+    return empty;
+  }
+}
+
+function writeOwnerCustomRulesJournal(orgId: string, journal: OwnerCustomRulesJournal): void {
+  if (!orgId || typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(`${CUSTOM_RULES_JOURNAL_PREFIX}${orgId}`, JSON.stringify(journal));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function recordOwnerCustomRulesBatch(orgId: string, rules: ReadonlyArray<AppRule>): void {
+  if (!orgId || rules.length === 0) return;
+  const current = readOwnerCustomRulesJournal(orgId);
+  const byPat = new Map<string, AppRule>(
+    current.overrides.map((r) => [normalizeAppRulePattern(r.pattern), r])
+  );
+  const deletedSet = new Set(current.deletedPatterns.map((p) => normalizeAppRulePattern(p)));
+  for (const r of rules) {
+    const pat = normalizeAppRulePattern(r.pattern);
+    if (!pat) continue;
+    deletedSet.delete(pat);
+    byPat.set(pat, { ...r, pattern: pat });
+  }
+  writeOwnerCustomRulesJournal(orgId, {
+    overrides: Array.from(byPat.values()),
+    deletedPatterns: Array.from(deletedSet),
+    hasPendingCloudSync: true,
+    updatedAt: Date.now(),
+  });
+}
+
+export function recordOwnerDeletedRule(orgId: string, pattern: string): void {
+  const pat = normalizeAppRulePattern(pattern);
+  if (!orgId || !pat) return;
+  const current = readOwnerCustomRulesJournal(orgId);
+  const nextOverrides = current.overrides.filter(
+    (r) => normalizeAppRulePattern(r.pattern) !== pat
+  );
+  const deletedSet = new Set(current.deletedPatterns.map((p) => normalizeAppRulePattern(p)));
+  deletedSet.add(pat);
+  writeOwnerCustomRulesJournal(orgId, {
+    overrides: nextOverrides,
+    deletedPatterns: Array.from(deletedSet),
+    hasPendingCloudSync: true,
+    updatedAt: Date.now(),
+  });
+}
+
+export function markOwnerCustomRulesCloudSynced(orgId: string): void {
+  if (!orgId) return;
+  const current = readOwnerCustomRulesJournal(orgId);
+  if (!current.hasPendingCloudSync) return;
+  writeOwnerCustomRulesJournal(orgId, {
+    ...current,
+    hasPendingCloudSync: false,
+    updatedAt: Date.now(),
+  });
+}
 
 export interface FastBootSnapshot {
   session: WorkspaceSession;
@@ -322,7 +414,16 @@ export async function applyOrgConfigToVault(
     localStorage.removeItem("boomteam_sim_enabled");
   }
   const normalizedPolicy = normalizeTrackingPolicy(config.policy);
-  const nextRules = config.appRules.length > 0 ? config.appRules : DEFAULT_APP_CATALOG;
+  const journal =
+    token !== "sim-jwt-token"
+      ? readOwnerCustomRulesJournal(config.orgId)
+      : { overrides: [], deletedPatterns: [], hasPendingCloudSync: false, updatedAt: 0 };
+  const nextRules = mergeAppRulesPreservingCustom(
+    config.appRules.length > 0 ? config.appRules : DEFAULT_APP_CATALOG,
+    journal.overrides,
+    journal.deletedPatterns,
+    DEFAULT_APP_CATALOG
+  );
   const nextSession: WorkspaceSession = {
     key: "active",
     orgId: config.orgId,
@@ -362,6 +463,8 @@ export async function applyOrgConfigToVault(
       await db.tasks.bulkPut(config.tasks);
 
       const skipAppRulesRewrite =
+        !journal.hasPendingCloudSync &&
+        journal.overrides.length === 0 &&
         prevSession?.orgId === config.orgId &&
         (prevSession?.rulesVersion ?? 1) === (config.rulesVersion ?? 1) &&
         existingRulesCount === nextRules.length;
@@ -379,6 +482,7 @@ export async function applyOrgConfigToVault(
 
 export {
   COMMON_COMPANY_TIMEZONES,
+  buildAiWorkflowAnalysisPrompt,
   buildDailyBreakdown,
   buildEmployeeHolisticSnapshot,
   buildGumroadCheckoutUrl,
@@ -388,6 +492,7 @@ export {
   compareSemver,
   computePeriodDelta,
   computeProcrastinationAlerts,
+  computeScheduledBreakOverlapMinutes,
   computeScheduledShiftHours,
   computeScheduledShiftSeconds,
   detectAiPromptIntent,
@@ -403,11 +508,14 @@ export {
   generateDeterministicAiResponse,
   getPreviousDateRange,
   getTimeZoneOffsetLabel,
+  isCustomOrModifiedAppRule,
   isInDateRange,
   isInSelectedDate,
   isValidIanaTimeZone,
   matchAppRule,
+  mergeAppRulesPreservingCustom,
   minutesToHm,
+  normalizeAppRulePattern,
   normalizeEmployeeTimeline,
   offsetCalendarDateIso,
   parseHmToMinutes,
@@ -430,6 +538,7 @@ export type {
   AiQuestionTopic,
   AiResolvedWindow,
   AiSummaryHorizon,
+  BuildAiWorkflowPromptInput,
   BuildWorkspaceAiDigestInput,
   CardTopActivity,
   CompanyTimeZoneOption,
@@ -440,9 +549,14 @@ export type {
   EmployeeHolisticSnapshot,
   EmployeePhaseDigest,
   EmployeeWorkItemDigest,
+  FeedbackCategory,
+  FeedbackItemRecord,
+  FeedbackPriority,
+  FeedbackStatus,
   GumroadCheckoutParams,
   IntervalSummary,
   MiniTimelineBlock,
+  OrgUsageStats,
   PartitionedScheduleIntervals,
   PendingClaimAiDigest,
   PeriodDelta,

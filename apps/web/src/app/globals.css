@@ -252,21 +252,31 @@ html:not(.dark) .bg-\[\#111111\] {
 /* Dark Theme Complete Semantic Surface Hierarchy (#111111 -> #181818 -> #202020) */
 html.dark .bg-\[\#F8F9FC\],
 html.dark .bg-\[\#FAFAFA\],
-html.dark .bg-\[\#F7F7F5\] {
+html.dark .bg-\[\#F7F7F5\],
+html.dark .bg-\[\#F4F4F1\],
+html.dark .bg-\[\#F8F9FC\]\/70,
+html.dark .bg-\[\#FAFAFA\]\/70,
+html.dark .bg-\[\#F7F7F5\]\/70 {
   background-color: #111111;
 }
 
 html.dark .bg-white .bg-\[\#F8F9FC\],
 html.dark .bg-white .bg-\[\#FAFAFA\],
 html.dark .bg-white .bg-\[\#F7F7F5\],
+html.dark .bg-white .bg-\[\#F8F9FC\]\/70,
+html.dark .bg-white .bg-\[\#F7F7F5\]\/70,
 html.dark .bg-\[\#FFFFFF\] .bg-\[\#F8F9FC\],
 html.dark .bg-\[\#FFFFFF\] .bg-\[\#F7F7F5\],
 html.dark .bg-\[\#F1F5F9\],
+html.dark .bg-\[\#EFEFEC\],
 html.dark .bg-\[\#F3F4F6\],
 html.dark .bg-zinc-50,
 html.dark .bg-zinc-100,
+html.dark .bg-zinc-100\/80,
+html.dark .bg-zinc-100\/70,
 html.dark .bg-slate-50,
-html.dark .bg-slate-100 {
+html.dark .bg-slate-100,
+html.dark .bg-slate-100\/70 {
   background-color: #202020;
 }
 
@@ -325,9 +335,13 @@ html.dark .text-slate-500 {
 /* Borders & table dividers (#303030 in Dark Mode per Section 08) */
 html.dark .border-\[\#E5E7EB\],
 html.dark .border-\[\#E4E4E7\],
+html.dark .border-\[\#E4E4E2\],
+html.dark .border-\[\#E2E4E9\],
 html.dark .border-\[\#EAEAEA\],
 html.dark .border-\[\#E5E7EB\]\/90,
 html.dark .border-\[\#E5E7EB\]\/80,
+html.dark .border-\[\#E4E4E7\]\/80,
+html.dark .border-\[\#EAEAEA\]\/80,
 html.dark .border-zinc-200,
 html.dark .border-slate-200 {
   border-color: #303030;

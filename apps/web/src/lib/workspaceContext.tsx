@@ -42,6 +42,7 @@ export interface AiQuickSummaryRequest {
   prompt?: string;
   employeeId?: string;
   autoSend?: boolean;
+  tab?: "feed" | "feedback";
 }
 
 const SIDEBAR_COLLAPSED_KEY = "boomteam_sidebar_collapsed";
@@ -488,6 +489,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       timezone: resolvedTz,
       workStart: activeSession?.policy?.workStart || "09:00",
       workEnd: activeSession?.policy?.workEnd || "18:00",
+      breakEnabled: Boolean(activeSession?.policy?.breakEnabled),
+      breakStart: activeSession?.policy?.breakStart || "12:00",
+      breakEnd: activeSession?.policy?.breakEnd || "13:00",
       workDays: activeSession?.policy?.workDays ?? [1, 2, 3, 4, 5],
       scope: calcScope,
     }),
@@ -495,14 +499,30 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       resolvedTz,
       activeSession?.policy?.workStart,
       activeSession?.policy?.workEnd,
+      activeSession?.policy?.breakEnabled,
+      activeSession?.policy?.breakStart,
+      activeSession?.policy?.breakEnd,
       activeSession?.policy?.workDays,
       calcScope,
     ]
   );
 
   const scheduledShiftHours = useMemo(
-    () => computeScheduledShiftHours(workSchedule.workStart, workSchedule.workEnd),
-    [workSchedule.workStart, workSchedule.workEnd]
+    () =>
+      computeScheduledShiftHours(
+        workSchedule.workStart,
+        workSchedule.workEnd,
+        workSchedule.breakEnabled,
+        workSchedule.breakStart,
+        workSchedule.breakEnd
+      ),
+    [
+      workSchedule.workStart,
+      workSchedule.workEnd,
+      workSchedule.breakEnabled,
+      workSchedule.breakStart,
+      workSchedule.breakEnd,
+    ]
   );
 
   // Stable base peers snapshot for legacy consumers so WorkspaceContext does not thrash on counter ticks

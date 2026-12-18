@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  DEFAULT_APP_CATALOG,
   TrackingPolicySchema,
+  buildAiWorkflowAnalysisPrompt,
   buildDailyBreakdown,
   buildEmployeeHolisticSnapshot,
   buildTimesheetRows,
@@ -12,10 +14,13 @@ import {
   formatHm,
   formatLocalDateIso,
   getTimeZoneOffsetLabel,
+  isCustomOrModifiedAppRule,
   isInDateRange,
   isValidIanaTimeZone,
   matchAppRule,
+  mergeAppRulesPreservingCustom,
   minutesToHm,
+  normalizeAppRulePattern,
   normalizeEmployeeTimeline,
   normalizeTrackingPolicy,
   parseHmToMinutes,
@@ -311,4 +316,156 @@ test("memoized IANA timezone & civil-date engine executes 20,000 date/time ops i
   const elapsedMs = performance.now() - t0;
   assert.equal(insideCount, 20000);
   assert.ok(elapsedMs < 150, `Expected 60,000 zoned ops in <150ms, took ${elapsedMs.toFixed(2)}ms`);
+});
+
+test("MECE lunch break (12:00–13:00) deducts net shift target, excludes break idle/browsing from penalties, and preserves 24h conservation", () => {
+  assert.equal(computeScheduledShiftHours("09:00", "18:00", true, "12:00", "13:00"), 8);
+  assert.equal(computeScheduledShiftSeconds("09:00", "18:00", true, "12:00", "13:00"), 8 * 3600);
+
+  const tz = "Asia/Taipei";
+  const t = (h, m) => zonedWallClockToEpochSec(2026, 7, 20, h, m, 0, tz);
+
+  // Morning focus 09:00-12:00 (3h), Lunch YouTube + Idle 12:00-13:00 (1h), Afternoon focus 13:00-18:00 (5h), Late night 21:00-22:00 (1h)
+  const raw = [
+    { employeeId: "u_alice", startedAt: t(9, 0), durationSec: 3 * 3600, state: "active", processName: "Code.exe", windowTitle: "api.ts - BOOM TEAM", domain: null, productivityScore: 1 },
+    { employeeId: "u_alice", startedAt: t(12, 0), durationSec: 1800, state: "idle", processName: "Explorer.exe", domain: null, productivityScore: 0 },
+    { employeeId: "u_alice", startedAt: t(12, 30), durationSec: 1800, state: "active", processName: "chrome.exe", windowTitle: "Lunch Vlog", domain: "youtube.com", productivityScore: -1 },
+    { employeeId: "u_alice", startedAt: t(13, 0), durationSec: 5 * 3600, state: "active", processName: "Code.exe", windowTitle: "dashboard.tsx - BOOM TEAM", domain: null, productivityScore: 1 },
+    { employeeId: "u_alice", startedAt: t(21, 0), durationSec: 3600, state: "active", processName: "Code.exe", windowTitle: "hotfix.ts", domain: null, productivityScore: 1 },
+  ];
+
+  const teamSchedule = {
+    timezone: tz,
+    workStart: "09:00",
+    workEnd: "18:00",
+    workDays: [1, 2, 3, 4, 5],
+    scope: "working_hours",
+    breakEnabled: true,
+    breakStart: "12:00",
+    breakEnd: "13:00",
+  };
+
+  const part = partitionIntervalsByWorkSchedule(raw, teamSchedule);
+  const sumSec = (arr) => arr.reduce((a, x) => a + x.durationSec, 0);
+
+  assert.equal(sumSec(part.withinShift), 8 * 3600);
+  assert.equal(sumSec(part.duringBreak), 3600);
+  assert.equal(sumSec(part.outsideShift), 3600);
+  assert.equal(
+    sumSec(part.withinShift) + sumSec(part.duringBreak) + sumSec(part.outsideShift),
+    sumSec(part.all24h)
+  );
+
+  // Lunch idle & YouTube at 12:00-13:00 do NOT lower Focus % or trigger false procrastination alerts!
+  const summary = summarizeIntervals(raw, teamSchedule);
+  assert.equal(summary.totalTrackedSec, 8 * 3600);
+  assert.equal(summary.idleSec, 0);
+  assert.equal(summary.unproductiveSec, 0);
+  assert.equal(summary.productivityPct, 100);
+
+  const alerts = computeProcrastinationAlerts(MEMBERS, raw, teamSchedule);
+  assert.equal(alerts.length, 0);
+
+  // Solo / 24h Flexible mode counts all 10 hours across the entire 24h day
+  const soloSummary = summarizeIntervals(raw, { ...teamSchedule, scope: "all_24h" });
+  assert.equal(soloSummary.totalTrackedSec, 10 * 3600);
+});
+
+test("normalizeAppRulePattern cleans pasted URLs and mergeAppRulesPreservingCustom protects owner rules across updates", () => {
+  assert.equal(
+    normalizeAppRulePattern("https://ERP.Internal-Corp.com:8443/orders/list?tab=active"),
+    "erp.internal-corp.com"
+  );
+  assert.equal(normalizeAppRulePattern("*.Sub.Company.io/login"), "*.sub.company.io");
+  assert.equal(normalizeAppRulePattern("  CustomERP.EXE  "), "customerp.exe");
+
+  const ownerCustomRule = {
+    pattern: "erp.internal-corp.com",
+    displayName: "Internal ERP",
+    category: "Operations",
+    productivityScore: 1,
+  };
+  // Owner overrides youtube.com from -1 (default) to +1 (marketing video team)
+  const ownerOverrideYoutube = {
+    pattern: "youtube.com",
+    displayName: "YouTube Brand Channel",
+    category: "Marketing",
+    productivityScore: 1,
+  };
+
+  assert.equal(isCustomOrModifiedAppRule(ownerCustomRule), true);
+  assert.equal(isCustomOrModifiedAppRule(ownerOverrideYoutube), true);
+
+  // Simulate an app update where remote config only had older default rules
+  const merged = mergeAppRulesPreservingCustom(
+    DEFAULT_APP_CATALOG,
+    [ownerCustomRule, ownerOverrideYoutube],
+    [],
+    DEFAULT_APP_CATALOG
+  );
+
+  const erp = merged.find((r) => r.pattern === "erp.internal-corp.com");
+  const yt = merged.find((r) => r.pattern === "youtube.com");
+  assert.equal(erp?.productivityScore, 1);
+  assert.equal(erp?.displayName, "Internal ERP");
+  assert.equal(yt?.productivityScore, 1);
+  assert.equal(yt?.displayName, "YouTube Brand Channel");
+});
+
+test("buildAiWorkflowAnalysisPrompt localizes into user UI language and detects repetitive Tool A <-> Tool B loops", () => {
+  const tz = "Asia/Taipei";
+  const base = zonedWallClockToEpochSec(2026, 7, 20, 9, 0, 0, tz);
+  // Create 5 back-and-forth transitions between Excel.exe and chrome.exe (crm.acme.com)
+  const loopIntervals = [];
+  for (let i = 0; i < 8; i++) {
+    const isExcel = i % 2 === 0;
+    loopIntervals.push({
+      employeeId: "u_alice",
+      startedAt: base + i * 300,
+      durationSec: 300,
+      state: "active",
+      processName: isExcel ? "EXCEL.EXE" : "chrome.exe",
+      windowTitle: isExcel ? "Q3_Order_Reconciliation.xlsx" : "Acme CRM - Order Lookup",
+      domain: isExcel ? null : "crm.acme.com",
+      fullUrl: isExcel ? null : "https://crm.acme.com/orders",
+      productivityScore: 1,
+    });
+  }
+
+  const promptEn = buildAiWorkflowAnalysisPrompt({
+    lang: "en",
+    orgName: "Acme Global",
+    dateFrom: "2026-07-20",
+    dateTo: "2026-07-20",
+    schedule: {
+      timezone: tz,
+      workStart: "09:00",
+      workEnd: "18:00",
+      scope: "working_hours",
+      breakEnabled: true,
+      breakStart: "12:00",
+      breakEnd: "13:00",
+    },
+    members: MEMBERS,
+    intervals: loopIntervals,
+    appRules: DEFAULT_APP_CATALOG,
+  });
+
+  assert.ok(promptEn.includes("Respond in English"));
+  assert.ok(promptEn.includes("12:00–13:00"));
+  assert.ok(promptEn.includes("Q3_Order_Reconciliation.xlsx"));
+  assert.ok(promptEn.includes("<->"));
+
+  const promptZhCn = buildAiWorkflowAnalysisPrompt({
+    lang: "zh-CN",
+    orgName: "Acme Global",
+    dateFrom: "2026-07-20",
+    dateTo: "2026-07-20",
+    schedule: { timezone: tz, scope: "all_24h" },
+    members: MEMBERS,
+    intervals: loopIntervals,
+    appRules: DEFAULT_APP_CATALOG,
+  });
+  assert.ok(promptZhCn.includes("请全程使用简体中文回答"));
+  assert.ok(promptZhCn.includes("24 小时弹性"));
 });

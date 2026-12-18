@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -27,6 +27,7 @@ import {
 import { OrgMember, ScreenshotMeta } from "@pulselite/protocol";
 import { AppShell } from "@/components/AppShell";
 import { AnalyticsGate } from "@/components/AnalyticsGate";
+import { AiExternalShareBar } from "@/components/AiExternalShareBar";
 import { ScreenshotLightbox } from "@/components/ScreenshotLightbox";
 import { KpiSkeletonGrid, TableSkeleton } from "@/components/StatePrimitives";
 import { useToast } from "@/components/ToastProvider";
@@ -41,6 +42,7 @@ const ActivityTimelineChart = dynamic(
   }
 );
 import {
+  buildAiWorkflowAnalysisPrompt,
   buildDailyBreakdown,
   db,
   escapeCsvCell,
@@ -67,7 +69,7 @@ function formatDateTime(epochSec: number, timeZone?: string | null): string {
 }
 
 function EmployeeProfileContent() {
-  const { tx } = useI18n();
+  const { tx, lang } = useI18n();
   const { pushToast } = useToast();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -88,6 +90,9 @@ function EmployeeProfileContent() {
     loading,
     intervalsByEmployee,
     screenshotsByEmployee,
+    appRules,
+    projects,
+    tasks,
   } = useTelemetryData();
 
   const requestedId = searchParams.get("id") || "";
@@ -406,60 +411,39 @@ function EmployeeProfileContent() {
     );
   }
 
+  const buildEmployeeAiScript = useCallback(() => {
+    if (!member) return "";
+    return buildAiWorkflowAnalysisPrompt({
+      lang,
+      orgName: session?.orgName || "BOOM TEAM Workspace",
+      dateFrom,
+      dateTo,
+      schedule: workSchedule,
+      members: [member],
+      teams: session?.teams,
+      intervals: empIntervalsAll24h,
+      projects,
+      tasks,
+      appRules,
+      targetEmployeeId: member.id,
+    });
+  }, [
+    member,
+    lang,
+    session?.orgName,
+    session?.teams,
+    dateFrom,
+    dateTo,
+    workSchedule,
+    empIntervalsAll24h,
+    projects,
+    tasks,
+    appRules,
+  ]);
+
   function handleCopyAiAudit() {
     if (!member) return;
-    const payload = {
-      employee: {
-        id: member.employeeCode || member.id,
-        name: member.displayName,
-        department: member.teamId,
-        role: member.role,
-      },
-      dateRange: { from: dateFrom, to: dateTo },
-      kpis: {
-        totalTracked: formatHms(metrics.totalSec),
-        productiveFocus: formatHms(metrics.productiveSec),
-        meetings: formatHms(metrics.meetingSec),
-        mouseKeyboardIdle: formatHms(metrics.idleStateSec),
-        unproductiveDistraction: formatHms(metrics.unproductiveSec),
-        productiveFocusPct: `${metrics.productivePct}%`,
-        activeMouseInputPct: `${metrics.activeInputPct}%`,
-        longestIdleSeconds: metrics.maxIdleSecObserved,
-      },
-      topFilesAndWindowTitles: topTitles.slice(0, 10).map((t) => ({
-        title: t.title,
-        app: t.app,
-        duration: formatHms(t.sec),
-        score: t.score,
-      })),
-      topWebsitesAndUrls: topUrls.slice(0, 10).map((u) => ({
-        domain: u.domain,
-        url: u.sampleUrl,
-        title: u.sampleTitle,
-        duration: formatHms(u.sec),
-        score: u.score,
-      })),
-      dailySummary: dailyBreakdown.map((d) => ({
-        date: d.date,
-        clockIn: formatHm(d.firstTs),
-        clockOut: formatHm(d.lastTs),
-        total: formatHms(d.totalSec),
-        productive: formatHms(d.productiveSec),
-        idle: formatHms(d.idleSec),
-        unproductive: formatHms(d.unproductiveSec),
-      })),
-    };
-
-    const promptText = `You are an Executive Operations & Workforce Productivity Analyst. Analyze the following verified computer telemetry for employee "${member.displayName}" (${member.employeeCode || member.id}) from ${dateFrom} to ${dateTo}.
-Evaluate:
-1. Key deliverables & specific documents/spreadsheets/tools worked on (cite exact window titles and URLs).
-2. Focus efficiency, active mouse/keyboard engagement rate, and idle/procrastination patterns.
-3. Unproductive distractions or off-task browsing (cite exact video titles, domains, and durations).
-4. Concrete coaching recommendations for the manager.
-
-TELEMETRY EVIDENCE JSON:
-${JSON.stringify(payload, null, 2)}`;
-
+    const promptText = buildEmployeeAiScript();
     void navigator.clipboard.writeText(promptText);
     setCopiedPrompt(true);
     setTimeout(() => setCopiedPrompt(false), 2500);
@@ -681,6 +665,17 @@ ${JSON.stringify(payload, null, 2)}`;
           </div>
         </div>
       </div>
+
+      {/* 1-Click AI Workflow, Routine, Repetitive-Task & Effectiveness Analysis Share Bar */}
+      <AiExternalShareBar
+        compact
+        buildPrompt={buildEmployeeAiScript}
+        subjectLabel={tx(
+          `AI Workflow, Routine & Automation Script for ${member.displayName}`,
+          `${member.displayName} 的 AI 工作流、日常规律与自动化提效分析脚本`,
+          `${member.displayName} 的 AI 工作流、日常規律與自動化提效分析腳本`
+        )}
+      />
 
       {/* 6 Deep KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5">

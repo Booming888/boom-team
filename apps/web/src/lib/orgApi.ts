@@ -1,14 +1,41 @@
-import { normalizeTrackingPolicy, OrgConfig } from "@pulselite/protocol";
-import { applyOrgConfigToVault, db, isOrgConfigFresh } from "./db";
+import {
+  FeedbackCategory,
+  FeedbackItemRecord,
+  FeedbackPriority,
+  normalizeTrackingPolicy,
+  OrgConfig,
+  SupportedAppLang,
+} from "@pulselite/protocol";
+import {
+  applyOrgConfigToVault,
+  db,
+  isOrgConfigFresh,
+  markOwnerCustomRulesCloudSynced,
+} from "./db";
 import { OrgConfigBroadcastResult, webrtcSync } from "./webrtcSync";
 
 export const DIRECT_WORKER_API_URL = "https://pulselite-signaling.bentleyhsh88.workers.dev";
 export const FALLBACK_PAGES_API_URL = "https://pulselite-web.pages.dev";
+export const BOOMTEAM_PAGES_API_URL = "https://boomteam-web.pages.dev";
 
 export const DEFAULT_API_BASE_URL =
   process.env.NEXT_PUBLIC_SIGNALING_URL || DIRECT_WORKER_API_URL;
 
 let stickyFallbackToPages = false;
+
+function resolvePagesProxyOrigin(): string {
+  if (typeof window !== "undefined" && window.location?.origin) {
+    const origin = window.location.origin;
+    if (
+      origin === BOOMTEAM_PAGES_API_URL ||
+      origin === FALLBACK_PAGES_API_URL ||
+      /^https:\/\/[a-z0-9-]+\.(?:pulselite-web|boomteam-web)\.pages\.dev$/i.test(origin)
+    ) {
+      return origin;
+    }
+  }
+  return FALLBACK_PAGES_API_URL;
+}
 
 export function resolveApiBaseUrl(signalingUrl?: string | null): string {
   const raw = (signalingUrl || "").trim().replace(/\/$/, "");
@@ -16,7 +43,7 @@ export function resolveApiBaseUrl(signalingUrl?: string | null): string {
     return raw;
   }
   if (stickyFallbackToPages) {
-    return FALLBACK_PAGES_API_URL;
+    return resolvePagesProxyOrigin();
   }
   return DIRECT_WORKER_API_URL;
 }
@@ -24,7 +51,7 @@ export function resolveApiBaseUrl(signalingUrl?: string | null): string {
 /**
  * Direct 1-hop edge fetch (`pulselite-signaling.bentleyhsh88.workers.dev`) that eliminates
  * the Cloudflare Pages Function middleman hop (-150 ms TTFB & 50% lower Worker quota under load),
- * while automatically failing over to same-origin Pages Functions (`pulselite-web.pages.dev`)
+ * while automatically failing over to same-origin Pages Functions (`pulselite-web.pages.dev` or `boomteam-web.pages.dev`)
  * if a regional ISP blocks `*.workers.dev`.
  */
 export async function smartEdgeFetch(
@@ -41,10 +68,11 @@ export async function smartEdgeFetch(
     const res = await fetch(`${primary}${path}`, init);
     return { res, baseUrl: primary };
   } catch (err) {
-    if (!isLocal && primary !== FALLBACK_PAGES_API_URL) {
+    const fallbackOrigin = resolvePagesProxyOrigin();
+    if (!isLocal && primary !== fallbackOrigin) {
       stickyFallbackToPages = true;
-      const res = await fetch(`${FALLBACK_PAGES_API_URL}${path}`, init);
-      return { res, baseUrl: FALLBACK_PAGES_API_URL };
+      const res = await fetch(`${fallbackOrigin}${path}`, init);
+      return { res, baseUrl: fallbackOrigin };
     }
     throw err;
   }
@@ -145,6 +173,7 @@ export async function pushCurrentVaultConfigToRemote(options?: {
       return { ok: false, error: json.error || `HTTP ${res.status}` };
     }
     if (json.config) {
+      markOwnerCustomRulesCloudSynced(session.orgId);
       const latestSelf =
         json.config.members.find((m) => m.id === session.currentUser.id) ?? session.currentUser;
       await applyOrgConfigToVault(json.config, session.token, latestSelf, baseUrl);
@@ -153,6 +182,63 @@ export async function pushCurrentVaultConfigToRemote(options?: {
       Boolean(options?.agentLockPassword || options?.clearAgentLockPassword)
     );
     return { ok: true, config: json.config, agentPush };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Network error" };
+  }
+}
+
+export async function fetchWorkspaceFeedback(): Promise<FeedbackItemRecord[]> {
+  const session = await db.sessions.get("active");
+  if (!session?.token || session.token === "sim-jwt-token") {
+    return [];
+  }
+  try {
+    const { res } = await smartEdgeFetch(
+      "/api/org/feedback",
+      { headers: { Authorization: `Bearer ${session.token}` } },
+      session.signalingUrl
+    );
+    if (!res.ok) return [];
+    const json = (await res.json()) as { ok?: boolean; items?: FeedbackItemRecord[] };
+    return json.ok && Array.isArray(json.items) ? json.items : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function submitWorkspaceFeedback(payload: {
+  category: FeedbackCategory;
+  priority: FeedbackPriority;
+  message: string;
+  pagePath?: string;
+  lang?: SupportedAppLang;
+}): Promise<{ ok: boolean; item?: FeedbackItemRecord; error?: string }> {
+  const session = await db.sessions.get("active");
+  if (!session?.token || session.token === "sim-jwt-token") {
+    return { ok: false, error: "Sign in to your company workspace to send feedback to the product team." };
+  }
+  try {
+    const { res } = await smartEdgeFetch(
+      "/api/org/feedback",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify(payload),
+      },
+      session.signalingUrl
+    );
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      item?: FeedbackItemRecord;
+      error?: string;
+    };
+    if (!res.ok || !json.ok || !json.item) {
+      return { ok: false, error: json.error || `HTTP ${res.status}` };
+    }
+    return { ok: true, item: json.item };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "Network error" };
   }

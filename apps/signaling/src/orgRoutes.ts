@@ -1,10 +1,14 @@
 import {
   ActivateLicenseReqSchema,
+  AdminFeedbackPatchSchema,
   AdminLicenseCreateSchema,
   AdminOrgActionSchema,
   AdminOrgSubPatchSchema,
   AuthLoginReqSchema,
   DEFAULT_APP_CATALOG,
+  FeedbackItemRecord,
+  FeedbackSubmitReqSchema,
+  isCustomOrModifiedAppRule,
   LicenseInfo,
   MemberRolePatchSchema,
   OrgConfig,
@@ -13,6 +17,7 @@ import {
   OrgCreateReqSchema,
   OrgJoinReqSchema,
   OrgMember,
+  OrgUsageStats,
   PairDeviceReqSchema,
   SendOtpReqSchema,
   SubscriptionStatus,
@@ -44,6 +49,9 @@ const OTP_EXPIRY_SEC = 600;
 const OTP_MAX_ATTEMPTS = 5;
 const AUDIT_LOG_KEY = "audit:events";
 const AUDIT_LOG_MAX = 150;
+const FEEDBACK_KV_KEY = "feedback:items";
+const FEEDBACK_MAX = 400;
+const USAGE_FLUSH_COOLDOWN_SEC = 300;
 
 export interface AuditEventRecord {
   id: string;
@@ -54,6 +62,110 @@ export interface AuditEventRecord {
   email?: string;
   summary: string;
   meta?: Record<string, string | number | boolean | null>;
+}
+
+async function readFeedbackItems(env: Env): Promise<FeedbackItemRecord[]> {
+  const raw = await env.ORG_CONFIG_KV.get(FEEDBACK_KV_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as FeedbackItemRecord[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+async function writeFeedbackItems(env: Env, items: FeedbackItemRecord[]): Promise<void> {
+  await env.ORG_CONFIG_KV.put(FEEDBACK_KV_KEY, JSON.stringify(items.slice(0, FEEDBACK_MAX)));
+}
+
+function usageKvKey(orgId: string): string {
+  return `usage:${orgId}`;
+}
+
+const isolateUsageCache = new WeakMap<
+  KVNamespace,
+  Map<string, { stats: OrgUsageStats; lastFlushedAt: number }>
+>();
+
+function getUsageMap(env: Env): Map<string, { stats: OrgUsageStats; lastFlushedAt: number }> {
+  let map = isolateUsageCache.get(env.ORG_CONFIG_KV);
+  if (!map) {
+    map = new Map();
+    isolateUsageCache.set(env.ORG_CONFIG_KV, map);
+  }
+  return map;
+}
+
+function recordOrgUsageActivity(
+  env: Env,
+  orgId: string,
+  kind: "login" | "dashboard_sync" | "agent_sync",
+  ctx?: ExecutionContext,
+  forceFlush = false
+): void {
+  if (!orgId) return;
+  const now = Math.floor(Date.now() / 1000);
+  const map = getUsageMap(env);
+  let entry = map.get(orgId);
+  if (!entry) {
+    entry = {
+      stats: {
+        loginCount: 0,
+        lastLoginAt: null,
+        lastDashboardSyncAt: null,
+        lastAgentSyncAt: null,
+        agentSyncCount: 0,
+      },
+      lastFlushedAt: 0,
+    };
+    map.set(orgId, entry);
+  }
+
+  if (kind === "login") {
+    entry.stats.loginCount = (entry.stats.loginCount ?? 0) + 1;
+    entry.stats.lastLoginAt = now;
+  } else if (kind === "dashboard_sync") {
+    entry.stats.lastDashboardSyncAt = now;
+  } else if (kind === "agent_sync") {
+    entry.stats.agentSyncCount = (entry.stats.agentSyncCount ?? 0) + 1;
+    entry.stats.lastAgentSyncAt = now;
+  }
+
+  if (!forceFlush && now - entry.lastFlushedAt < USAGE_FLUSH_COOLDOWN_SEC) {
+    return;
+  }
+  entry.lastFlushedAt = now;
+  const snapshot = { ...entry.stats };
+
+  const flushTask = (async () => {
+    try {
+      const existingRaw = await env.ORG_CONFIG_KV.get(usageKvKey(orgId));
+      let merged: OrgUsageStats = snapshot;
+      if (existingRaw) {
+        const prev = JSON.parse(existingRaw) as Partial<OrgUsageStats>;
+        merged = {
+          loginCount: Math.max(snapshot.loginCount ?? 0, (prev.loginCount ?? 0) + (kind === "login" ? 1 : 0)),
+          lastLoginAt: Math.max(snapshot.lastLoginAt ?? 0, prev.lastLoginAt ?? 0) || null,
+          lastDashboardSyncAt:
+            Math.max(snapshot.lastDashboardSyncAt ?? 0, prev.lastDashboardSyncAt ?? 0) || null,
+          lastAgentSyncAt: Math.max(snapshot.lastAgentSyncAt ?? 0, prev.lastAgentSyncAt ?? 0) || null,
+          agentSyncCount: Math.max(
+            snapshot.agentSyncCount ?? 0,
+            (prev.agentSyncCount ?? 0) + (kind === "agent_sync" ? 1 : 0)
+          ),
+        };
+        entry.stats = merged;
+      }
+      await env.ORG_CONFIG_KV.put(usageKvKey(orgId), JSON.stringify(merged));
+    } catch {
+      // Ignore transient KV write limits
+    }
+  })();
+
+  if (ctx) {
+    ctx.waitUntil(flushTask);
+  }
 }
 
 function getTrialDays(env: Env): number {
@@ -599,7 +711,16 @@ export async function handleOrgRoutes(
         expiresAt: trialEndsAt,
         activatedAt: now,
       },
-      policy: TrackingPolicySchema.parse({}),
+      policy: TrackingPolicySchema.parse(
+        expectedSeats <= 1
+          ? { applyWorkingHoursToCalculations: false, breakEnabled: false }
+          : {
+              applyWorkingHoursToCalculations: true,
+              breakEnabled: true,
+              breakStart: "12:00",
+              breakEnd: "13:00",
+            }
+      ),
       teams: [{ id: "default", name: "Core Team" }],
       members: [owner],
       projects: [
@@ -788,6 +909,7 @@ export async function handleOrgRoutes(
       env
     );
 
+    recordOrgUsageActivity(env, config.orgId, "login", ctx, true);
     return respond({ ok: true, token, member: responseMember, config });
   }
 
@@ -997,6 +1119,7 @@ export async function handleOrgRoutes(
       doJson = await handleAgentSyncKvFallback(env, claims, payload);
     }
 
+    recordOrgUsageActivity(env, claims.orgId, "agent_sync", ctx);
     // Return updated orgConfig using isolate RAM cache (saves >95% of Cloudflare KV reads on agent heartbeats)
     let orgConfig: OrgConfig | null = null;
     if (cachedOrg && cachedOrg.updatedAt > Number(payload.knownConfigUpdatedAt ?? 0)) {
@@ -1009,6 +1132,7 @@ export async function handleOrgRoutes(
   if (path === "/api/org/live-sync" && req.method === "GET") {
     const claims = await authenticateRequest(req, env);
     if (!claims) return respond({ ok: false, error: "Unauthorized" }, 401);
+    recordOrgUsageActivity(env, claims.orgId, "dashboard_sync", ctx);
 
     const doParams = new URLSearchParams({
       since: url.searchParams.get("since") || "0",
@@ -1044,6 +1168,67 @@ export async function handleOrgRoutes(
 
     const fallbackJson = await handleLiveSyncKvFallback(env, claims, url.searchParams);
     return respond(fallbackJson);
+  }
+
+  if (path === "/api/org/feedback" && req.method === "GET") {
+    const claims = await authenticateRequest(req, env);
+    if (!claims) return respond({ ok: false, error: "Unauthorized" }, 401);
+    const allItems = await readFeedbackItems(env);
+    const orgItems = allItems
+      .filter((f) => f.orgId === claims.orgId)
+      .sort((a, b) => b.createdAt - a.createdAt);
+    return respond({ ok: true, items: orgItems });
+  }
+
+  if (path === "/api/org/feedback" && req.method === "POST") {
+    const allowed = await checkRateLimit(env, "org_feedback", ip, 20, 600, ctx);
+    if (!allowed) {
+      return respond({ ok: false, error: "Too many submissions. Please wait a moment." }, 429);
+    }
+    const claims = await authenticateRequest(req, env);
+    if (!claims) return respond({ ok: false, error: "Unauthorized" }, 401);
+
+    const parsedBody = FeedbackSubmitReqSchema.safeParse(await req.json().catch(() => null));
+    if (!parsedBody.success) {
+      return respond({ ok: false, error: formatZodError(parsedBody.error) }, 400);
+    }
+    const org = await getCachedOrgConfig(env, claims.orgId);
+    const now = Math.floor(Date.now() / 1000);
+
+    const item: FeedbackItemRecord = {
+      id: shortId("fbk"),
+      orgId: claims.orgId,
+      orgName: org?.name || "Workspace",
+      inviteCode: org?.inviteCode || "",
+      plan: org?.license?.plan ?? "free",
+      memberCount: org?.members.length ?? 1,
+      authorId: claims.sub,
+      authorName: claims.displayName,
+      authorEmail: claims.email,
+      authorRole: claims.role,
+      category: parsedBody.data.category,
+      priority: parsedBody.data.priority,
+      message: parsedBody.data.message,
+      pagePath: parsedBody.data.pagePath,
+      lang: parsedBody.data.lang,
+      status: "new",
+      adminReply: null,
+      repliedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const existing = await readFeedbackItems(env);
+    await writeFeedbackItems(env, [item, ...existing]);
+    await appendAuditEvent(env, {
+      category: "admin",
+      event: "feedback_submitted",
+      orgId: claims.orgId,
+      email: claims.email,
+      summary: `[${item.category.toUpperCase()}] ${item.orgName} (${claims.displayName}): "${item.message.slice(0, 90)}"`,
+      meta: { priority: item.priority, feedbackId: item.id },
+    });
+    return respond({ ok: true, item }, 201);
   }
 
   if (path === "/api/org/activate-license" && req.method === "POST") {
@@ -1483,23 +1668,58 @@ export async function handleOrgRoutes(
     }
 
     if (path === "/api/admin/overview" && req.method === "GET") {
-      const [orgList, licList, auditLogs] = await Promise.all([
+      const [orgList, licList, usageList, auditLogs, feedbackItems] = await Promise.all([
         env.ORG_CONFIG_KV.list({ prefix: "org:" }),
         env.ORG_CONFIG_KV.list({ prefix: "license:" }),
+        env.ORG_CONFIG_KV.list({ prefix: "usage:" }),
         readAuditEvents(env),
+        readFeedbackItems(env),
       ]);
 
-      const orgValues = await Promise.all(
-        orgList.keys.map((k) => env.ORG_CONFIG_KV.get(k.name))
-      );
-      const licValues = await Promise.all(
-        licList.keys.map((k) => env.ORG_CONFIG_KV.get(k.name))
-      );
+      const [orgValues, licValues, usageEntries] = await Promise.all([
+        Promise.all(orgList.keys.map((k) => env.ORG_CONFIG_KV.get(k.name))),
+        Promise.all(licList.keys.map((k) => env.ORG_CONFIG_KV.get(k.name))),
+        Promise.all(
+          usageList.keys.map(async (k) => ({
+            orgId: k.name.slice("usage:".length),
+            raw: await env.ORG_CONFIG_KV.get(k.name),
+          }))
+        ),
+      ]);
+
+      const usageByOrgId = new Map<string, OrgUsageStats>();
+      for (const u of usageEntries) {
+        if (!u.raw) continue;
+        try {
+          usageByOrgId.set(u.orgId, JSON.parse(u.raw) as OrgUsageStats);
+        } catch {
+          // Ignore malformed usage blob
+        }
+      }
+      // Overlay fresher in-memory isolate usage stats if available
+      const liveUsageMap = getUsageMap(env);
+      for (const [oId, entry] of liveUsageMap.entries()) {
+        const kvU = usageByOrgId.get(oId);
+        usageByOrgId.set(oId, {
+          loginCount: Math.max(entry.stats.loginCount ?? 0, kvU?.loginCount ?? 0),
+          lastLoginAt: Math.max(entry.stats.lastLoginAt ?? 0, kvU?.lastLoginAt ?? 0) || null,
+          lastDashboardSyncAt:
+            Math.max(entry.stats.lastDashboardSyncAt ?? 0, kvU?.lastDashboardSyncAt ?? 0) || null,
+          lastAgentSyncAt:
+            Math.max(entry.stats.lastAgentSyncAt ?? 0, kvU?.lastAgentSyncAt ?? 0) || null,
+          agentSyncCount: Math.max(entry.stats.agentSyncCount ?? 0, kvU?.agentSyncCount ?? 0),
+        });
+      }
+
+      const feedbackCountByOrg = new Map<string, number>();
+      for (const f of feedbackItems) {
+        feedbackCountByOrg.set(f.orgId, (feedbackCountByOrg.get(f.orgId) ?? 0) + 1);
+      }
 
       const organizations = orgValues
         .filter((v): v is string => Boolean(v))
         .map((raw) => {
-          const c = OrgConfigSchema.parse(JSON.parse(raw));
+          const c = withNormalizedPolicy(OrgConfigSchema.parse(JSON.parse(raw)));
           const pairedDevices = c.members.filter((m) => Boolean(m.deviceId)).length;
           const owner = c.members.find((m) => m.role === "owner") ?? c.members[0];
           const lic = c.license ?? {
@@ -1512,6 +1732,20 @@ export async function handleOrgRoutes(
           const subscriptionStatus = deriveSubscriptionStatus(lic);
           const trialEndsAt = lic.trialEndsAt ?? (lic.plan === "free" ? lic.expiresAt : null);
           const paidSeats = lic.paidSeats ?? (lic.plan !== "free" && lic.status === "active" ? lic.maxSeats : 0);
+          const pol = c.policy;
+          const scheduleSummary = !pol.applyWorkingHoursToCalculations
+            ? `24h Flexible${pol.timezone ? ` · ${pol.timezone}` : ""}`
+            : `${pol.workStart}–${pol.workEnd}${
+                pol.breakEnabled ? ` (Lunch ${pol.breakStart}–${pol.breakEnd})` : ""
+              }${pol.timezone ? ` · ${pol.timezone}` : ""}`;
+          const customRulesCount = c.appRules.filter((r) => isCustomOrModifiedAppRule(r)).length;
+          const usageStats: OrgUsageStats = usageByOrgId.get(c.orgId) ?? {
+            loginCount: 0,
+            lastLoginAt: null,
+            lastDashboardSyncAt: null,
+            lastAgentSyncAt: null,
+            agentSyncCount: 0,
+          };
 
           return {
             orgId: c.orgId,
@@ -1523,6 +1757,10 @@ export async function handleOrgRoutes(
             onboardingCompletedAt: c.onboardingCompletedAt ?? null,
             rulesVersion: c.rulesVersion ?? 1,
             rulesCount: c.appRules.length,
+            customRulesCount,
+            scheduleSummary,
+            feedbackCount: feedbackCountByOrg.get(c.orgId) ?? 0,
+            usageStats,
             memberCount: c.members.length,
             pairedDeviceCount: pairedDevices,
             ownerEmail: owner?.email || "",
@@ -1553,7 +1791,45 @@ export async function handleOrgRoutes(
         organizations,
         licenses,
         auditLogs,
+        feedbackItems,
       });
+    }
+
+    if (path === "/api/admin/feedback" && req.method === "PATCH") {
+      const parsedBody = AdminFeedbackPatchSchema.safeParse(await req.json().catch(() => null));
+      if (!parsedBody.success) {
+        return respond({ ok: false, error: formatZodError(parsedBody.error) }, 400);
+      }
+      const { id, status, adminReply } = parsedBody.data;
+      const items = await readFeedbackItems(env);
+      const target = items.find((f) => f.id === id);
+      if (!target) {
+        return respond({ ok: false, error: "Feedback item not found" }, 404);
+      }
+      const now = Math.floor(Date.now() / 1000);
+      if (status) target.status = status;
+      if (adminReply !== undefined) {
+        target.adminReply = adminReply && adminReply.trim() ? adminReply.trim() : null;
+        target.repliedAt = target.adminReply ? now : null;
+      }
+      target.updatedAt = now;
+      await writeFeedbackItems(env, items);
+      await appendAuditEvent(env, {
+        category: "admin",
+        event: "feedback_updated",
+        orgId: target.orgId,
+        summary: `${adminAuth.actor} updated feedback ${target.id} (${target.orgName}) -> status=${target.status}`,
+      });
+      return respond({ ok: true, item: target });
+    }
+
+    if (path === "/api/admin/feedback" && req.method === "DELETE") {
+      const id = url.searchParams.get("id")?.trim() || "";
+      if (!id) return respond({ ok: false, error: "id required" }, 400);
+      const items = await readFeedbackItems(env);
+      const filtered = items.filter((f) => f.id !== id);
+      await writeFeedbackItems(env, filtered);
+      return respond({ ok: true, deleted: id });
     }
 
     if (path === "/api/admin/org-action" && req.method === "POST") {

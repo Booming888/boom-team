@@ -687,3 +687,122 @@ test("agent-sync and live-sync fail over seamlessly to KV relay when Durable Obj
   assert.equal(removedSync.res.status, 401);
   assert.equal(removedSync.json.code, "MEMBER_REMOVED");
 });
+
+test("solo vs team schedule defaults, boomteam-web CORS, account usage tracking, and feature request admin lifecycle", async () => {
+  const env = createMemoryEnv();
+
+  // 1. Solo 1-seat company defaults to 24h Flexible mode & boomteam-web.pages.dev CORS is allowed
+  const otpSolo = await callApi(env, "POST", "/api/auth/send-otp", {
+    email: "solo@founder.io",
+    lang: "en",
+  });
+  const soloCreated = await callApi(
+    env,
+    "POST",
+    "/api/org/create",
+    {
+      orgName: "Solo Studio",
+      companyId: "SOLO01",
+      email: "solo@founder.io",
+      password: "password123",
+      otpCode: otpSolo.json.previewCode,
+      expectedSeats: 1,
+    },
+    { Origin: "https://boomteam-web.pages.dev" }
+  );
+  assert.equal(soloCreated.res.status, 201);
+  assert.equal(
+    soloCreated.res.headers.get("Access-Control-Allow-Origin"),
+    "https://boomteam-web.pages.dev"
+  );
+  assert.equal(soloCreated.json.config.policy.applyWorkingHoursToCalculations, false);
+  assert.equal(soloCreated.json.config.policy.breakEnabled, false);
+
+  // 2. Multi-employee company defaults to Standard Shift 09:00-18:00 + Lunch Break 12:00-13:00
+  const otpTeam = await callApi(env, "POST", "/api/auth/send-otp", {
+    email: "owner@teamcorp.io",
+    lang: "zh-CN",
+  });
+  const teamCreated = await callApi(env, "POST", "/api/org/create", {
+    orgName: "Team Corp",
+    companyId: "TEAM08",
+    email: "owner@teamcorp.io",
+    password: "password123",
+    otpCode: otpTeam.json.previewCode,
+    expectedSeats: 8,
+  });
+  assert.equal(teamCreated.res.status, 201);
+  assert.equal(teamCreated.json.config.policy.applyWorkingHoursToCalculations, true);
+  assert.equal(teamCreated.json.config.policy.breakEnabled, true);
+  assert.equal(teamCreated.json.config.policy.breakStart, "12:00");
+  assert.equal(teamCreated.json.config.policy.breakEnd, "13:00");
+
+  const ownerToken = teamCreated.json.token;
+
+  // 3. Trigger login + dashboard sync so usageStats are recorded
+  await callApi(env, "POST", "/api/auth/login", {
+    email: "owner@teamcorp.io",
+    password: "password123",
+  });
+  await callApi(
+    env,
+    "GET",
+    "/api/org/live-sync?fast=1",
+    undefined,
+    { Authorization: `Bearer ${ownerToken}` }
+  );
+
+  // 4. Business owner submits a feature request from the chatbox
+  const submitted = await callApi(
+    env,
+    "POST",
+    "/api/org/feedback",
+    {
+      category: "workflow_ai",
+      priority: "important",
+      message: "Please add automatic detection of repetitive copy-paste ERP tasks for AI automation!",
+      pagePath: "/dashboard",
+      lang: "zh-CN",
+    },
+    { Authorization: `Bearer ${ownerToken}` }
+  );
+  assert.equal(submitted.res.status, 201);
+  assert.equal(submitted.json.ok, true);
+  const fbId = submitted.json.item.id;
+
+  // 5. Developer Super Admin views account usageStats, scheduleSummary, and feature request in /api/admin/overview
+  const overview = await callApi(env, "GET", "/api/admin/overview", undefined, {
+    "X-Admin-Secret": "test-admin-secret-2026",
+  });
+  assert.equal(overview.res.status, 200);
+  assert.equal(overview.json.feedbackItems.length, 1);
+  assert.equal(overview.json.feedbackItems[0].id, fbId);
+  const teamOrgRow = overview.json.organizations.find((o) => o.inviteCode === "TEAM08");
+  assert.ok(teamOrgRow);
+  assert.ok(teamOrgRow.usageStats.loginCount >= 1);
+  assert.ok(teamOrgRow.usageStats.lastDashboardSyncAt > 0);
+  assert.ok(teamOrgRow.scheduleSummary.includes("12:00"));
+
+  // 6. Developer Super Admin updates status & sends reply -> Business owner sees it immediately
+  const patched = await callApi(
+    env,
+    "PATCH",
+    "/api/admin/feedback",
+    {
+      id: fbId,
+      status: "shipped",
+      adminReply: "Shipped! Check the new 1-Click AI Workflow & Automation Script bar on your Dashboard.",
+    },
+    { "X-Admin-Secret": "test-admin-secret-2026" }
+  );
+  assert.equal(patched.res.status, 200);
+  assert.equal(patched.json.item.status, "shipped");
+
+  const ownerInbox = await callApi(env, "GET", "/api/org/feedback", undefined, {
+    Authorization: `Bearer ${ownerToken}`,
+  });
+  assert.equal(ownerInbox.res.status, 200);
+  assert.equal(ownerInbox.json.items.length, 1);
+  assert.equal(ownerInbox.json.items[0].status, "shipped");
+  assert.ok(ownerInbox.json.items[0].adminReply.includes("1-Click AI Workflow"));
+});

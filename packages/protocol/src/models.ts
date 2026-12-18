@@ -70,6 +70,10 @@ export const TrackingPolicySchema = z.object({
   timezone: z.string().max(64).optional().default(""),
   workStart: z.string().default("09:00"),
   workEnd: z.string().default("18:00"),
+  /** Optional scheduled lunch / break window excluded from net working-hours calculations & idle alerts. */
+  breakEnabled: z.boolean().optional().default(false),
+  breakStart: z.string().optional().default("12:00"),
+  breakEnd: z.string().optional().default("13:00"),
   /** Scheduled active workdays (0 = Sun .. 6 = Sat), defaulting to Mon–Fri. */
   workDays: z.array(z.number().int().min(0).max(6)).optional().default([1, 2, 3, 4, 5]),
   /** When true, productivity %, target hours, and distraction alerts scope to [workStart, workEnd] while 24h tracking stays active. */
@@ -94,6 +98,11 @@ export function normalizeTrackingPolicy(policy: TrackingPolicy): TrackingPolicy 
   if (workStart === workEnd) {
     workEnd = workStart === "09:00" ? "18:00" : "24:00";
   }
+  const breakStart = normalizeWorkHm(policy.breakStart, "12:00", false);
+  let breakEnd = normalizeWorkHm(policy.breakEnd, "13:00", true);
+  if (breakStart === breakEnd) {
+    breakEnd = breakStart === "12:00" ? "13:00" : "24:00";
+  }
   const rawDays = Array.isArray(policy.workDays)
     ? Array.from(
         new Set(
@@ -108,6 +117,9 @@ export function normalizeTrackingPolicy(policy: TrackingPolicy): TrackingPolicy 
     timezone,
     workStart,
     workEnd,
+    breakEnabled: Boolean(policy.breakEnabled),
+    breakStart,
+    breakEnd,
     workDays,
     applyWorkingHoursToCalculations: policy.applyWorkingHoursToCalculations ?? true,
     agentLockPasswordHash: hash,
@@ -133,6 +145,38 @@ export const AppRuleSchema = z.object({
   productivityScore: ProductivityScoreSchema,
 });
 export type AppRule = z.infer<typeof AppRuleSchema>;
+
+/**
+ * Normalizes a business owner's pasted URL, domain, wildcard, or desktop executable pattern
+ * so pasted full URLs like `https://app.hubspot.com/contacts/123?tab=deals` cleanly become
+ * `app.hubspot.com` and match tracked domain intervals reliably.
+ */
+export function normalizeAppRulePattern(raw: string | null | undefined): string {
+  if (!raw || typeof raw !== "string") return "";
+  let clean = raw.trim().toLowerCase();
+  if (!clean) return "";
+
+  if (/^https?:\/\//i.test(clean)) {
+    try {
+      const parsed = new URL(clean);
+      clean = parsed.hostname.toLowerCase();
+    } catch {
+      clean = clean.replace(/^https?:\/\//i, "").split(/[/?#]/)[0] || clean;
+    }
+  } else if (
+    (clean.includes("/") || clean.includes("?") || clean.includes("#")) &&
+    !/\.(exe|app|dmg|msi|bat|cmd|sh)$/i.test(clean)
+  ) {
+    clean = clean.split(/[/?#]/)[0] || clean;
+  }
+
+  // Strip port suffix on domain patterns (e.g. `localhost:3000` -> `localhost` or `crm.company.com:8443` -> `crm.company.com`)
+  if (!clean.includes(" ") && !/\.(exe|app)$/i.test(clean)) {
+    clean = clean.replace(/:\d+$/, "");
+  }
+
+  return clean.trim();
+}
 
 export const TeamSchema = z.object({
   id: z.string().min(1),
@@ -196,6 +240,15 @@ export const LicenseInfoSchema = z.object({
 });
 export type LicenseInfo = z.infer<typeof LicenseInfoSchema>;
 
+export const OrgUsageStatsSchema = z.object({
+  loginCount: z.number().int().nonnegative().optional().default(0),
+  lastLoginAt: z.number().int().nullable().optional().default(null),
+  lastDashboardSyncAt: z.number().int().nullable().optional().default(null),
+  lastAgentSyncAt: z.number().int().nullable().optional().default(null),
+  agentSyncCount: z.number().int().nonnegative().optional().default(0),
+});
+export type OrgUsageStats = z.infer<typeof OrgUsageStatsSchema>;
+
 export const OrgConfigSchema = z.object({
   orgId: z.string().min(1),
   name: z.string().min(1),
@@ -207,6 +260,7 @@ export const OrgConfigSchema = z.object({
   onboardingCompletedAt: z.number().int().nullable().optional(),
   rulesVersion: z.number().int().min(1).optional().default(1),
   license: LicenseInfoSchema.optional(),
+  usageStats: OrgUsageStatsSchema.optional(),
   policy: TrackingPolicySchema,
   teams: z.array(TeamSchema),
   members: z.array(OrgMemberSchema),

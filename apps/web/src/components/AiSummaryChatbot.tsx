@@ -8,6 +8,9 @@ import {
   Copy,
   Download,
   Eraser,
+  Lightbulb,
+  MessageSquarePlus,
+  RefreshCw,
   Send,
   ShieldCheck,
   Sparkles,
@@ -15,6 +18,11 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import {
+  FeedbackCategory,
+  FeedbackItemRecord,
+  FeedbackPriority,
+} from "@pulselite/protocol";
 import {
   AiSummaryHorizon,
   buildWorkspaceAiDigest,
@@ -24,6 +32,7 @@ import {
   generateDeterministicAiResponse,
 } from "@/lib/db";
 import { useI18n } from "@/lib/i18n";
+import { fetchWorkspaceFeedback, submitWorkspaceFeedback } from "@/lib/orgApi";
 import { useTelemetryData } from "@/lib/useTelemetryData";
 import { useLivePeers, useWorkspace } from "@/lib/workspaceContext";
 import { useToast } from "./ToastProvider";
@@ -246,6 +255,15 @@ function AiSummaryChatbotInner() {
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [inputPrompt, setInputPrompt] = useState<string>("");
   const [copiedMsgId, setCopiedMsgId] = useState<string>("");
+
+  // Drawer Tab ("feed" = Interval Productivity Feed | "feedback" = Feature Request & Product Comments)
+  const [drawerTab, setDrawerTab] = useState<"feed" | "feedback">("feed");
+  const [fbCategory, setFbCategory] = useState<FeedbackCategory>("feature_request");
+  const [fbPriority, setFbPriority] = useState<FeedbackPriority>("normal");
+  const [fbMessage, setFbMessage] = useState<string>("");
+  const [fbSubmitting, setFbSubmitting] = useState<boolean>(false);
+  const [fbLoading, setFbLoading] = useState<boolean>(false);
+  const [fbItems, setFbItems] = useState<FeedbackItemRecord[]>([]);
 
   const handledRequestIdRef = useRef<number>(0);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
@@ -638,6 +656,15 @@ function AiSummaryChatbotInner() {
     if (handledRequestIdRef.current === aiQuickRequest.id) return;
     handledRequestIdRef.current = aiQuickRequest.id;
 
+    if (aiQuickRequest.tab) {
+      setDrawerTab(aiQuickRequest.tab);
+      if (aiQuickRequest.tab === "feedback") {
+        return;
+      }
+    } else {
+      setDrawerTab("feed");
+    }
+
     const targetHorizon = aiQuickRequest.horizon ?? horizon;
     if (aiQuickRequest.horizon) {
       setHorizon(aiQuickRequest.horizon);
@@ -656,6 +683,108 @@ function AiSummaryChatbotInner() {
       });
     }
   }, [aiChatOpen, aiQuickRequest, horizon, defaultPromptForHorizon, postIntervalAnalysis]);
+
+  const loadFeedbackItems = useCallback(async () => {
+    if (simulatorActive || !session?.token || session.token === "sim-jwt-token") {
+      return;
+    }
+    setFbLoading(true);
+    try {
+      const items = await fetchWorkspaceFeedback();
+      setFbItems(items);
+    } finally {
+      setFbLoading(false);
+    }
+  }, [simulatorActive, session?.token]);
+
+  useEffect(() => {
+    if (!aiChatOpen || drawerTab !== "feedback") return;
+    void loadFeedbackItems();
+  }, [aiChatOpen, drawerTab, loadFeedbackItems]);
+
+  async function handleSubmitFeedback(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = fbMessage.trim();
+    if (trimmed.length < 6) {
+      pushToast(
+        tx(
+          "Please enter at least 6 characters describing your feature request or suggestion.",
+          "请至少输入 6 个字描述您的功能需求或改进建议。",
+          "請至少輸入 6 個字描述您的功能需求或改進建議。"
+        ),
+        "warning"
+      );
+      return;
+    }
+
+    if (simulatorActive || !session?.token || session.token === "sim-jwt-token") {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const demoItem: FeedbackItemRecord = {
+        id: `fb_demo_${Date.now()}`,
+        orgId: session?.orgId || "demo",
+        orgName: session?.orgName || "Demo Workspace",
+        inviteCode: session?.inviteCode || "DEMO01",
+        plan: "pro",
+        memberCount: scopedMembers.length || 5,
+        authorId: session?.currentUser.id || "usr_demo",
+        authorName: session?.currentUser.displayName || "Business Owner (Demo)",
+        authorEmail: session?.currentUser.email || "demo@company.com",
+        authorRole: session?.currentUser.role || "owner",
+        category: fbCategory,
+        priority: fbPriority,
+        message: trimmed,
+        pagePath: typeof window !== "undefined" ? window.location.pathname : "/dashboard",
+        lang,
+        status: "new",
+        adminReply: null,
+        repliedAt: null,
+        createdAt: nowSec,
+        updatedAt: nowSec,
+      };
+      setFbItems((prev) => [demoItem, ...prev]);
+      setFbMessage("");
+      pushToast(
+        tx(
+          "Preview recorded in Demo Sandbox! Sign in to a real company workspace to send directly to the developer.",
+          "已在演示模式记录预览！登录真实企业账号后提交的建议将直达开发者管理后台。",
+          "已在展示模式記錄預覽！登入真實企業帳號後提交的建議將直達開發者管理後台。"
+        ),
+        "success"
+      );
+      return;
+    }
+
+    setFbSubmitting(true);
+    try {
+      const res = await submitWorkspaceFeedback({
+        category: fbCategory,
+        priority: fbPriority,
+        message: trimmed,
+        pagePath: typeof window !== "undefined" ? window.location.pathname : "/dashboard",
+        lang,
+      });
+      if (!res.ok || !res.item) {
+        pushToast(
+          res.error ||
+            tx("Failed to submit feature request.", "提交建议失败，请稍后重试。", "提交建議失敗，請稍後重試。"),
+          "error"
+        );
+        return;
+      }
+      setFbItems((prev) => [res.item!, ...prev.filter((i) => i.id !== res.item!.id)]);
+      setFbMessage("");
+      pushToast(
+        tx(
+          "Thank you! Your feature request was sent directly to the BOOM TEAM developer roadmap.",
+          "感谢您的建议！您的功能需求已直达 BOOM TEAM 开发者产品后台。",
+          "感謝您的建議！您的功能需求已直達 BOOM TEAM 開發者產品後台。"
+        ),
+        "success"
+      );
+    } finally {
+      setFbSubmitting(false);
+    }
+  }
 
   function handleCopyMessage(msg: StoredChatMessage) {
     void navigator.clipboard.writeText(msg.content);
@@ -797,7 +926,11 @@ function AiSummaryChatbotInner() {
               </span>
             </div>
             <div className="text-[10px] text-zinc-400 font-medium hidden sm:block">
-              {tx("1h · 4h · Daily · Mobile Ready", "1h · 4h · 日报 · 手机极速", "1h · 4h · 日報 · 手機極速")}
+              {tx(
+                "1h · 4h · Daily · Feature Request",
+                "1h · 4h · 日报 · 提功能建议",
+                "1h · 4h · 日報 · 提功能建議"
+              )}
             </div>
           </div>
         </button>
@@ -892,30 +1025,245 @@ function AiSummaryChatbotInner() {
                 </div>
               </div>
 
-              {/* Automated Notification Cadence Bar */}
-              <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5 text-[11px]">
-                <span className="text-zinc-400 font-semibold">
-                  {tx("Auto-Notify Cadence:", "自动播报周期:", "自動播報週期:")}
-                </span>
-                <div className="flex items-center gap-1 flex-wrap">
-                  {cadenceOptions.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      data-testid={`auto-cadence-${opt.id}`}
-                      onClick={() => setAutoCadence(opt.id)}
-                      className={`px-2 py-0.5 rounded-md font-mono font-bold text-[10px] transition-colors ${
-                        autoCadence === opt.id
-                          ? "bg-[#FF4D00] text-white"
-                          : "bg-[#181818] text-zinc-300 border border-[#303030] hover:border-[#FF4D00]"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+              {/* 2-Tab Mode Switcher: Automated Productivity Feed | Feature Request & Comments */}
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#1C1C1C] border border-[#2E2E2E]">
+                <button
+                  type="button"
+                  data-testid="chatbot-tab-feed"
+                  onClick={() => setDrawerTab("feed")}
+                  className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                    drawerTab === "feed"
+                      ? "bg-[#FF4D00] text-white shadow-xs"
+                      : "text-zinc-300 hover:text-white"
+                  }`}
+                >
+                  <BellRing className="w-3.5 h-3.5" />
+                  <span>{tx("Productivity Feed", "时段效率通知", "時段效率通知")}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="chatbot-tab-feedback"
+                  onClick={() => setDrawerTab("feedback")}
+                  className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                    drawerTab === "feedback"
+                      ? "bg-[#FF4D00] text-white shadow-xs"
+                      : "text-zinc-300 hover:text-white"
+                  }`}
+                >
+                  <Lightbulb className="w-3.5 h-3.5" />
+                  <span>{tx("Feature Request", "功能需求建议", "功能需求建議")}</span>
+                </button>
+              </div>
+
+              {/* Automated Notification Cadence Bar (shown in Feed tab) */}
+              {drawerTab === "feed" && (
+                <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5 text-[11px]">
+                  <span className="text-zinc-400 font-semibold">
+                    {tx("Auto-Notify Cadence:", "自动播报周期:", "自動播報週期:")}
+                  </span>
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {cadenceOptions.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        data-testid={`auto-cadence-${opt.id}`}
+                        onClick={() => setAutoCadence(opt.id)}
+                        className={`px-2 py-0.5 rounded-md font-mono font-bold text-[10px] transition-colors ${
+                          autoCadence === opt.id
+                            ? "bg-[#FF4D00] text-white"
+                            : "bg-[#181818] text-zinc-300 border border-[#303030] hover:border-[#FF4D00]"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {drawerTab === "feedback" ? (
+              <div
+                data-testid="chatbot-feedback-panel"
+                className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-4"
+              >
+                <form
+                  onSubmit={(e) => void handleSubmitFeedback(e)}
+                  className="bg-white dark:bg-[#181818] border border-[#EAEAEA] dark:border-[#303030] rounded-2xl p-4 space-y-3.5 shadow-sm"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-[#FFF1EB] dark:bg-[#FF4D00]/15 border border-[#FFD5B8] dark:border-[#FF4D00]/30 text-[#FF4D00] grid place-items-center shrink-0">
+                      <MessageSquarePlus className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-xs font-extrabold text-[#111111] dark:text-white">
+                        {tx(
+                          "Suggest a Feature or Improvement to the Developer",
+                          "向开发者提交新功能需求或产品改进建议",
+                          "向開發者提交新功能需求或產品改進建議"
+                        )}
+                      </h3>
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                        {tx(
+                          "Tell us what tracking workflow, report, AI insight, or control would help your business most. Reviewed directly by the BOOM TEAM engineering admin.",
+                          "告诉我们您最希望增加的追踪场景、AI 分析维度或管理功能，开发者将在后台直接审阅并回复进展。",
+                          "告訴我們您最希望增加的追蹤場景、AI 分析維度或管理功能，開發者將在後台直接審閱並回覆進展。"
+                        )}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-zinc-500 mb-1">
+                        {tx("Category", "建议类型", "建議類型")}
+                      </label>
+                      <select
+                        value={fbCategory}
+                        data-testid="feedback-category-select"
+                        onChange={(e) => setFbCategory(e.target.value as FeedbackCategory)}
+                        className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border border-[#EAEAEA] bg-[#F7F7F5] text-xs font-bold text-[#111111]"
+                      >
+                        <option value="feature_request">
+                          {tx("✨ New Feature Request", "✨ 新功能需求", "✨ 新功能需求")}
+                        </option>
+                        <option value="workflow_ai">
+                          {tx("🤖 AI & Workflow Analysis", "🤖 AI 与工作流洞察", "🤖 AI 與工作流洞察")}
+                        </option>
+                        <option value="ux_improvement">
+                          {tx("🎨 Dashboard & UX Polish", "🎨 看板与交互体验", "🎨 看板與互動體驗")}
+                        </option>
+                        <option value="bug_report">
+                          {tx("🛠️ Issue / Bug Report", "🛠️ 问题或异常反馈", "🛠️ 問題或異常回報")}
+                        </option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-zinc-500 mb-1">
+                        {tx("Business Priority", "重要程度", "重要程度")}
+                      </label>
+                      <select
+                        value={fbPriority}
+                        data-testid="feedback-priority-select"
+                        onChange={(e) => setFbPriority(e.target.value as FeedbackPriority)}
+                        className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border border-[#EAEAEA] bg-[#F7F7F5] text-xs font-bold text-[#111111]"
+                      >
+                        <option value="normal">{tx("Normal", "常规建议", "一般建議")}</option>
+                        <option value="important">{tx("Important for Team", "团队迫切需要", "團隊迫切需要")}</option>
+                        <option value="critical">{tx("High Impact / Urgent", "高价值 / 紧急", "高價值 / 緊急")}</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <textarea
+                      rows={4}
+                      maxLength={2000}
+                      value={fbMessage}
+                      data-testid="feedback-message-input"
+                      onChange={(e) => setFbMessage(e.target.value)}
+                      placeholder={tx(
+                        "Write your feature idea, workflow need, or comment here...",
+                        "请在此写下您的功能建议、业务痛点或希望增加的报表指标...",
+                        "請在此寫下您的功能建議、業務痛點或希望增加的報表指標..."
+                      )}
+                      className="w-full p-3 rounded-xl border border-[#EAEAEA] bg-[#F7F7F5] text-xs text-[#111111] placeholder:text-zinc-500 focus:outline-none focus:border-[#FF4D00]"
+                      required
+                    />
+                    <div className="flex items-center justify-between mt-1.5 text-[10px] text-zinc-500 font-mono">
+                      <span>{fbMessage.length}/2000</span>
+                      <button
+                        type="submit"
+                        disabled={fbSubmitting || fbMessage.trim().length < 6}
+                        data-testid="feedback-submit-btn"
+                        className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#FF4D00] text-white font-sans text-xs font-bold hover:bg-[#E04400] disabled:opacity-50 inline-flex items-center gap-1.5"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>
+                          {fbSubmitting
+                            ? tx("Sending...", "发送中...", "傳送中...")
+                            : tx("Send to Developer", "提交给开发者", "提交給開發者")}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </form>
+
+                {/* Workspace Submitted Requests & Developer Replies */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-extrabold text-[#111111] dark:text-white">
+                      {tx("Your Submitted Requests", "已提交的功能建议与回复", "已提交的功能建議與回覆")} (
+                      {fbItems.length})
+                    </span>
+                    {!simulatorActive && (
+                      <button
+                        type="button"
+                        onClick={() => void loadFeedbackItems()}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#FF4D00] hover:underline"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${fbLoading ? "animate-spin" : ""}`} />
+                        {tx("Refresh", "刷新", "重新整理")}
+                      </button>
+                    )}
+                  </div>
+
+                  {fbItems.length === 0 ? (
+                    <div className="p-4 rounded-xl bg-white dark:bg-[#181818] border border-[#EAEAEA] dark:border-[#303030] text-xs text-zinc-500 text-center">
+                      {tx(
+                        "No feature requests submitted yet. Share any idea above!",
+                        "暂无已提交建议。欢迎在上方写下您的任何想法！",
+                        "尚無已提交建議。歡迎在上方寫下您的任何想法！"
+                      )}
+                    </div>
+                  ) : (
+                    fbItems.map((item) => {
+                      const statusCls =
+                        item.status === "shipped"
+                          ? "bg-[#DCFCE7] text-emerald-800"
+                          : item.status === "in_progress"
+                            ? "bg-[#FFF3EB] text-[#FF4D00]"
+                            : item.status === "planned"
+                              ? "bg-[#E0F2FE] text-sky-800"
+                              : "bg-zinc-100 text-zinc-700";
+                      return (
+                        <div
+                          key={item.id}
+                          className="p-3.5 rounded-xl bg-white dark:bg-[#181818] border border-[#EAEAEA] dark:border-[#303030] space-y-2 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="font-mono text-[10px] font-bold uppercase text-zinc-500">
+                              {item.category.replace("_", " ")} · {item.priority}
+                            </span>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${statusCls}`}>
+                              {item.status.replace("_", " ")}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#111111] dark:text-zinc-100 whitespace-pre-wrap leading-relaxed">
+                            {item.message}
+                          </p>
+                          {item.adminReply && (
+                            <div className="p-2.5 rounded-lg bg-[#FFF3EB] dark:bg-[#FF4D00]/15 border border-[#FFD5B8] dark:border-[#FF4D00]/30 text-[11px]">
+                              <div className="font-bold text-[#FF4D00]">
+                                {tx("Developer Team Reply:", "开发者团队回复：", "開發者團隊回覆：")}
+                              </div>
+                              <div className="text-[#111111] dark:text-zinc-200 mt-0.5 whitespace-pre-wrap">
+                                {item.adminReply}
+                              </div>
+                            </div>
+                          )}
+                          <div className="text-[10px] font-mono text-zinc-400">
+                            {new Date(item.createdAt * 1000).toLocaleString()}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               </div>
-            </div>
+            ) : (
+              <>
 
             {/* Time Interval Selector + Employee Scope + Instant Post Button */}
             <div className="px-4 py-2.5 bg-white border-b border-[#EAEAEA] space-y-2 shrink-0">
@@ -1187,6 +1535,8 @@ function AiSummaryChatbotInner() {
                 </button>
               </div>
             </form>
+              </>
+            )}
           </section>
         </div>
       )}
