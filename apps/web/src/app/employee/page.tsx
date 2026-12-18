@@ -106,6 +106,7 @@ function EmployeeProfileContent() {
   const [searchQuery, setSearchQuery] = useState("");
   const [evidenceFilter, setEvidenceFilter] = useState<EvidenceFilter>("all");
   const [evidenceLimit, setEvidenceLimit] = useState<number>(80);
+  const [shotLimit, setShotLimit] = useState<number>(32);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [activeShot, setActiveShot] = useState<ScreenshotMeta | null>(null);
   const [editOpen, setEditOpen] = useState(false);
@@ -1225,47 +1226,83 @@ function EmployeeProfileContent() {
       </div>
 
       {/* Employee Visual Proof Screenshots */}
-      <div className="bg-white border border-[#E4E4E7] rounded-xl p-5 space-y-4">
-        <div className="flex items-center justify-between">
+      <div className="bg-white dark:bg-[#181818] border border-[#E4E4E7] dark:border-[#2D2D2D] rounded-xl p-5 space-y-4">
+        <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
             <Camera className="w-4 h-4 text-[#FF6600]" />
-            <h2 className="font-bold text-sm text-[#09090B]">
+            <h2 className="font-bold text-sm text-[#09090B] dark:text-white">
               {tx("Employee Screen Captures", "该员工屏幕截图证据", "該員工螢幕截圖證據")} ({empShots.length})
             </h2>
           </div>
+          <Link
+            href="/screenshots"
+            className="text-xs font-bold text-[#FF4D00] hover:underline"
+          >
+            {tx("Open Full Gallery →", "打开完整截图库 →", "開啟完整截圖庫 →")}
+          </Link>
         </div>
 
         {empShots.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {empShots.slice(0, 16).map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setActiveShot(s)}
-                className="group text-left bg-[#FAFAFA] border border-[#E4E4E7] rounded-xl overflow-hidden hover:border-[#FF6600] transition-all"
-              >
-                <div className="aspect-video bg-slate-900 relative overflow-hidden">
-                  {s.thumbBase64 ? (
-                    <img
-                      src={`data:image/webp;base64,${s.thumbBase64}`}
-                      alt={s.activeApp || "Capture"}
-                      className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
-                    />
-                  ) : (
-                    <div className="w-full h-full grid place-items-center text-slate-500">
-                      <Camera className="w-6 h-6" />
-                    </div>
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {empShots.slice(0, shotLimit).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setActiveShot(s)}
+                  className="group text-left bg-[#FAFAFA] dark:bg-[#202020] border border-[#E4E4E7] dark:border-[#303030] rounded-xl overflow-hidden hover:border-[#FF6600] transition-all"
+                >
+                  <div className="aspect-video bg-slate-900 relative overflow-hidden">
+                    {s.thumbBase64 ? (
+                      <img
+                        src={`data:image/webp;base64,${s.thumbBase64}`}
+                        alt={s.activeApp || "Capture"}
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
+                      />
+                    ) : (
+                      <div className="w-full h-full grid place-items-center text-slate-500">
+                        <Camera className="w-6 h-6" />
+                      </div>
+                    )}
+                    <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-slate-950/75 text-[10px] font-mono text-white tabular-nums">
+                      {formatDateTime(s.capturedAt, workSchedule.timezone)}
+                    </span>
+                  </div>
+                  <div className="p-2.5 text-[11px] text-zinc-600 dark:text-zinc-300 truncate">
+                    {s.activeApp || "Desktop"} {s.activeDomain ? `· ${s.activeDomain}` : ""}
+                  </div>
+                </button>
+              ))}
+            </div>
+            {empShots.length > shotLimit && (
+              <div className="pt-2 flex items-center justify-between flex-wrap gap-2 border-t border-[#E4E4E7] dark:border-[#2D2D2D]">
+                <span className="text-xs text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
+                  {tx(
+                    `Showing ${Math.min(shotLimit, empShots.length)} of ${empShots.length} saved screenshots`,
+                    `当前显示 ${Math.min(shotLimit, empShots.length)} / 共 ${empShots.length} 张已保存截图`,
+                    `目前顯示 ${Math.min(shotLimit, empShots.length)} / 共 ${empShots.length} 張已儲存截圖`
                   )}
-                  <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-slate-950/75 text-[10px] font-mono text-white">
-                    {formatDateTime(s.capturedAt)}
-                  </span>
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShotLimit((prev) => prev + 48)}
+                    className="min-h-[40px] px-3 py-1.5 rounded-lg bg-white dark:bg-[#242424] border border-[#E4E4E7] dark:border-[#333333] text-xs font-bold text-[#FF4D00] hover:border-[#FF4D00]"
+                  >
+                    {tx("Show More (+48)", "加载更多 (+48)", "載入更多 (+48)")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShotLimit(empShots.length)}
+                    className="min-h-[40px] px-3 py-1.5 rounded-lg bg-[#111111] text-white text-xs font-bold hover:bg-zinc-800"
+                  >
+                    {tx(`Show All (${empShots.length})`, `显示全部 (${empShots.length})`, `顯示全部 (${empShots.length})`)}
+                  </button>
                 </div>
-                <div className="p-2.5 text-[11px] text-zinc-600 truncate">
-                  {s.activeApp || "Desktop"} {s.activeDomain ? `· ${s.activeDomain}` : ""}
-                </div>
-              </button>
-            ))}
-          </div>
+              </div>
+            )}
+          </>
         ) : (
           <p className="text-xs text-zinc-400 text-center py-4">
             {tx("No screenshots captured for this employee in the selected date range.", "所选时间段暂无该员工的屏幕截图。", "所選時間段暫無該員工的螢幕截圖。")}
@@ -1275,7 +1312,11 @@ function EmployeeProfileContent() {
 
       <ScreenshotLightbox
         screenshot={activeShot}
+        screenshots={empShots}
         peerId={livePeer?.peerId}
+        timeZone={workSchedule.timezone}
+        employeeName={member.displayName}
+        onSelectScreenshot={setActiveShot}
         onClose={() => setActiveShot(null)}
       />
 

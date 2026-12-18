@@ -531,6 +531,7 @@ export default function DashboardPage() {
         empSec,
         holisticSnapshot: hist.holisticSnapshot,
         latestScreenshot: hist.latestScreenshot,
+        recentScreenshots: hist.recentScreenshots,
         screenshotCount: hist.screenshotCount,
         productivityPct: hist.productivityPct,
       };
@@ -1701,7 +1702,23 @@ export default function DashboardPage() {
 
       <ScreenshotLightbox
         screenshot={previewShot}
+        screenshots={
+          previewShot
+            ? (screenshotsByEmployee.get(previewShot.employeeId) ?? [])
+                .filter((s) =>
+                  isInDateRange(s.capturedAt, dateFrom, dateTo, workSchedule.timezone)
+                )
+                .sort((a, b) => b.capturedAt - a.capturedAt)
+            : undefined
+        }
         peerId={previewShot ? peerMap.get(previewShot.employeeId)?.peerId : undefined}
+        timeZone={workSchedule.timezone}
+        employeeName={
+          previewShot
+            ? visibleMembers.find((m) => m.id === previewShot.employeeId)?.displayName
+            : undefined
+        }
+        onSelectScreenshot={setPreviewShot}
         onClose={() => setPreviewShot(null)}
       />
     </AppShell>

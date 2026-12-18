@@ -1145,6 +1145,14 @@ export async function handleOrgRoutes(
       const fbResult = await handleAgentSyncKvFallback(env, claims, payload);
       responseStatus = fbResult.status;
       doJson = fbResult;
+    } else if (doJson.sqlPersisted === false) {
+      // Singleton DO accepted the payload into global RAM while SQLite disk writes were paused:
+      // mirror to Cloudflare KV for durable cross-hibernation backup, and protect edge_shot_ts if KV is also quota-blocked.
+      const fbBackup = await handleAgentSyncKvFallback(env, claims, payload);
+      if (!fbBackup.ok) {
+        responseStatus = fbBackup.status;
+        doJson = { ...doJson, ...fbBackup };
+      }
     }
 
     recordOrgUsageActivity(env, claims.orgId, "agent_sync", ctx);
@@ -1210,7 +1218,7 @@ export async function handleOrgRoutes(
       return respond({ ok: true, mirrored: 0 });
     }
 
-    let wroteToDo = false;
+    let wroteToDoSql = false;
     if (!isDoCircuitOpen()) {
       try {
         const roomId = env.SIGNALING_ROOM.idFromName(claims.orgId);
@@ -1221,20 +1229,21 @@ export async function handleOrgRoutes(
           body: JSON.stringify({ screenshots: validShots }),
         });
         if (doResp.ok) {
-          wroteToDo = true;
+          const parsed = (await doResp.json().catch(() => null)) as Record<string, unknown> | null;
+          wroteToDoSql = Boolean(parsed?.ok && parsed?.sqlPersisted !== false);
         }
       } catch (doErr) {
         tripDoCircuitIfQuotaError(doErr);
       }
     }
 
-    const fbAdded = wroteToDo
+    const fbAdded = wroteToDoSql
       ? 0
       : await ingestMirroredScreenshotsFallback(env, claims.orgId, validShots);
     return respond({
       ok: true,
       mirrored: validShots.length,
-      relay: wroteToDo ? "do" : "kv_fallback",
+      relay: wroteToDoSql ? "do" : "kv_fallback",
       fbAdded,
     });
   }
@@ -1251,7 +1260,7 @@ export async function handleOrgRoutes(
       role: claims.role,
       teamId: claims.teamId,
     });
-    for (const key of ["ivSeq", "shotSeq", "manualSeq", "v", "fast"]) {
+    for (const key of ["ivSeq", "shotSeq", "manualSeq", "v", "fast", "recentShots", "beforeShotTs"]) {
       const val = url.searchParams.get(key);
       if (val !== null) doParams.set(key, val);
     }

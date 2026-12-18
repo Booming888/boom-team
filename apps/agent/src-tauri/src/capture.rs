@@ -34,14 +34,32 @@ fn capture_and_save_blocking(
     active_domain: Option<String>,
     blur_enabled: bool,
 ) -> Result<(String, i64, String, String, Option<String>, Option<String>, bool), String> {
-    let monitors = xcap::Monitor::all().map_err(|e| e.to_string())?;
-    let primary = monitors
-        .into_iter()
-        .find(|m| m.is_primary().unwrap_or(false))
-        .or_else(|| xcap::Monitor::all().ok()?.into_iter().next())
-        .ok_or_else(|| "No active monitor found".to_string())?;
-
-    let raw_rgba = primary.capture_image().map_err(|e| e.to_string())?;
+    let mut monitors = xcap::Monitor::all().map_err(|e| e.to_string())?;
+    if monitors.is_empty() {
+        return Err("No active monitor found".to_string());
+    }
+    // Order primary monitor first, then fall back to any secondary display if primary capture fails (e.g. docked lid-closed laptop)
+    monitors.sort_by_key(|m| if m.is_primary().unwrap_or(false) { 0 } else { 1 });
+    let mut raw_rgba_opt = None;
+    let mut last_err = String::new();
+    for mon in monitors {
+        match mon.capture_image() {
+            Ok(img) => {
+                raw_rgba_opt = Some(img);
+                break;
+            }
+            Err(e) => {
+                last_err = e.to_string();
+            }
+        }
+    }
+    let raw_rgba = raw_rgba_opt.ok_or_else(|| {
+        if last_err.is_empty() {
+            "No active monitor could be captured".to_string()
+        } else {
+            last_err
+        }
+    })?;
     let dyn_img = DynamicImage::ImageRgba8(raw_rgba);
 
     let blur_full = if blur_enabled { 6.0 } else { 0.0 };

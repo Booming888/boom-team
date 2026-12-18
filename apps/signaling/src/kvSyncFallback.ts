@@ -583,6 +583,38 @@ export async function handleLiveSyncKvFallback(
   const dataVersion = store.ivSeq + store.shotSeq + store.manualSeq;
   const isAllAdmin = claims.role === "owner" || claims.role === "admin";
 
+  const isRecentShotsSweep = searchParams.get("recentShots") === "1";
+  if (isRecentShotsSweep) {
+    const recentCutoff = now - 36 * 3600;
+    const screenshots = store.screenshots
+      .filter(
+        (s) =>
+          s.capturedAt >= recentCutoff && (isAllAdmin || allowedIds.has(s.employeeId))
+      )
+      .map(({ seq: _seq, ...rest }) => rest);
+    return {
+      ok: true,
+      unchanged: false,
+      recentShotsSweep: true,
+      recentShotCutoff: recentCutoff,
+      hasMore: false,
+      relay: "kv_fallback",
+      peers,
+      intervals: [],
+      screenshots,
+      manualRequests: [],
+      cursors: {
+        ivSeq: rawIv,
+        shotSeq: rawShot,
+        manualSeq: rawManual,
+        fbIvSeq: reqFbIvSeq,
+        fbShotSeq: store.shotSeq,
+        fbManualSeq: reqFbManualSeq,
+        dataVersion,
+      },
+    };
+  }
+
   if (
     reqFbIvSeq >= store.ivSeq &&
     reqFbShotSeq >= store.shotSeq &&
@@ -804,6 +836,39 @@ export async function overlayFallbackOnDoLiveSync(
     reqFbManualSeq < store.manualSeq;
 
   const mergedPeers = Array.from(mergedPeersByEmp.values());
+
+  const isRecentShotsSweep = searchParams.get("recentShots") === "1";
+  if (isRecentShotsSweep) {
+    const cutoff =
+      typeof doJson.recentShotCutoff === "number" && doJson.recentShotCutoff > 0
+        ? doJson.recentShotCutoff
+        : nowSec - 36 * 3600;
+    const doShotIds = new Set(doShots.map((s) => s.id));
+    const extraSweepShots: ScreenshotMeta[] = store.screenshots
+      .filter(
+        (s) =>
+          s.capturedAt >= cutoff &&
+          (isAllAdmin || allowedIds.has(s.employeeId)) &&
+          !doShotIds.has(s.id)
+      )
+      .map(({ seq: _seq, ...rest }) => rest);
+    return {
+      ...doJson,
+      unchanged: false,
+      peers: mergedPeers,
+      screenshots: [...doShots, ...extraSweepShots],
+      cursors: {
+        ...doCursors,
+        ivSeq: doIvSeq,
+        shotSeq: doShotSeq,
+        manualSeq: doManualSeq,
+        fbIvSeq: reqFbIvSeq,
+        fbShotSeq: store.shotSeq,
+        fbManualSeq: reqFbManualSeq,
+        dataVersion: compositeDataVersion,
+      },
+    };
+  }
 
   if (!hasFbDelta) {
     return {

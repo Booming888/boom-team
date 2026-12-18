@@ -74,13 +74,48 @@ const PRESENCE_PERSIST_INTERVAL_SEC = 300; // Persist unchanged presence to SQLi
 const ONLINE_WINDOW_SEC = 360; // 6-minute online threshold matching 60s active / 300s idle agent cadence
 const LEGACY_FULL_SYNC_COOLDOWN_SEC = 600; // Prevent stale unrefreshed browser tabs from re-scanning since=0 every 10s
 const RECENT_INTERVAL_CACHE_LIMIT = 8; // Deduplicate repeated agent pushes in RAM
+const SQL_QUOTA_PAUSE_MS = 5 * 60 * 1000;
+const MAX_RAM_OVERFLOW_INTERVALS = 3000;
+const MAX_RAM_OVERFLOW_SHOTS = 240;
+const MAX_RAM_OVERFLOW_SHOTS_PER_EMP = 40;
+const MAX_SQL_SHOTS_PER_EMP = 600;
+
+interface RamOverflowInterval {
+  employeeId: string;
+  startedAt: number;
+  durationSec: number;
+  state: string;
+  processName: string | null;
+  domain: string | null;
+  windowTitle: string | null;
+  fullUrl: string | null;
+  idleSec: number;
+  productivityScore: number;
+  projectId: string | null;
+  taskId: string | null;
+  syncSeq: number;
+}
+
+interface RamOverflowScreenshot {
+  id: string;
+  employeeId: string;
+  capturedAt: number;
+  activeApp: string | null;
+  activeDomain: string | null;
+  isBlurred: boolean;
+  thumbBase64: string | undefined;
+  syncSeq: number;
+}
 
 export class SignalingRoom implements DurableObject {
   private sessions: Map<WebSocket, SocketSession> = new Map();
   private schemaReady = false;
+  private sqlWritePausedUntilMs = 0;
 
   // In-memory state mirrors to avoid redundant SQLite reads/writes (saves >99% of DO rows_read & rows_written)
   private presenceCache: Map<string, CachedPresenceRow> = new Map();
+  private ramOverflowIntervals: Map<string, RamOverflowInterval> = new Map();
+  private ramOverflowScreenshots: Map<string, RamOverflowScreenshot> = new Map();
   private cachedAdminPeersSnapshot: {
     atSec: number;
     peers: PeerPresence[];
@@ -198,14 +233,18 @@ export class SignalingRoom implements DurableObject {
     `);
 
     // One-time backfill of positive monotonic sync_seq for legacy rows (index seek = 0 reads once done)
-    if (sql.exec("SELECT 1 FROM synced_intervals WHERE sync_seq = 0 LIMIT 1").toArray().length > 0) {
-      sql.exec("UPDATE synced_intervals SET sync_seq = rowid WHERE sync_seq = 0");
-    }
-    if (sql.exec("SELECT 1 FROM synced_screenshots WHERE sync_seq = 0 LIMIT 1").toArray().length > 0) {
-      sql.exec("UPDATE synced_screenshots SET sync_seq = rowid WHERE sync_seq = 0");
-    }
-    if (sql.exec("SELECT 1 FROM synced_manual WHERE sync_seq = 0 LIMIT 1").toArray().length > 0) {
-      sql.exec("UPDATE synced_manual SET sync_seq = rowid WHERE sync_seq = 0");
+    try {
+      if (sql.exec("SELECT 1 FROM synced_intervals WHERE sync_seq = 0 LIMIT 1").toArray().length > 0) {
+        sql.exec("UPDATE synced_intervals SET sync_seq = rowid WHERE sync_seq = 0");
+      }
+      if (sql.exec("SELECT 1 FROM synced_screenshots WHERE sync_seq = 0 LIMIT 1").toArray().length > 0) {
+        sql.exec("UPDATE synced_screenshots SET sync_seq = rowid WHERE sync_seq = 0");
+      }
+      if (sql.exec("SELECT 1 FROM synced_manual WHERE sync_seq = 0 LIMIT 1").toArray().length > 0) {
+        sql.exec("UPDATE synced_manual SET sync_seq = rowid WHERE sync_seq = 0");
+      }
+    } catch {
+      this.sqlWritePausedUntilMs = Date.now() + SQL_QUOTA_PAUSE_MS;
     }
 
     // Hydrate lightweight in-memory caches once per DO cold start
@@ -338,6 +377,105 @@ export class SignalingRoom implements DurableObject {
     return false;
   }
 
+  private isSqlWriteOpen(): boolean {
+    return Date.now() >= this.sqlWritePausedUntilMs;
+  }
+
+  private noteSqlWriteError(err: unknown): void {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/exceeded allowed|quota|free tier|overloaded|rows_written|rows written/i.test(msg)) {
+      this.sqlWritePausedUntilMs = Date.now() + SQL_QUOTA_PAUSE_MS;
+    } else {
+      this.sqlWritePausedUntilMs = Date.now() + 60_000;
+    }
+  }
+
+  private storeRamOverflowShot(shot: RamOverflowScreenshot): void {
+    this.ramOverflowScreenshots.set(shot.id, shot);
+    if (this.ramOverflowScreenshots.size <= MAX_RAM_OVERFLOW_SHOTS) {
+      let empCount = 0;
+      for (const s of this.ramOverflowScreenshots.values()) {
+        if (s.employeeId === shot.employeeId) empCount += 1;
+      }
+      if (empCount <= MAX_RAM_OVERFLOW_SHOTS_PER_EMP) return;
+    }
+    const sortedDesc = Array.from(this.ramOverflowScreenshots.values()).sort(
+      (a, b) => b.capturedAt - a.capturedAt || b.syncSeq - a.syncSeq
+    );
+    const perEmp = new Map<string, number>();
+    const kept: RamOverflowScreenshot[] = [];
+    for (const s of sortedDesc) {
+      const used = perEmp.get(s.employeeId) ?? 0;
+      if (used >= MAX_RAM_OVERFLOW_SHOTS_PER_EMP) continue;
+      perEmp.set(s.employeeId, used + 1);
+      kept.push(s);
+      if (kept.length >= MAX_RAM_OVERFLOW_SHOTS) break;
+    }
+    this.ramOverflowScreenshots.clear();
+    for (const s of kept.sort((a, b) => a.syncSeq - b.syncSeq)) {
+      this.ramOverflowScreenshots.set(s.id, s);
+    }
+  }
+
+  private flushRamOverflowToSqlIfOpen(): void {
+    if (!this.isSqlWriteOpen()) return;
+    if (this.ramOverflowIntervals.size === 0 && this.ramOverflowScreenshots.size === 0) return;
+    const sql = this._state.storage.sql;
+    try {
+      for (const [key, iv] of Array.from(this.ramOverflowIntervals.entries())) {
+        sql.exec(
+          `INSERT INTO synced_intervals (
+             employee_id, started_at, duration_sec, state, process_name, domain, productivity_score, project_id, task_id, window_title, full_url, idle_sec, sync_seq
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(employee_id, started_at) DO UPDATE SET
+             duration_sec = excluded.duration_sec,
+             state = excluded.state,
+             process_name = COALESCE(excluded.process_name, synced_intervals.process_name),
+             domain = COALESCE(excluded.domain, synced_intervals.domain),
+             productivity_score = excluded.productivity_score,
+             project_id = COALESCE(excluded.project_id, synced_intervals.project_id),
+             task_id = COALESCE(excluded.task_id, synced_intervals.task_id),
+             window_title = COALESCE(excluded.window_title, synced_intervals.window_title),
+             full_url = COALESCE(excluded.full_url, synced_intervals.full_url),
+             idle_sec = excluded.idle_sec,
+             sync_seq = excluded.sync_seq`,
+          iv.employeeId,
+          iv.startedAt,
+          iv.durationSec,
+          iv.state,
+          iv.processName,
+          iv.domain,
+          iv.productivityScore,
+          iv.projectId,
+          iv.taskId,
+          iv.windowTitle,
+          iv.fullUrl,
+          iv.idleSec,
+          iv.syncSeq
+        );
+        this.ramOverflowIntervals.delete(key);
+      }
+      for (const [id, sh] of Array.from(this.ramOverflowScreenshots.entries())) {
+        sql.exec(
+          `INSERT OR REPLACE INTO synced_screenshots (
+             id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64, sync_seq
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          sh.id,
+          sh.employeeId,
+          sh.capturedAt,
+          sh.activeApp,
+          sh.activeDomain,
+          sh.isBlurred ? 1 : 0,
+          sh.thumbBase64 ?? null,
+          sh.syncSeq
+        );
+        this.ramOverflowScreenshots.delete(id);
+      }
+    } catch (err) {
+      this.noteSqlWriteError(err);
+    }
+  }
+
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
 
@@ -368,48 +506,57 @@ export class SignalingRoom implements DurableObject {
         persisted_at: prevPres?.persisted_at ?? 0,
       };
 
+      this.flushRamOverflowToSqlIfOpen();
+      let sqlPersisted = this.isSqlWriteOpen();
+
       // RAM presenceCache always updates immediately (live dashboard sees latest app/title/todayActiveSec at 0 SQL cost).
       // SQLite presence_cache only persists on first sight, state transition, or every 5 minutes to protect rows_written quota.
       const shouldPersistPresence =
-        !prevPres ||
-        prevPres.state !== nextPres.state ||
-        now - prevPres.persisted_at >= PRESENCE_PERSIST_INTERVAL_SEC;
+        this.isSqlWriteOpen() &&
+        (!prevPres ||
+          prevPres.state !== nextPres.state ||
+          now - prevPres.persisted_at >= PRESENCE_PERSIST_INTERVAL_SEC);
 
       if (shouldPersistPresence) {
-        nextPres.persisted_at = now;
-        sql.exec(
-          `INSERT INTO presence_cache (
-             employee_id, display_name, role, team_id, state, current_app, current_domain, current_title, current_url, idle_sec, agent_version, project_id, today_active_sec, last_seen_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(employee_id) DO UPDATE SET
-             display_name = excluded.display_name,
-             role = excluded.role,
-             team_id = excluded.team_id,
-             state = excluded.state,
-             current_app = excluded.current_app,
-             current_domain = excluded.current_domain,
-             current_title = excluded.current_title,
-             current_url = excluded.current_url,
-             idle_sec = excluded.idle_sec,
-             agent_version = COALESCE(excluded.agent_version, presence_cache.agent_version),
-             project_id = excluded.project_id,
-             today_active_sec = excluded.today_active_sec,
-             last_seen_at = excluded.last_seen_at`,
-          nextPres.employee_id,
-          nextPres.display_name,
-          nextPres.role,
-          nextPres.team_id,
-          nextPres.state,
-          nextPres.current_app,
-          nextPres.current_domain,
-          nextPres.current_title,
-          nextPres.current_url,
-          nextPres.idle_sec,
-          nextPres.agent_version,
-          nextPres.project_id,
-          nextPres.today_active_sec,
-          nextPres.last_seen_at
-        );
+        try {
+          sql.exec(
+            `INSERT INTO presence_cache (
+               employee_id, display_name, role, team_id, state, current_app, current_domain, current_title, current_url, idle_sec, agent_version, project_id, today_active_sec, last_seen_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(employee_id) DO UPDATE SET
+               display_name = excluded.display_name,
+               role = excluded.role,
+               team_id = excluded.team_id,
+               state = excluded.state,
+               current_app = excluded.current_app,
+               current_domain = excluded.current_domain,
+               current_title = excluded.current_title,
+               current_url = excluded.current_url,
+               idle_sec = excluded.idle_sec,
+               agent_version = COALESCE(excluded.agent_version, presence_cache.agent_version),
+               project_id = excluded.project_id,
+               today_active_sec = excluded.today_active_sec,
+               last_seen_at = excluded.last_seen_at`,
+            nextPres.employee_id,
+            nextPres.display_name,
+            nextPres.role,
+            nextPres.team_id,
+            nextPres.state,
+            nextPres.current_app,
+            nextPres.current_domain,
+            nextPres.current_title,
+            nextPres.current_url,
+            nextPres.idle_sec,
+            nextPres.agent_version,
+            nextPres.project_id,
+            nextPres.today_active_sec,
+            nextPres.last_seen_at
+          );
+          nextPres.persisted_at = now;
+        } catch (err) {
+          this.noteSqlWriteError(err);
+          sqlPersisted = false;
+        }
       }
       this.presenceCache.set(claims.sub, nextPres);
       this.cachedAdminPeersSnapshot = null;
@@ -425,119 +572,196 @@ export class SignalingRoom implements DurableObject {
         this.lastIntervalSeq += 1;
         if (startedAt > this.lastIntervalTs) this.lastIntervalTs = startedAt;
 
-        sql.exec(
-          `INSERT INTO synced_intervals (
-             employee_id, started_at, duration_sec, state, process_name, domain, productivity_score, project_id, task_id, window_title, full_url, idle_sec, sync_seq
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(employee_id, started_at) DO UPDATE SET
-             duration_sec = excluded.duration_sec,
-             state = excluded.state,
-             process_name = COALESCE(excluded.process_name, synced_intervals.process_name),
-             domain = COALESCE(excluded.domain, synced_intervals.domain),
-             productivity_score = excluded.productivity_score,
-             project_id = COALESCE(excluded.project_id, synced_intervals.project_id),
-             task_id = COALESCE(excluded.task_id, synced_intervals.task_id),
-             window_title = COALESCE(excluded.window_title, synced_intervals.window_title),
-             full_url = COALESCE(excluded.full_url, synced_intervals.full_url),
-             idle_sec = excluded.idle_sec,
-             sync_seq = excluded.sync_seq`,
-          claims.sub,
-          startedAt,
-          durationSec,
-          iv[2],
-          iv[3],
-          iv[4],
-          iv[5],
-          iv[6],
-          iv[7],
-          iv[8] ?? null,
-          iv[9] ?? null,
-          idleSec,
-          this.lastIntervalSeq
-        );
+        let wroteIvSql = false;
+        if (this.isSqlWriteOpen()) {
+          try {
+            sql.exec(
+              `INSERT INTO synced_intervals (
+                 employee_id, started_at, duration_sec, state, process_name, domain, productivity_score, project_id, task_id, window_title, full_url, idle_sec, sync_seq
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(employee_id, started_at) DO UPDATE SET
+                 duration_sec = excluded.duration_sec,
+                 state = excluded.state,
+                 process_name = COALESCE(excluded.process_name, synced_intervals.process_name),
+                 domain = COALESCE(excluded.domain, synced_intervals.domain),
+                 productivity_score = excluded.productivity_score,
+                 project_id = COALESCE(excluded.project_id, synced_intervals.project_id),
+                 task_id = COALESCE(excluded.task_id, synced_intervals.task_id),
+                 window_title = COALESCE(excluded.window_title, synced_intervals.window_title),
+                 full_url = COALESCE(excluded.full_url, synced_intervals.full_url),
+                 idle_sec = excluded.idle_sec,
+                 sync_seq = excluded.sync_seq`,
+              claims.sub,
+              startedAt,
+              durationSec,
+              iv[2],
+              iv[3],
+              iv[4],
+              iv[5],
+              iv[6],
+              iv[7],
+              iv[8] ?? null,
+              iv[9] ?? null,
+              idleSec,
+              this.lastIntervalSeq
+            );
+            wroteIvSql = true;
+          } catch (err) {
+            this.noteSqlWriteError(err);
+            sqlPersisted = false;
+          }
+        }
+        if (!wroteIvSql) {
+          sqlPersisted = false;
+          const key = `${claims.sub}:${startedAt}`;
+          this.ramOverflowIntervals.set(key, {
+            employeeId: claims.sub,
+            startedAt,
+            durationSec,
+            state: String(iv[2] || "active"),
+            processName: iv[3] ?? null,
+            domain: iv[4] ?? null,
+            windowTitle: iv[8] ?? null,
+            fullUrl: iv[9] ?? null,
+            idleSec,
+            productivityScore: Number(iv[5] ?? 0),
+            projectId: iv[6] ?? null,
+            taskId: iv[7] ?? null,
+            syncSeq: this.lastIntervalSeq,
+          });
+          if (this.ramOverflowIntervals.size > MAX_RAM_OVERFLOW_INTERVALS) {
+            const oldestKey = this.ramOverflowIntervals.keys().next().value;
+            if (oldestKey !== undefined) this.ramOverflowIntervals.delete(oldestKey);
+          }
+        }
       }
 
-      let insertedShots = 0;
+      let insertedSqlShots = 0;
       for (const sh of payload.thumbnails ?? []) {
         if (this.recentShotIds.has(sh.id)) continue;
         this.recentShotIds.add(sh.id);
-        if (this.recentShotIds.size > 500) {
+        if (this.recentShotIds.size > 800) {
           const oldestShot = this.recentShotIds.values().next().value;
           if (oldestShot !== undefined) this.recentShotIds.delete(oldestShot);
         }
         this.lastShotSeq += 1;
         if (sh.capturedAt > this.lastShotTs) this.lastShotTs = sh.capturedAt;
-        insertedShots += 1;
 
-        sql.exec(
-          `INSERT OR REPLACE INTO synced_screenshots (
-             id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64, sync_seq
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          sh.id,
-          claims.sub,
-          sh.capturedAt,
-          sh.activeApp ?? null,
-          sh.activeDomain ?? null,
-          sh.isBlurred === false ? 0 : 1,
-          sh.thumbBase64 ?? null,
-          this.lastShotSeq
-        );
+        let wroteShotSql = false;
+        if (this.isSqlWriteOpen()) {
+          try {
+            sql.exec(
+              `INSERT OR REPLACE INTO synced_screenshots (
+                 id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64, sync_seq
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+              sh.id,
+              claims.sub,
+              sh.capturedAt,
+              sh.activeApp ?? null,
+              sh.activeDomain ?? null,
+              sh.isBlurred === false ? 0 : 1,
+              sh.thumbBase64 ?? null,
+              this.lastShotSeq
+            );
+            wroteShotSql = true;
+            insertedSqlShots += 1;
+          } catch (err) {
+            this.noteSqlWriteError(err);
+            sqlPersisted = false;
+          }
+        }
+        if (!wroteShotSql) {
+          sqlPersisted = false;
+          this.storeRamOverflowShot({
+            id: sh.id,
+            employeeId: claims.sub,
+            capturedAt: sh.capturedAt,
+            activeApp: sh.activeApp ?? null,
+            activeDomain: sh.activeDomain ?? null,
+            isBlurred: sh.isBlurred !== false,
+            thumbBase64: sh.thumbBase64 ?? undefined,
+            syncSeq: this.lastShotSeq,
+          });
+        }
       }
 
       for (const mr of payload.manualRequests ?? []) {
         this.lastManualSeq += 1;
         if (mr.startAt > this.lastManualTs) this.lastManualTs = mr.startAt;
-        sql.exec(
-          `INSERT OR REPLACE INTO synced_manual (
-             id, employee_id, start_at, end_at, project_id, reason, status, reviewed_by, updated_at, sync_seq
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          mr.id,
-          claims.sub,
-          mr.startAt,
-          mr.endAt,
-          mr.projectId ?? null,
-          mr.reason,
-          mr.status,
-          mr.reviewedBy ?? null,
-          mr.updatedAt,
-          this.lastManualSeq
-        );
+        if (this.isSqlWriteOpen()) {
+          try {
+            sql.exec(
+              `INSERT OR REPLACE INTO synced_manual (
+                 id, employee_id, start_at, end_at, project_id, reason, status, reviewed_by, updated_at, sync_seq
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              mr.id,
+              claims.sub,
+              mr.startAt,
+              mr.endAt,
+              mr.projectId ?? null,
+              mr.reason,
+              mr.status,
+              mr.reviewedBy ?? null,
+              mr.updatedAt,
+              this.lastManualSeq
+            );
+          } catch (err) {
+            this.noteSqlWriteError(err);
+            sqlPersisted = false;
+          }
+        } else {
+          sqlPersisted = false;
+        }
       }
 
-      // Per-employee 200-thumbnail cap runs ONLY when new thumbnails actually arrived (indexed lookup)
-      if (insertedShots > 0) {
-        const nth = sql
-          .exec(
-            "SELECT captured_at FROM synced_screenshots WHERE employee_id = ? ORDER BY captured_at DESC LIMIT 1 OFFSET 200",
-            claims.sub
-          )
-          .toArray() as Array<{ captured_at: number }>;
-        if (nth.length > 0) {
-          sql.exec(
-            "DELETE FROM synced_screenshots WHERE employee_id = ? AND captured_at <= ?",
-            claims.sub,
-            nth[0].captured_at
-          );
+      // Per-employee 600-thumbnail cap (~4.5+ full workdays per employee) runs ONLY when new thumbnails wrote to SQLite
+      if (insertedSqlShots > 0 && this.isSqlWriteOpen()) {
+        try {
+          const nth = sql
+            .exec(
+              `SELECT captured_at FROM synced_screenshots WHERE employee_id = ? ORDER BY captured_at DESC LIMIT 1 OFFSET ${MAX_SQL_SHOTS_PER_EMP}`,
+              claims.sub
+            )
+            .toArray() as Array<{ captured_at: number }>;
+          if (nth.length > 0) {
+            sql.exec(
+              "DELETE FROM synced_screenshots WHERE employee_id = ? AND captured_at <= ?",
+              claims.sub,
+              nth[0].captured_at
+            );
+          }
+        } catch (err) {
+          this.noteSqlWriteError(err);
         }
       }
 
       // Time-based retention cleanup runs at most once per hour using indexed started_at/captured_at seeks
-      if (now - this.lastPruneAt >= PRUNE_INTERVAL_SEC) {
+      if (this.isSqlWriteOpen() && now - this.lastPruneAt >= PRUNE_INTERVAL_SEC) {
         this.lastPruneAt = now;
         const cutoff = now - 35 * 86400;
-        const shotCutoff = now - 7 * 86400;
-        sql.exec("DELETE FROM synced_intervals WHERE started_at < ?", cutoff);
-        sql.exec("DELETE FROM synced_screenshots WHERE captured_at < ?", shotCutoff);
+        const shotCutoff = now - 14 * 86400;
+        try {
+          sql.exec("DELETE FROM synced_intervals WHERE started_at < ?", cutoff);
+          sql.exec("DELETE FROM synced_screenshots WHERE captured_at < ?", shotCutoff);
+        } catch (err) {
+          this.noteSqlWriteError(err);
+        }
       }
 
       if (this.sessions.size > 0) {
         this.broadcastPeerLists();
       }
-      return Response.json({ ok: true, syncedAt: now, dataVersion: this.dataVersion });
+      return Response.json({
+        ok: true,
+        syncedAt: now,
+        dataVersion: this.dataVersion,
+        sqlPersisted,
+      });
     }
 
     if (url.pathname === "/do/p2p-mirror" && req.method === "POST") {
       this.ensureSchema();
+      this.flushRamOverflowToSqlIfOpen();
       const body = (await req.json().catch(() => ({}))) as {
         screenshots?: Array<{
           id: string;
@@ -551,38 +775,67 @@ export class SignalingRoom implements DurableObject {
       };
       const sql = this._state.storage.sql;
       let inserted = 0;
+      let sqlPersisted = this.isSqlWriteOpen();
       for (const sh of body.screenshots ?? []) {
         if (!sh?.id || !sh.employeeId || this.recentShotIds.has(sh.id)) continue;
         const existing = sql
           .exec("SELECT 1 FROM synced_screenshots WHERE id = ? LIMIT 1", sh.id)
           .toArray();
-        if (existing.length > 0) {
+        if (existing.length > 0 || this.ramOverflowScreenshots.has(sh.id)) {
           this.recentShotIds.add(sh.id);
           continue;
         }
         this.recentShotIds.add(sh.id);
-        if (this.recentShotIds.size > 500) {
+        if (this.recentShotIds.size > 800) {
           const oldestShot = this.recentShotIds.values().next().value;
           if (oldestShot !== undefined) this.recentShotIds.delete(oldestShot);
         }
         this.lastShotSeq += 1;
         if (sh.capturedAt > this.lastShotTs) this.lastShotTs = sh.capturedAt;
         inserted += 1;
-        sql.exec(
-          `INSERT INTO synced_screenshots (
-             id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64, sync_seq
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          sh.id,
-          sh.employeeId,
-          sh.capturedAt,
-          sh.activeApp ?? null,
-          sh.activeDomain ?? null,
-          sh.isBlurred === false ? 0 : 1,
-          sh.thumbBase64 ?? null,
-          this.lastShotSeq
-        );
+
+        let wroteSql = false;
+        if (this.isSqlWriteOpen()) {
+          try {
+            sql.exec(
+              `INSERT INTO synced_screenshots (
+                 id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64, sync_seq
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+              sh.id,
+              sh.employeeId,
+              sh.capturedAt,
+              sh.activeApp ?? null,
+              sh.activeDomain ?? null,
+              sh.isBlurred === false ? 0 : 1,
+              sh.thumbBase64 ?? null,
+              this.lastShotSeq
+            );
+            wroteSql = true;
+          } catch (err) {
+            this.noteSqlWriteError(err);
+            sqlPersisted = false;
+          }
+        }
+        if (!wroteSql) {
+          sqlPersisted = false;
+          this.storeRamOverflowShot({
+            id: sh.id,
+            employeeId: sh.employeeId,
+            capturedAt: sh.capturedAt,
+            activeApp: sh.activeApp ?? null,
+            activeDomain: sh.activeDomain ?? null,
+            isBlurred: sh.isBlurred !== false,
+            thumbBase64: sh.thumbBase64 ?? undefined,
+            syncSeq: this.lastShotSeq,
+          });
+        }
       }
-      return Response.json({ ok: true, inserted, dataVersion: this.dataVersion });
+      return Response.json({
+        ok: true,
+        inserted,
+        sqlPersisted,
+        dataVersion: this.dataVersion,
+      });
     }
 
     if (url.pathname === "/do/live-sync" && req.method === "GET") {
@@ -608,8 +861,11 @@ export class SignalingRoom implements DurableObject {
       let nextShotSeq = Math.max(0, Number(url.searchParams.get("shotSeq") || "0") || 0);
       let nextManualSeq = Math.max(0, Number(url.searchParams.get("manualSeq") || "0") || 0);
 
+      const isRecentShotsSweep = url.searchParams.get("recentShots") === "1";
+
       // Exact monotonic tuple fast-path (collision-free): nothing new since client's cursors -> 0 SQLite rows_read!
       if (
+        !isRecentShotsSweep &&
         hasSeqMode &&
         nextIvSeq >= this.lastIntervalSeq &&
         nextShotSeq >= this.lastShotSeq &&
@@ -673,13 +929,110 @@ export class SignalingRoom implements DurableObject {
         updatedAt: number;
       }> = [];
 
+      const isAllViewer = viewerRole === "owner" || viewerRole === "admin";
+
+      // Priority Full-Day Screenshot Sweep (`recentShots=1`): delivers ALL screenshots from the last 36 hours
+      // (up to 450 captures across SQLite + singleton RAM overflow) in 1 single hop right after `fast=1`
+      // so both iPhone and Laptop immediately display the entire workday gallery before older multi-day backfill!
+      if (isRecentShotsSweep) {
+        const recentShotCutoff = now - 36 * 3600;
+        const seenShotIds = new Set<string>();
+        for (const sh of this.ramOverflowScreenshots.values()) {
+          if (sh.capturedAt >= recentShotCutoff && (isAllViewer || allowedIds.has(sh.employeeId))) {
+            seenShotIds.add(sh.id);
+            screenshots.push({
+              id: sh.id,
+              employeeId: sh.employeeId,
+              capturedAt: sh.capturedAt,
+              activeApp: sh.activeApp,
+              activeDomain: sh.activeDomain,
+              isBlurred: sh.isBlurred,
+              thumbBase64: sh.thumbBase64,
+            });
+          }
+        }
+        const recentSqlShots = sql
+          .exec(
+            "SELECT id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64 FROM synced_screenshots WHERE captured_at >= ? ORDER BY captured_at DESC LIMIT 450",
+            recentShotCutoff
+          )
+          .toArray() as Array<{
+          id: string;
+          employee_id: string;
+          captured_at: number;
+          active_app: string | null;
+          active_domain: string | null;
+          is_blurred: number;
+          thumb_base64: string | null;
+        }>;
+        let truncatedSweep = false;
+        if (recentSqlShots.length >= 450) {
+          truncatedSweep = true;
+        }
+        let minDeliveredTs = now;
+        for (const s of recentSqlShots) {
+          if (seenShotIds.has(s.id)) continue;
+          if (isAllViewer || allowedIds.has(s.employee_id)) {
+            seenShotIds.add(s.id);
+            if (s.captured_at < minDeliveredTs) minDeliveredTs = s.captured_at;
+            screenshots.push({
+              id: s.id,
+              employeeId: s.employee_id,
+              capturedAt: s.captured_at,
+              activeApp: s.active_app,
+              activeDomain: s.active_domain,
+              isBlurred: s.is_blurred !== 0,
+              thumbBase64: s.thumb_base64 ?? undefined,
+            });
+          }
+        }
+        const effectiveCutoff = truncatedSweep ? minDeliveredTs : recentShotCutoff;
+        return Response.json({
+          ok: true,
+          unchanged: false,
+          recentShotsSweep: true,
+          recentShotCutoff: effectiveCutoff,
+          hasMore: false,
+          peers,
+          intervals: [],
+          screenshots,
+          manualRequests: [],
+          cursors: {
+            ivSeq: nextIvSeq,
+            shotSeq: nextShotSeq,
+            manualSeq: nextManualSeq,
+            dataVersion: this.dataVersion,
+          },
+        });
+      }
+
       // Mobile & Multi-Device Instant Fast-Boot Mode (`fast=1` on cold load):
-      // Delivers newest 48h intervals + ONLY the latest 1 screenshot per employee (<120 KB instead of 2.8 MB)
-      // so all KPIs, live activity, and employee card covers paint in <150 ms, while preserving 0-cursors for idle backfill.
+      // Delivers newest 48h intervals + newest 60 screenshots from the last 24h + 1 cover per employee
+      // so all KPIs, live activity, and today's newest screen proofs paint in <180 ms.
       const isFastBoot =
         url.searchParams.get("fast") === "1" && nextIvSeq === 0 && nextShotSeq === 0;
       if (isFastBoot) {
         const recentCutoff = now - 2 * 86400;
+        const seenIvKeys = new Set<string>();
+        for (const r of this.ramOverflowIntervals.values()) {
+          if (r.startedAt >= recentCutoff && (isAllViewer || allowedIds.has(r.employeeId))) {
+            seenIvKeys.add(`${r.employeeId}:${r.startedAt}`);
+            intervals.push({
+              employeeId: r.employeeId,
+              startedAt: r.startedAt,
+              durationSec: r.durationSec,
+              state: r.state,
+              processName: r.processName,
+              domain: r.domain,
+              windowTitle: r.windowTitle,
+              fullUrl: r.fullUrl,
+              idleSec: r.idleSec,
+              productivityScore: r.productivityScore,
+              projectId: r.projectId,
+              taskId: r.taskId,
+            });
+          }
+        }
         const recentIntervals = sql
           .exec(
             "SELECT employee_id, started_at, duration_sec, state, process_name, domain, window_title, full_url, idle_sec, productivity_score, project_id, task_id FROM synced_intervals WHERE started_at >= ? ORDER BY started_at DESC LIMIT 600",
@@ -700,7 +1053,10 @@ export class SignalingRoom implements DurableObject {
           task_id: string | null;
         }>;
         for (const r of recentIntervals) {
-          if (allowedIds.has(r.employee_id) || viewerRole === "owner" || viewerRole === "admin") {
+          const k = `${r.employee_id}:${r.started_at}`;
+          if (seenIvKeys.has(k)) continue;
+          if (allowedIds.has(r.employee_id) || isAllViewer) {
+            seenIvKeys.add(k);
             intervals.push({
               employeeId: r.employee_id,
               startedAt: r.started_at,
@@ -718,13 +1074,32 @@ export class SignalingRoom implements DurableObject {
           }
         }
 
-        // Deliver newest 36 captures from the last 24h immediately (so today's afternoon timeline appears in 1 hop),
-        // plus 1 latest cover thumbnail for any visible employee whose last capture was >24h ago.
         const representedEmps = new Set<string>();
+        const seenFastShots = new Set<string>();
         const shotDayCutoff = now - 86400;
+        const ramShotsDesc = Array.from(this.ramOverflowScreenshots.values()).sort(
+          (a, b) => b.capturedAt - a.capturedAt
+        );
+        for (const sh of ramShotsDesc) {
+          if (screenshots.length >= 60) break;
+          if (sh.capturedAt >= shotDayCutoff && (isAllViewer || allowedIds.has(sh.employeeId))) {
+            seenFastShots.add(sh.id);
+            representedEmps.add(sh.employeeId);
+            screenshots.push({
+              id: sh.id,
+              employeeId: sh.employeeId,
+              capturedAt: sh.capturedAt,
+              activeApp: sh.activeApp,
+              activeDomain: sh.activeDomain,
+              isBlurred: sh.isBlurred,
+              thumbBase64: sh.thumbBase64,
+            });
+          }
+        }
+
         const recentDayShots = sql
           .exec(
-            "SELECT id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64 FROM synced_screenshots WHERE captured_at >= ? ORDER BY captured_at DESC LIMIT 36",
+            "SELECT id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64 FROM synced_screenshots WHERE captured_at >= ? ORDER BY captured_at DESC LIMIT 60",
             shotDayCutoff
           )
           .toArray() as Array<{
@@ -737,7 +1112,10 @@ export class SignalingRoom implements DurableObject {
           thumb_base64: string | null;
         }>;
         for (const s of recentDayShots) {
-          if (allowedIds.has(s.employee_id) || viewerRole === "owner" || viewerRole === "admin") {
+          if (screenshots.length >= 60) break;
+          if (seenFastShots.has(s.id)) continue;
+          if (allowedIds.has(s.employee_id) || isAllViewer) {
+            seenFastShots.add(s.id);
             representedEmps.add(s.employee_id);
             screenshots.push({
               id: s.id,
@@ -838,6 +1216,8 @@ export class SignalingRoom implements DurableObject {
       if (hasSeqMode) {
         // Monotonic sequence delta sync: never misses out-of-order employee backlogs & never re-reads old rows
         if (nextIvSeq < this.lastIntervalSeq) {
+          const reqIvFloor = nextIvSeq;
+          const seenIvKeys = new Set<string>();
           const rawIntervals = sql
             .exec(
               "SELECT employee_id, started_at, duration_sec, state, process_name, domain, window_title, full_url, idle_sec, productivity_score, project_id, task_id, sync_seq FROM synced_intervals WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT 1001",
@@ -862,7 +1242,8 @@ export class SignalingRoom implements DurableObject {
           const sliced = hasMoreIntervals ? rawIntervals.slice(0, 1000) : rawIntervals;
           for (const r of sliced) {
             if (r.sync_seq > nextIvSeq) nextIvSeq = r.sync_seq;
-            if (allowedIds.has(r.employee_id) || viewerRole === "owner" || viewerRole === "admin") {
+            if (allowedIds.has(r.employee_id) || isAllViewer) {
+              seenIvKeys.add(`${r.employee_id}:${r.started_at}`);
               intervals.push({
                 employeeId: r.employee_id,
                 startedAt: r.started_at,
@@ -879,16 +1260,52 @@ export class SignalingRoom implements DurableObject {
               });
             }
           }
-          if (!hasMoreIntervals) nextIvSeq = Math.max(nextIvSeq, this.lastIntervalSeq);
+          if (!hasMoreIntervals) {
+            for (const r of this.ramOverflowIntervals.values()) {
+              if (r.syncSeq > reqIvFloor && (isAllViewer || allowedIds.has(r.employeeId))) {
+                const k = `${r.employeeId}:${r.startedAt}`;
+                if (!seenIvKeys.has(k)) {
+                  seenIvKeys.add(k);
+                  intervals.push({
+                    employeeId: r.employeeId,
+                    startedAt: r.startedAt,
+                    durationSec: r.durationSec,
+                    state: r.state,
+                    processName: r.processName,
+                    domain: r.domain,
+                    windowTitle: r.windowTitle,
+                    fullUrl: r.fullUrl,
+                    idleSec: r.idleSec,
+                    productivityScore: r.productivityScore,
+                    projectId: r.projectId,
+                    taskId: r.taskId,
+                  });
+                }
+              }
+            }
+            nextIvSeq = Math.max(nextIvSeq, this.lastIntervalSeq);
+          }
         }
 
         if (nextShotSeq < this.lastShotSeq) {
-          const rawShots = sql
-            .exec(
-              "SELECT id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64, sync_seq FROM synced_screenshots WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT 46",
-              nextShotSeq
-            )
-            .toArray() as Array<{
+          const reqShotFloor = nextShotSeq;
+          const beforeShotTs = Math.max(
+            0,
+            Number(url.searchParams.get("beforeShotTs") || "0") || 0
+          );
+          const seenShotIds = new Set<string>();
+          const rawShots = (
+            beforeShotTs > 0
+              ? sql.exec(
+                  "SELECT id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64, sync_seq FROM synced_screenshots WHERE sync_seq > ? AND captured_at < ? ORDER BY sync_seq ASC LIMIT 81",
+                  nextShotSeq,
+                  beforeShotTs
+                )
+              : sql.exec(
+                  "SELECT id, employee_id, captured_at, active_app, active_domain, is_blurred, thumb_base64, sync_seq FROM synced_screenshots WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT 81",
+                  nextShotSeq
+                )
+          ).toArray() as Array<{
             id: string;
             employee_id: string;
             captured_at: number;
@@ -898,11 +1315,12 @@ export class SignalingRoom implements DurableObject {
             thumb_base64: string | null;
             sync_seq: number;
           }>;
-          hasMoreShots = rawShots.length > 45;
-          const sliced = hasMoreShots ? rawShots.slice(0, 45) : rawShots;
+          hasMoreShots = rawShots.length > 80;
+          const sliced = hasMoreShots ? rawShots.slice(0, 80) : rawShots;
           for (const s of sliced) {
             if (s.sync_seq > nextShotSeq) nextShotSeq = s.sync_seq;
-            if (allowedIds.has(s.employee_id) || viewerRole === "owner" || viewerRole === "admin") {
+            if (allowedIds.has(s.employee_id) || isAllViewer) {
+              seenShotIds.add(s.id);
               screenshots.push({
                 id: s.id,
                 employeeId: s.employee_id,
@@ -914,7 +1332,28 @@ export class SignalingRoom implements DurableObject {
               });
             }
           }
-          if (!hasMoreShots) nextShotSeq = Math.max(nextShotSeq, this.lastShotSeq);
+          if (!hasMoreShots) {
+            for (const sh of this.ramOverflowScreenshots.values()) {
+              if (beforeShotTs > 0 && sh.capturedAt >= beforeShotTs) continue;
+              if (
+                sh.syncSeq > reqShotFloor &&
+                !seenShotIds.has(sh.id) &&
+                (isAllViewer || allowedIds.has(sh.employeeId))
+              ) {
+                seenShotIds.add(sh.id);
+                screenshots.push({
+                  id: sh.id,
+                  employeeId: sh.employeeId,
+                  capturedAt: sh.capturedAt,
+                  activeApp: sh.activeApp,
+                  activeDomain: sh.activeDomain,
+                  isBlurred: sh.isBlurred,
+                  thumbBase64: sh.thumbBase64,
+                });
+              }
+            }
+            nextShotSeq = Math.max(nextShotSeq, this.lastShotSeq);
+          }
         }
 
         if (nextManualSeq < this.lastManualSeq) {

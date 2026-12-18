@@ -260,4 +260,80 @@ test("SignalingRoom creates indexes, avoids full scans, deduplicates repeated in
   assert.equal(fastPull.screenshots.length, 3);
   const empAShot = fastPull.screenshots.find((s) => s.employeeId === "emp_a");
   assert.equal(empAShot?.id, "shot_a_newer");
+
+  // 11. Singleton SignalingRoom catches SQLite rows_written quota errors without crashing, serves new screenshots
+  //     from singleton RAM to both laptop & phone (recentShots=1 and incremental), and auto-flushes to SQLite when quota reopens
+  const origExec = room._state.storage.sql.exec.bind(room._state.storage.sql);
+  let blockWrites = true;
+  room._state.storage.sql.exec = (query, ...bindings) => {
+    if (blockWrites && /^\s*(INSERT|UPDATE|DELETE)\b/i.test(query)) {
+      throw new Error("Exceeded allowed rows written in Durable Objects free tier");
+    }
+    return origExec(query, ...bindings);
+  };
+
+  const preQuotaCursor = deltaPull.cursors.shotSeq + 1; // after shot_a_newer
+  const quotaSyncResp = await room.fetch(
+    new Request("https://do/do/agent-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        claims: empA,
+        payload: {
+          presence: { state: "active", currentApp: "EXCEL.EXE", todayActiveSec: 4200 },
+          thumbnails: [
+            {
+              id: "shot_a_singleton_ram",
+              capturedAt: now - 5,
+              activeApp: "EXCEL.EXE",
+              activeDomain: null,
+              isBlurred: false,
+              thumbBase64: "RAM_B64",
+            },
+          ],
+        },
+      }),
+    })
+  );
+  assert.equal(quotaSyncResp.status, 200);
+  const quotaSyncJson = await quotaSyncResp.json();
+  assert.equal(quotaSyncJson.ok, true);
+  assert.equal(quotaSyncJson.sqlPersisted, false);
+
+  // Phone/Laptop priority 36h sweep (`recentShots=1`) immediately sees `shot_a_singleton_ram` + SQLite screenshots!
+  const sweepPull = await getLiveSync(room, {
+    recentShots: "1",
+    ivSeq: "0",
+    shotSeq: "0",
+    sub: "mobile_owner",
+    role: "owner",
+    teamId: "default",
+  });
+  assert.equal(sweepPull.ok, true);
+  assert.equal(sweepPull.recentShotsSweep, true);
+  assert.ok(sweepPull.screenshots.some((s) => s.id === "shot_a_singleton_ram"));
+
+  // Incremental live poll ALSO receives `shot_a_singleton_ram` from singleton RAM!
+  const incRamPull = await getLiveSync(room, {
+    ivSeq: String(deltaPull.cursors.ivSeq + 1),
+    shotSeq: String(preQuotaCursor),
+    manualSeq: String(deltaPull.cursors.manualSeq),
+    sub: "laptop_owner",
+    role: "owner",
+    teamId: "default",
+  });
+  assert.equal(incRamPull.unchanged, false);
+  assert.ok(incRamPull.screenshots.some((s) => s.id === "shot_a_singleton_ram"));
+
+  // Reopen SQLite writes & expire pause timer -> next sync automatically flushes `shot_a_singleton_ram` to SQLite disk!
+  blockWrites = false;
+  room.sqlWritePausedUntilMs = 0;
+  const flushResp = await postAgentSync(room, empA, {
+    presence: { state: "active", currentApp: "EXCEL.EXE", todayActiveSec: 4260 },
+  });
+  assert.equal(flushResp.sqlPersisted, true);
+  const persistedInSql = origExec(
+    "SELECT id FROM synced_screenshots WHERE id = 'shot_a_singleton_ram'"
+  ).toArray();
+  assert.equal(persistedInSql.length, 1);
 });

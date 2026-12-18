@@ -24,14 +24,18 @@ export interface OrgConfigBroadcastResult {
 }
 
 const ICE_CONFIG: RTCConfiguration = {
-  iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+  iceServers: [
+    { urls: "stun:stun.cloudflare.com:3478" },
+    { urls: "stun:stun.l.google.com:19302" },
+  ],
 };
 
 const EDGE_POLL_INTERVAL_MS = 15_000;
 const VISIBILITY_DEBOUNCE_MS = 4_000;
 const MAX_BACKOFF_MS = 180_000;
-const P2P_BURST_DURATION_MS = 22_000;
-const P2P_BURST_COOLDOWN_MS = 90_000;
+const P2P_BURST_DURATION_MS = 25_000;
+const P2P_BURST_COOLDOWN_MS = 60_000;
+const P2P_GAP_HEAL_COOLDOWN_MS = 6 * 3600 * 1000;
 
 interface EdgeSyncCursor {
   ivSeq: number;
@@ -60,7 +64,11 @@ function clampSeq(val: unknown): number {
 }
 
 function edgeCursorStorageKey(orgId: string): string {
-  return `boomteam_edge_cursor_v1:${orgId}`;
+  return `boomteam_edge_cursor_v2:${orgId}`;
+}
+
+function p2pGapHealStorageKey(orgId: string, employeeId: string): string {
+  return `boomteam_p2p_gap48h_v1:${orgId}:${employeeId}`;
 }
 
 function loadEdgeCursor(orgId: string): EdgeSyncCursor {
@@ -308,8 +316,9 @@ export class WebRTCSyncManager {
         cursor.shotSeq === 0 &&
         cursor.fbIvSeq === 0 &&
         cursor.fbShotSeq === 0;
+      let recentShotCutoff = 0;
 
-      while (hasMore && loops < 25) {
+      while (hasMore && loops < 30) {
         loops += 1;
         hasMore = false;
 
@@ -324,6 +333,8 @@ export class WebRTCSyncManager {
         });
         if (useFastBootFirst && loops === 1) {
           qs.set("fast", "1");
+        } else if (recentShotCutoff > 0 && cursor.shotSeq >= 0) {
+          qs.set("beforeShotTs", String(recentShotCutoff));
         }
         const { res } = await smartEdgeFetch(
           `/api/org/live-sync?${qs.toString()}`,
@@ -445,8 +456,74 @@ export class WebRTCSyncManager {
           notifiedFirstBatch = true;
           this.listeners.onDataCommitted?.();
         }
+
+        // Right after fast=1 first paint, fetch ALL screenshots from the last 36 hours in 1 single priority sweep
+        // so both Phone and Laptop immediately display the full workday gallery before multi-day history backfill!
+        if (useFastBootFirst && loops === 1) {
+          try {
+            const sweepQs = new URLSearchParams({
+              recentShots: "1",
+              ivSeq: String(cursor.ivSeq),
+              shotSeq: String(cursor.shotSeq),
+              manualSeq: String(cursor.manualSeq),
+              fbIvSeq: String(cursor.fbIvSeq),
+              fbShotSeq: String(cursor.fbShotSeq),
+              fbManualSeq: String(cursor.fbManualSeq),
+            });
+            const { res: sweepRes } = await smartEdgeFetch(
+              `/api/org/live-sync?${sweepQs.toString()}`,
+              { headers: { Authorization: `Bearer ${token}` } },
+              baseUrl
+            );
+            if (sweepRes.ok) {
+              const sweepJson = (await sweepRes.json()) as {
+                ok?: boolean;
+                recentShotCutoff?: number;
+                screenshots?: ScreenshotMeta[];
+                cursors?: Partial<EdgeSyncCursor>;
+              };
+              if (sweepJson.ok) {
+                if (typeof sweepJson.recentShotCutoff === "number" && sweepJson.recentShotCutoff > 0) {
+                  recentShotCutoff = sweepJson.recentShotCutoff;
+                }
+                if (Array.isArray(sweepJson.screenshots) && sweepJson.screenshots.length > 0) {
+                  const sweepByEmp = new Map<string, ScreenshotMeta[]>();
+                  for (const sh of sweepJson.screenshots) {
+                    const arr = sweepByEmp.get(sh.employeeId) ?? [];
+                    arr.push(sh);
+                    sweepByEmp.set(sh.employeeId, arr);
+                  }
+                  const sweepBatches: EmployeeDeltaBatch[] = [];
+                  for (const [empId, shots] of sweepByEmp.entries()) {
+                    sweepBatches.push({
+                      employeeId: empId,
+                      intervals: [],
+                      screenshots: shots,
+                      manualRequests: [],
+                    });
+                  }
+                  await commitBatchDeltaSync(sweepBatches, "edge");
+                  committedAny = true;
+                  this.listeners.onDataCommitted?.();
+                }
+                if (sweepJson.cursors?.fbShotSeq !== undefined) {
+                  cursor = {
+                    ...cursor,
+                    fbShotSeq: clampSeq(sweepJson.cursors.fbShotSeq),
+                  };
+                  if (this.currentOrgId === orgId) {
+                    saveEdgeCursor(orgId, cursor);
+                  }
+                }
+              }
+            }
+          } catch {
+            // Continue normal sequence backfill even if priority sweep experiences a transient hiccup
+          }
+        }
+
         if (hasMore) {
-          const yieldMs = useFastBootFirst && loops === 1 ? 100 : 0;
+          const yieldMs = useFastBootFirst && loops === 1 ? 80 : 0;
           await new Promise<void>((resolve) => setTimeout(resolve, yieldMs));
         }
       }
@@ -575,18 +652,37 @@ export class WebRTCSyncManager {
     if (dc.readyState !== "open") return;
     let sinceTimestamp = overrideSinceTs;
     if (sinceTimestamp === undefined) {
-      const watermark = await db.watermarks.get(employeeId);
-      const dayAgo = Math.max(0, Math.floor(Date.now() / 1000) - 86400);
-      const ivAt = watermark?.lastSyncedIntervalAt ?? 0;
-      const shotAt = watermark?.lastSyncedScreenshotAt ?? 0;
-      if (ivAt > 0 && shotAt > 0) {
-        // Use the older of (lastSyncedIntervalAt, lastSyncedScreenshotAt) so any screenshots
-        // missed during a cloud relay write pause (e.g. post-13:54) are pulled directly from the PC's local vault.db!
-        sinceTimestamp = Math.min(ivAt, shotAt);
-      } else if (shotAt > 0) {
-        sinceTimestamp = shotAt;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const twoDaysAgo = Math.max(0, nowSec - 48 * 3600);
+      let needsFull48hGapSweep = true;
+      if (typeof localStorage !== "undefined" && this.currentOrgId) {
+        try {
+          const lastSweepMs = Number(
+            localStorage.getItem(p2pGapHealStorageKey(this.currentOrgId, employeeId)) || "0"
+          );
+          if (lastSweepMs > 0 && Date.now() - lastSweepMs < P2P_GAP_HEAL_COOLDOWN_MS) {
+            needsFull48hGapSweep = false;
+          }
+        } catch {
+          // Ignore storage read errors
+        }
+      }
+
+      if (needsFull48hGapSweep) {
+        // Scan full 48h local workstation vault.db (`screenshots` + `activity_intervals`) so even if a newer
+        // capture advanced lastSyncedScreenshotAt, any afternoon gap captures are recovered & mirrored to cloud!
+        sinceTimestamp = twoDaysAgo;
       } else {
-        sinceTimestamp = dayAgo;
+        const watermark = await db.watermarks.get(employeeId);
+        const ivAt = watermark?.lastSyncedIntervalAt ?? 0;
+        const shotAt = watermark?.lastSyncedScreenshotAt ?? 0;
+        if (ivAt > 0 && shotAt > 0) {
+          sinceTimestamp = Math.min(ivAt, shotAt);
+        } else if (shotAt > 0) {
+          sinceTimestamp = shotAt;
+        } else {
+          sinceTimestamp = twoDaysAgo;
+        }
       }
     }
 
@@ -689,8 +785,31 @@ export class WebRTCSyncManager {
 
       const pagesUsed = (this.p2pPagesByEmp.get(msg.employeeId) ?? 0) + 1;
       this.p2pPagesByEmp.set(msg.employeeId, pagesUsed);
-      if (msg.hasMore && maxIntervalAt > 0 && pagesUsed < 6) {
-        await this.requestDeltas(dc, msg.employeeId, maxIntervalAt);
+      let maxThumbAt = 0;
+      for (const th of msg.thumbnails) {
+        if (th.capturedAt > maxThumbAt) maxThumbAt = th.capturedAt;
+      }
+      const hasMoreThumbs = msg.thumbnails.length >= 60 && maxThumbAt > 0;
+      const nextSinceTs =
+        msg.hasMore && hasMoreThumbs
+          ? Math.min(maxIntervalAt || maxThumbAt, maxThumbAt)
+          : msg.hasMore
+            ? maxIntervalAt
+            : hasMoreThumbs
+              ? maxThumbAt
+              : 0;
+
+      if ((msg.hasMore || hasMoreThumbs) && nextSinceTs > 0 && pagesUsed < 12) {
+        await this.requestDeltas(dc, msg.employeeId, nextSinceTs);
+      } else if (typeof localStorage !== "undefined" && this.currentOrgId) {
+        try {
+          localStorage.setItem(
+            p2pGapHealStorageKey(this.currentOrgId, msg.employeeId),
+            String(Date.now())
+          );
+        } catch {
+          // Ignore storage quota errors
+        }
       }
       return;
     }
