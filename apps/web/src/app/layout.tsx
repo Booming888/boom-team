@@ -25,8 +25,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#FFFFFF" },
-    { media: "(prefers-color-scheme: dark)", color: "#111111" },
+    { media: "(prefers-color-scheme: light)", color: "#F5F5F7" },
+    { media: "(prefers-color-scheme: dark)", color: "#0B0B0D" },
   ],
 };
 
@@ -60,7 +60,7 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable}`}
     >
-      <body className="antialiased min-h-dvh-safe bg-[var(--bt-app-bg)] text-[var(--bt-text)] font-sans overflow-x-clip transition-colors duration-150">
+      <body className="antialiased min-h-dvh-safe bg-canvas text-label font-sans overflow-x-clip transition-colors duration-base ease-apple">
         <ThemeProvider>
           <LanguageProvider>
             <ToastProvider>
