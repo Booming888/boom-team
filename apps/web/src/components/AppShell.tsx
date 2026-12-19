@@ -27,10 +27,10 @@ import {
 import { AiSummaryChatbot } from "./AiSummaryChatbot";
 import { BrandLogo } from "./BrandLogo";
 import { CommandPalette } from "./CommandPalette";
+import { SubscriptionReminderPopup } from "./SubscriptionReminderPopup";
 import { TopFilterBar } from "./TopFilterBar";
-import { buildGumroadCheckoutUrl } from "@/lib/db";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
-import { getTrialStatus, GUMROAD_CHECKOUT_URL } from "@/lib/subscription";
+import { getTrialStatus } from "@/lib/subscription";
 import { ThemeToggle } from "@/lib/theme";
 import { useWorkspace } from "@/lib/workspaceContext";
 
@@ -68,7 +68,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const {
     session,
     realSession,
-    members,
     simulatorActive,
     analyticsUnlocked,
     sidebarCollapsed,
@@ -78,17 +77,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     signOutWorkspace,
   } = useWorkspace();
   const trial = getTrialStatus(session, simulatorActive);
-  const bannerSeatCount = Math.max(
-    1,
-    session?.expectedSeats ?? 0,
-    members.filter((m) => m.role !== "owner" || Boolean(m.deviceId)).length || 5
-  );
-  const bannerGumroadUrl = buildGumroadCheckoutUrl({
-    productUrl: GUMROAD_CHECKOUT_URL,
-    quantity: bannerSeatCount,
-    email: session?.currentUser?.email,
-    workspaceId: session?.orgId,
-  });
 
   // Clean 5-destination information architecture (preserving 100% of existing routes)
   const coreItems: NavItem[] = [
@@ -164,82 +152,48 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     });
   }
 
-  const showTopBanner = simulatorActive || Boolean(session && !trial.isPaid);
+  const showTopBanner = simulatorActive;
   const hideUtilityTopBar = pathname === "/login" && !session && !simulatorActive;
 
   return (
     <div className="min-h-dvh-safe flex flex-col bg-[#F7F7F5] dark:bg-[#111111] text-[#111111] dark:text-white">
-      {/* Conditional Top Status Banner (Isolated Demo Mode OR Trial Status) */}
+      {/* Isolated Sales Demo Mode Indicator Bar (Subscription reminders moved to twice-daily closeable popup) */}
       {showTopBanner && (
         <div
           data-testid="top-status-banner"
-          className={`pt-safe min-h-[40px] px-4 py-2 text-xs font-semibold flex items-center justify-between gap-2.5 flex-wrap no-print border-b ${
-            simulatorActive
-              ? "bg-[#FEF3C7] text-[#92400E] border-amber-200"
-              : trial.trialExpired
-                ? "bg-[#FEE2E2] text-rose-900 border-rose-200"
-                : "bg-[#FEF3C7] text-[#92400E] border-amber-200"
-          }`}
+          className="pt-safe min-h-[38px] px-4 py-1.5 text-xs font-medium flex items-center justify-between gap-2.5 flex-wrap no-print bg-[#181818] text-zinc-200 border-b border-[#262626]"
         >
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <Sparkles className="w-3.5 h-3.5 shrink-0 text-[#FF6600]" />
+            <Sparkles className="w-3.5 h-3.5 shrink-0 text-[#FF4D00]" />
             <span className="line-clamp-2 sm:truncate">
-              {simulatorActive
-                ? realSession
-                  ? tx(
-                      `Isolated Sales Demo Active — Your real workspace (${realSession.orgName}) is safely untouched.`,
-                      `隔离演示模式已开启 — 您的真实公司数据（${realSession.orgName}）完好无损。`,
-                      `隔離展示模式已開啟 — 您的真實公司資料（${realSession.orgName}）完好無損。`
-                    )
-                  : tx(
-                      "Isolated Sales Demo Mode — Explore live analytics safely with sample data.",
-                      "隔离演示模式 — 正在使用虚拟团队数据安全体验完整功能。",
-                      "隔離展示模式 — 正在使用虛擬團隊資料安全體驗完整功能。"
-                    )
-                : trial.trialExpired
-                  ? tx(
-                      "Your 7-day free trial has ended — subscribe via Gumroad to keep live monitoring active.",
-                      "您的 7 天免费试用已结束 — 请通过 Gumroad 订阅以恢复实时监控。",
-                      "您的 7 天免費試用已結束 — 請透過 Gumroad 訂閱以恢復即時監控。"
-                    )
-                  : tx(
-                      `7-Day Free Trial Active · ${trial.daysLeft}d ${trial.hoursLeft}h remaining before Day 8 billing.`,
-                      `7 天免费试用进行中 · 距离第 8 天计费还剩 ${trial.daysLeft} 天 ${trial.hoursLeft} 小时。`,
-                      `7 天免費試用進行中 · 距離第 8 天計費還剩 ${trial.daysLeft} 天 ${trial.hoursLeft} 小時。`
-                    )}
+              {realSession
+                ? tx(
+                    `Isolated Sales Demo Active — Your real workspace (${realSession.orgName}) is safely untouched.`,
+                    `隔离演示模式已开启 — 您的真实公司数据（${realSession.orgName}）完好无损。`,
+                    `隔離展示模式已開啟 — 您的真實公司資料（${realSession.orgName}）完好無損。`
+                  )
+                : tx(
+                    "Isolated Sales Demo Mode — Explore live analytics safely with sample data.",
+                    "隔离演示模式 — 正在使用虚拟团队数据安全体验完整功能。",
+                    "隔離展示模式 — 正在使用虛擬團隊資料安全體驗完整功能。"
+                  )}
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {simulatorActive ? (
-              <button
-                type="button"
-                data-testid="banner-exit-demo-btn"
-                onClick={() => void exitDemoMode().then(() => { if (!realSession) router.push("/login?mode=create"); })}
-                className="min-h-[44px] sm:min-h-[30px] inline-flex items-center px-3 py-1.5 sm:py-1 rounded-lg bg-[#09090B] text-white text-xs sm:text-[11px] font-bold hover:bg-zinc-800"
-              >
-                {realSession
-                  ? tx("Return to Real Workspace", "返回真实公司看板", "返回真實公司看板")
-                  : tx("Exit Demo & Create Company", "退出演示并创建公司", "退出展示並建立公司")}
-              </button>
-            ) : (
-              <>
-                <a
-                  href={bannerGumroadUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-testid="banner-gumroad-cta"
-                  className="min-h-[44px] sm:min-h-[30px] inline-flex items-center px-3 py-1.5 sm:py-1 rounded-lg bg-[#09090B] text-white text-xs sm:text-[11px] font-bold hover:bg-zinc-800"
-                >
-                  {tx(`Upgrade (${bannerSeatCount} Seats)`, `升级订阅 (${bannerSeatCount}席位)`, `升級訂閱 (${bannerSeatCount}席位)`)}
-                </a>
-                <Link
-                  href="/billing"
-                  className="min-h-[44px] sm:min-h-[30px] inline-flex items-center px-3 py-1.5 sm:py-1 rounded-lg bg-[#FF6600] text-white text-xs sm:text-[11px] font-bold hover:bg-[#E55A00]"
-                >
-                  {tx("Manage Billing →", "管理订阅 →", "管理訂閱 →")}
-                </Link>
-              </>
-            )}
+            <button
+              type="button"
+              data-testid="banner-exit-demo-btn"
+              onClick={() =>
+                void exitDemoMode().then(() => {
+                  if (!realSession) router.push("/login?mode=create");
+                })
+              }
+              className="min-h-[36px] sm:min-h-[28px] inline-flex items-center px-3 py-1 rounded-lg bg-[#FF4D00] text-white text-xs sm:text-[11px] font-bold hover:bg-[#E04400] transition-colors"
+            >
+              {realSession
+                ? tx("Return to Real Workspace", "返回真实公司看板", "返回真實公司看板")
+                : tx("Exit Demo & Create Company", "退出演示并创建公司", "退出展示並建立公司")}
+            </button>
           </div>
         </div>
       )}
@@ -552,6 +506,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <CommandPalette />
       <AiSummaryChatbot />
+      <SubscriptionReminderPopup />
     </div>
   );
 }
