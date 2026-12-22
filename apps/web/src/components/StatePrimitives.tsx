@@ -13,7 +13,7 @@ export function KpiSkeletonGrid({ count = 4 }: { count?: number }) {
       {Array.from({ length: count }).map((_, idx) => (
         <div
           key={idx}
-          className="bg-white border border-[#E5E7EB] rounded-xl p-5 space-y-3"
+          className="surface-card p-5 space-y-3"
         >
           <div className="flex items-center justify-between">
             <div className="h-3 w-24 bg-zinc-200 rounded" />
@@ -30,7 +30,7 @@ export function KpiSkeletonGrid({ count = 4 }: { count?: number }) {
 export function TableSkeleton({ rows = 5, cols = 6 }: { rows?: number; cols?: number }) {
   return (
     <div
-      className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden animate-pulse"
+      className="surface-card overflow-hidden animate-pulse"
       aria-busy="true"
       aria-label="Loading table"
     >
@@ -62,7 +62,7 @@ export function CardGridSkeleton({ count = 4 }: { count?: number }) {
       aria-label="Loading items"
     >
       {Array.from({ length: count }).map((_, idx) => (
-        <div key={idx} className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden">
+        <div key={idx} className="surface-card overflow-hidden">
           <div className="aspect-video bg-zinc-200" />
           <div className="p-3.5 space-y-2">
             <div className="h-3.5 w-28 bg-zinc-200 rounded" />
@@ -92,7 +92,7 @@ export function EmptyStateCard({
   onAction,
 }: EmptyStateProps) {
   return (
-    <div className="bg-white border border-[#E5E7EB] rounded-xl p-8 sm:p-10 text-center space-y-3">
+    <div className="surface-card p-8 sm:p-10 text-center space-y-3">
       <div className="w-11 h-11 rounded-xl bg-[#FFF3EB] text-[#FF6600] grid place-items-center mx-auto">
         <Icon className="w-5 h-5" />
       </div>

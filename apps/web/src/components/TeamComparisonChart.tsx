@@ -14,6 +14,7 @@ import {
 import { CanvasRenderer } from "echarts/renderers";
 import { OrgMember, WorkScheduleOptions } from "@pulselite/protocol";
 import { formatHms, StoredInterval, summarizeIntervals } from "@/lib/db";
+import { chartTokens, chartTooltipCss } from "@/lib/designTokens";
 import { useI18n } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
 
@@ -84,9 +85,10 @@ export const TeamComparisonChart = React.memo(function TeamComparisonChart({
     if (!el || !chart || ordered.length === 0) return;
 
     const compact = el.clientWidth < 480;
-    const primaryAxisInk = isDark ? "#FFFFFF" : "#111111";
-    const mutedAxisInk = isDark ? "#A3A3A3" : "#737373";
-    const splitColor = isDark ? "#303030" : "#EAEAEA";
+    const tk = chartTokens(isDark);
+    const primaryAxisInk = tk.labelPrimary;
+    const mutedAxisInk = tk.labelSecondary;
+    const splitColor = tk.gridline;
 
     chart.setOption(
       {
@@ -94,10 +96,12 @@ export const TeamComparisonChart = React.memo(function TeamComparisonChart({
         tooltip: {
           trigger: "axis",
           confine: true,
-          axisPointer: { type: "shadow" },
-          backgroundColor: isDark ? "rgba(24, 24, 24, 0.96)" : "rgba(255, 255, 255, 0.98)",
-          borderColor: isDark ? "#303030" : "#EAEAEA",
-          textStyle: { color: primaryAxisInk },
+          axisPointer: { type: "shadow", shadowStyle: { color: tk.axisPointerShade } },
+          backgroundColor: tk.tooltipBg,
+          borderColor: tk.tooltipBorder,
+          borderWidth: 0.5,
+          extraCssText: chartTooltipCss(isDark),
+          textStyle: { color: primaryAxisInk, fontFamily: tk.fontFamily },
           formatter: (params: unknown) => {
             const arr = Array.isArray(params)
               ? (params as Array<{ seriesName: string; value: number; dataIndex: number; color: string }>)
@@ -114,7 +118,7 @@ export const TeamComparisonChart = React.memo(function TeamComparisonChart({
             return `<div style="font-size:12px;max-width:250px;white-space:normal;">
               <div style="font-weight:700;margin-bottom:4px;">${row.member.displayName} (${formatHms(row.totalSec)} · ${row.productivityPct}%)</div>
               ${lines.join("<br/>")}
-              <div style="margin-top:4px;color:#FF4D00;font-size:11px;">Tap bar to inspect details →</div>
+              <div style="margin-top:4px;color:${tk.accentLabel};font-size:11px;">Tap bar to inspect details →</div>
             </div>`;
           },
         },
@@ -154,12 +158,12 @@ export const TeamComparisonChart = React.memo(function TeamComparisonChart({
                 ? {
                     symbol: ["none", "none"],
                     silent: true,
-                    lineStyle: { color: "#FF4D00", type: "dashed", width: 1.5 },
+                    lineStyle: { color: tk.accent, type: "dashed", width: 1.5, opacity: 0.8 },
                     label: {
                       formatter: compact
                         ? `${targetHours}h`
                         : `${targetHours}h ${tx("Target", "标准工时", "標準工時")}`,
-                      color: "#FF4D00",
+                      color: tk.accentLabel,
                       fontSize: 10,
                       fontWeight: 700,
                       position: "insideEndTop",
