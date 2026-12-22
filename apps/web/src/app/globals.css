@@ -3,62 +3,139 @@
 @tailwind utilities;
 
 /* =========================================================================
-   BOOM TEAM Official Design Tokens — Modular Intelligence v1.0
-   Source: BOOM_TEAM_Brand_Identity_Guidelines.pdf & boom-team-tokens.css
+   BOOM TEAM × Apple HIG Semantic Design Tokens (v2.0)
+   Single source of truth for every surface, label, separator, accent,
+   status, elevation, radius, and motion value in apps/web.
+   Tailwind exposes these in tailwind.config.ts; canvas charts mirror them
+   in src/lib/designTokens.ts. Components must reference tokens, never hex.
    ========================================================================= */
 :root,
 [data-theme="light"] {
   color-scheme: light;
 
-  /* Core Official Brand Palette */
-  --bt-black: #111111;
+  /* Surfaces */
+  --bg-canvas: #F5F5F7;
+  --bg-elevated: #FFFFFF;
+  --bg-secondary: #F2F2F7;
+  --bg-tertiary: #E8E8ED;
+  --bg-hover: rgba(0, 0, 0, 0.04);
+  --bg-pressed: rgba(0, 0, 0, 0.07);
+  --bg-inverse: #1D1D1F;
+  --bg-inverse-hover: #2C2C2E;
+  --bg-inverse-surface: #1D1D1F;
+  --bg-chrome: rgba(245, 245, 247, 0.72);
+  --bg-chrome-solid: rgba(255, 255, 255, 0.86);
+  --bg-scrim: rgba(0, 0, 0, 0.32);
+
+  /* Labels */
+  --label-primary: #1D1D1F;
+  --label-secondary: #6E6E73;
+  --label-tertiary: #86868B;
+  --label-on-accent: #FFFFFF;
+  --label-on-inverse: #FFFFFF;
+
+  /* Separators */
+  --separator-hairline: rgba(0, 0, 0, 0.08);
+  --separator-strong: rgba(0, 0, 0, 0.14);
+
+  /* Accent (BOOM Orange) */
+  --accent-primary: #FF4D00;
+  --accent-fill: #D13F00;
+  --accent-fill-hover: #B83700;
+  --accent-label: #C2410C;
+  --accent-tint: rgba(255, 77, 0, 0.10);
+  --accent-tint-strong: rgba(255, 77, 0, 0.16);
+  --accent-border: rgba(255, 77, 0, 0.32);
+  --focus-ring: rgba(255, 77, 0, 0.55);
+
+  /* Status */
+  --status-success: #15803D;
+  --status-success-tint: rgba(22, 163, 106, 0.12);
+  --status-success-dot: #16A36A;
+  --status-warning: #A15C00;
+  --status-warning-tint: rgba(242, 169, 0, 0.16);
+  --status-warning-dot: #F2A900;
+  --status-error: #C92A2F;
+  --status-error-tint: rgba(229, 72, 77, 0.12);
+  --status-error-dot: #E5484D;
+  --status-info: #0369A1;
+  --status-info-tint: rgba(14, 165, 233, 0.12);
+  --status-info-dot: #0EA5E9;
+
+  /* Elevation (soft multi-layer) */
+  --shadow-1: 0 0 0 0.5px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.04), 0 2px 6px rgba(0, 0, 0, 0.03);
+  --shadow-2: 0 0 0 0.5px rgba(0, 0, 0, 0.05), 0 4px 12px rgba(0, 0, 0, 0.06), 0 12px 28px rgba(0, 0, 0, 0.05);
+  --shadow-3: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 12px 32px rgba(0, 0, 0, 0.12), 0 32px 64px rgba(0, 0, 0, 0.10);
+  --shadow-segment: 0 1px 2px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.04);
+  --highlight-inset: inset 0 0 0 0 transparent;
+
+  /* Geometry (concentric radii: outer = inner + padding) */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-card: 16px;
+  --radius-sheet: 20px;
+  --control-h: 40px;
+  --control-h-touch: 44px;
+
+  /* Motion */
+  --ease-apple: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-apple-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast: 150ms;
+  --dur-base: 200ms;
+  --dur-slow: 280ms;
+
+  /* Typography */
+  --font-system: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", var(--font-geist-sans), "Geist",
+    "Inter", system-ui, "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Noto Sans Thai", sans-serif;
+  --font-mono-system: ui-monospace, "SF Mono", var(--font-geist-mono), "Geist Mono", SFMono-Regular, Menlo, Consolas,
+    monospace;
+
+  /* Glass */
+  --glass-blur: blur(20px) saturate(180%);
+
+  /* ---- Legacy aliases bridged onto semantic tokens (backward compatibility) ---- */
+  --bt-black: var(--label-primary);
   --bt-white: #FFFFFF;
-  --bt-orange: #FF4D00;
-  --bt-orange-hover: #E04400;
-  --bt-dark-surface: #181818;
-  --bt-elevated-dark: #202020;
-  --bt-warm-surface: #F7F7F5;
-  --bt-border: #EAEAEA;
-  --bt-text-secondary: #737373;
-  --bt-text-muted: #A3A3A3;
-  --bt-success: #16A36A;
-  --bt-warning: #F2A900;
-  --bt-error: #E5484D;
-
-  /* Theme Semantic Surfaces */
-  --bt-app-bg: #FFFFFF;
-  --bt-panel: #F7F7F5;
-  --bt-card: #FFFFFF;
-  --bt-text: #111111;
-
-  /* Legacy Alias Bridge (100% backward compatibility) */
-  --canvas: #F7F7F5;
-  --surface: #FFFFFF;
-  --surface-subtle: #F7F7F5;
-  --rail-bg: #111111;
-  --ink: #111111;
-  --ink-secondary: #525252;
-  --ink-muted: #737373;
-  --border: #EAEAEA;
-  --hover: #F2F2EF;
-  --yc: #FF4D00;
-  --yc-hover: #E04400;
-  --yc-soft: #FFF1EB;
-
-  /* Frosted Glass Controls */
-  --glass-bg: rgba(255, 255, 255, 0.88);
-  --glass-popover-bg: rgba(255, 255, 255, 0.96);
-  --glass-border: rgba(17, 17, 17, 0.10);
-
-  /* Typography & Geometry Rhythm */
-  --bt-font-sans: var(--font-geist-sans), "Geist", Inter, ui-sans-serif, system-ui, sans-serif;
-  --bt-font-mono: var(--font-geist-mono), "Geist Mono", ui-monospace, SFMono-Regular, monospace;
-  --bt-radius-sm: 6px;
-  --bt-radius-md: 10px;
-  --bt-radius-lg: 14px;
-  --bt-radius-xl: 18px;
-  --bt-control-height: 40px;
-  --bt-transition: 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  --bt-orange: var(--accent-primary);
+  --bt-orange-hover: var(--accent-fill-hover);
+  --bt-dark-surface: #161618;
+  --bt-elevated-dark: #2C2C2E;
+  --bt-warm-surface: var(--bg-canvas);
+  --bt-border: var(--separator-hairline);
+  --bt-text-secondary: var(--label-secondary);
+  --bt-text-muted: var(--label-tertiary);
+  --bt-success: var(--status-success-dot);
+  --bt-warning: var(--status-warning-dot);
+  --bt-error: var(--status-error-dot);
+  --bt-app-bg: var(--bg-canvas);
+  --bt-panel: var(--bg-secondary);
+  --bt-card: var(--bg-elevated);
+  --bt-text: var(--label-primary);
+  --canvas: var(--bg-canvas);
+  --surface: var(--bg-elevated);
+  --surface-subtle: var(--bg-secondary);
+  --rail-bg: var(--bg-elevated);
+  --ink: var(--label-primary);
+  --ink-secondary: var(--label-secondary);
+  --ink-muted: var(--label-tertiary);
+  --border: var(--separator-hairline);
+  --hover: var(--bg-hover);
+  --yc: var(--accent-primary);
+  --yc-hover: var(--accent-fill-hover);
+  --yc-soft: var(--accent-tint);
+  --glass-bg: rgba(255, 255, 255, 0.72);
+  --glass-popover-bg: rgba(255, 255, 255, 0.82);
+  --glass-border: var(--separator-hairline);
+  --bt-font-sans: var(--font-system);
+  --bt-font-mono: var(--font-mono-system);
+  --bt-radius-sm: var(--radius-xs);
+  --bt-radius-md: var(--radius-md);
+  --bt-radius-lg: var(--radius-lg);
+  --bt-radius-xl: var(--radius-card);
+  --bt-control-height: var(--control-h);
+  --bt-transition: var(--dur-base) var(--ease-apple);
 
   /* Dynamic Viewport-Adaptive Fluid Type Scale */
   --text-fluid-hero: clamp(2.15rem, 4.4vw + 0.85rem, 3.75rem);
@@ -73,34 +150,61 @@ html.dark,
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --bt-app-bg: #111111;
-  --bt-panel: #181818;
-  --bt-card: #181818;
-  --bt-border: #303030;
-  --bt-text: #FFFFFF;
-  --bt-text-secondary: #A3A3A3;
+  --bg-canvas: #0B0B0D;
+  --bg-elevated: #161618;
+  --bg-secondary: #2C2C2E;
+  --bg-tertiary: #3A3A3C;
+  --bg-hover: rgba(255, 255, 255, 0.06);
+  --bg-pressed: rgba(255, 255, 255, 0.10);
+  --bg-inverse: #3A3A3C;
+  --bg-inverse-hover: #48484A;
+  --bg-inverse-surface: #1C1C1E;
+  --bg-chrome: rgba(11, 11, 13, 0.72);
+  --bg-chrome-solid: rgba(22, 22, 24, 0.86);
+  --bg-scrim: rgba(0, 0, 0, 0.56);
 
-  --canvas: #111111;
-  --surface: #181818;
-  --surface-subtle: #202020;
-  --rail-bg: #111111;
-  --ink: #FFFFFF;
-  --ink-secondary: #D4D4D4;
-  --ink-muted: #A3A3A3;
-  --border: #303030;
-  --hover: #242424;
-  --yc: #FF4D00;
-  --yc-hover: #FF621F;
-  --yc-soft: rgba(255, 77, 0, 0.15);
+  --label-primary: #F5F5F7;
+  --label-secondary: #98989D;
+  --label-tertiary: #8E8E93;
 
-  --glass-bg: rgba(24, 24, 24, 0.88);
-  --glass-popover-bg: rgba(20, 20, 20, 0.96);
-  --glass-border: rgba(255, 255, 255, 0.14);
+  --separator-hairline: rgba(255, 255, 255, 0.10);
+  --separator-strong: rgba(255, 255, 255, 0.16);
+
+  --accent-fill: #E04400;
+  --accent-fill-hover: #F2520D;
+  --accent-label: #FF7A40;
+  --accent-tint: rgba(255, 77, 0, 0.16);
+  --accent-tint-strong: rgba(255, 77, 0, 0.24);
+  --accent-border: rgba(255, 122, 64, 0.40);
+  --focus-ring: rgba(255, 122, 64, 0.70);
+
+  --status-success: #34D399;
+  --status-success-tint: rgba(22, 163, 106, 0.18);
+  --status-warning: #FCD34D;
+  --status-warning-tint: rgba(242, 169, 0, 0.18);
+  --status-error: #FF6B6F;
+  --status-error-tint: rgba(229, 72, 77, 0.18);
+  --status-info: #38BDF8;
+  --status-info-tint: rgba(14, 165, 233, 0.18);
+
+  --shadow-1: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 0 0.5px rgba(255, 255, 255, 0.04), 0 1px 3px rgba(0, 0, 0, 0.40);
+  --shadow-2: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-3: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 24px 64px rgba(0, 0, 0, 0.60);
+  --shadow-segment: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 3px rgba(0, 0, 0, 0.45);
+  --highlight-inset: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+  --bt-dark-surface: #161618;
+  --bt-elevated-dark: #2C2C2E;
+  --glass-bg: rgba(22, 22, 24, 0.72);
+  --glass-popover-bg: rgba(28, 28, 30, 0.82);
 }
 
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -117,21 +221,31 @@ html {
 }
 
 body {
-  background-color: var(--bt-app-bg);
-  color: var(--bt-text);
-  font-family: var(--bt-font-sans);
+  background-color: var(--bg-canvas);
+  color: var(--label-primary);
+  font-family: var(--font-system);
+  font-feature-settings: "kern" 1, "liga" 1;
+  letter-spacing: -0.003em;
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Eliminate 300ms double-tap delay on iPhone, iPad, and Android touch devices */
-a,
-button,
-input,
-select,
-textarea,
-label,
-[role="button"] {
-  touch-action: manipulation;
+/* Apple-tight heading tracking */
+h1,
+h2,
+h3 {
+  letter-spacing: -0.022em;
+}
+h1 {
+  letter-spacing: -0.028em;
+}
+
+/* Numeric precision: every table, KPI, time, and mono figure uses tabular figures */
+table,
+time,
+.font-mono,
+.tabular-nums,
+[data-numeric] {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Fluid Typography Helpers (Dynamic Screen Scaling) */
@@ -152,14 +266,14 @@ label,
 .fluid-title {
   font-size: var(--text-fluid-title);
   line-height: 1.2;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.022em;
   font-weight: 700;
 }
 
 .fluid-section {
   font-size: var(--text-fluid-section);
   line-height: 1.3;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.018em;
   font-weight: 600;
 }
 
@@ -169,27 +283,235 @@ label,
 }
 
 .fluid-kpi {
-  font-family: var(--bt-font-mono);
+  font-family: var(--font-system);
   font-size: var(--text-fluid-kpi);
   line-height: 1.1;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.03em;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
-/* Glassmorphic utility controls (zero continuous scroll blur overdraw) & floating popovers */
+/* =========================================================================
+   Surface, Depth & Vibrancy Utilities
+   ========================================================================= */
+@layer components {
+  .surface-card {
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--separator-hairline);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-1);
+  }
+
+  .surface-card-interactive {
+    transition:
+      box-shadow var(--dur-base) var(--ease-apple),
+      transform var(--dur-base) var(--ease-apple),
+      border-color var(--dur-base) var(--ease-apple);
+  }
+  .surface-card-interactive:hover {
+    box-shadow: var(--shadow-2);
+    transform: translateY(-1px);
+  }
+
+  .glass-bar {
+    background-color: var(--bg-chrome);
+    border-color: var(--separator-hairline);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+  }
+
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .glass-bar {
+      background-color: var(--bg-chrome-solid);
+    }
+  }
+
+  .hairline-b {
+    box-shadow: inset 0 -1px 0 var(--separator-hairline);
+  }
+
+  /* KPI tier typography */
+  .kpi-caption {
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--label-secondary);
+  }
+  .kpi-figure {
+    font-family: var(--font-system);
+    font-size: clamp(1.625rem, 1.1vw + 1.15rem, 2rem);
+    line-height: 1.1;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    color: var(--label-primary);
+  }
+  .delta-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 20px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.005em;
+  }
+
+  /* Segmented control (recessed track + elevated active pill, zero layout shift) */
+  .segmented {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: var(--radius-lg);
+    background-color: var(--bg-secondary);
+    box-shadow: inset 0 0 0 0.5px var(--separator-hairline);
+  }
+  .segmented-item {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: calc(var(--radius-lg) - 3px);
+    font-weight: 600;
+    color: var(--label-secondary);
+    white-space: nowrap;
+    transition:
+      background-color var(--dur-base) var(--ease-apple),
+      color var(--dur-fast) var(--ease-apple),
+      box-shadow var(--dur-base) var(--ease-apple),
+      transform var(--dur-fast) var(--ease-apple);
+  }
+  .segmented-item:hover {
+    color: var(--label-primary);
+  }
+  .segmented-item[aria-current="page"],
+  .segmented-item[aria-pressed="true"],
+  .segmented-item[aria-selected="true"],
+  .segmented-item[data-active="true"] {
+    background-color: var(--bg-elevated);
+    color: var(--label-primary);
+    box-shadow: var(--shadow-segment);
+  }
+  html.dark .segmented-item[aria-current="page"],
+  html.dark .segmented-item[aria-pressed="true"],
+  html.dark .segmented-item[aria-selected="true"],
+  html.dark .segmented-item[data-active="true"] {
+    background-color: var(--bg-tertiary);
+  }
+
+  /* Button hierarchy */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: var(--control-h-touch);
+    padding: 0 14px;
+    border-radius: var(--radius-md);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    white-space: nowrap;
+    transition:
+      background-color var(--dur-fast) var(--ease-apple),
+      color var(--dur-fast) var(--ease-apple),
+      border-color var(--dur-fast) var(--ease-apple),
+      box-shadow var(--dur-fast) var(--ease-apple),
+      transform var(--dur-fast) var(--ease-apple);
+  }
+  @media (min-width: 1024px) {
+    .btn {
+      min-height: var(--control-h);
+    }
+  }
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background-color: var(--accent-fill);
+    color: var(--label-on-accent);
+    box-shadow: 0 1px 2px rgba(209, 63, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background-color: var(--accent-fill-hover);
+  }
+  .btn-secondary {
+    background-color: var(--bg-secondary);
+    color: var(--label-primary);
+  }
+  .btn-secondary:hover:not(:disabled) {
+    background-color: var(--bg-tertiary);
+  }
+  .btn-ghost {
+    background-color: transparent;
+    color: var(--label-primary);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background-color: var(--bg-hover);
+  }
+  .btn-destructive {
+    background-color: var(--status-error-tint);
+    color: var(--status-error);
+  }
+  .btn-destructive:hover:not(:disabled) {
+    background-color: var(--status-error-dot);
+    color: #FFFFFF;
+  }
+
+  /* Data table rhythm */
+  .table-apple thead th {
+    height: 40px;
+    white-space: nowrap;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--label-secondary);
+    background-color: var(--bg-elevated);
+    border-bottom: 1px solid var(--separator-hairline);
+  }
+  .table-apple tbody tr {
+    height: 52px;
+    transition: background-color var(--dur-fast) var(--ease-apple);
+  }
+  .table-apple td .font-mono,
+  .table-apple td.num {
+    white-space: nowrap;
+  }
+  .table-apple tbody tr + tr {
+    border-top: 1px solid var(--separator-hairline);
+  }
+  .table-apple tbody tr:hover {
+    background-color: var(--bg-hover);
+  }
+  .table-apple td.num,
+  .table-apple th.num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Glassmorphic utility controls & floating popovers */
 .glass-control {
   background-color: var(--glass-bg);
-  border-color: var(--glass-border);
-  color: var(--bt-text);
+  border-color: var(--separator-hairline);
+  color: var(--label-primary);
 }
 
 .glass-popover {
   background-color: var(--glass-popover-bg);
-  border-color: var(--glass-border);
-  color: var(--bt-text);
-  backdrop-filter: blur(16px) saturate(160%);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border-color: var(--separator-hairline);
+  color: var(--label-primary);
+  box-shadow: var(--shadow-3);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
 }
 
 /* Offscreen layout & paint skipping for smooth 60/120fps card grid scrolling */
@@ -199,262 +521,387 @@ label,
 }
 
 /* =========================================================================
-   Unified BOOM TEAM Brand Token Harmonization (Light & Dark Themes)
-   Maps legacy hex classes cleanly onto Official Brand Tokens:
-   #FF4D00 BOOM Orange, #111111 Jet Black, #181818 Dark Surface,
-   #F7F7F5 Warm Neutral, #EAEAEA / #303030 Borders, #16A36A / #F2A900 / #E5484D
+   Legacy Hex-Class Harmonization Layer → Semantic Tokens
+   Untouched components still carry historical arbitrary hex classes. They are
+   remapped here so the entire app renders through the token system in both
+   themes without editing logic-heavy files (see .agents/DESIGN_DEVIATIONS.md #3).
    ========================================================================= */
+
+/* Accent fills, labels, borders */
 .bg-\[\#FF6600\],
 .bg-\[\#FF4D00\] {
-  background-color: #FF4D00;
+  background-color: var(--accent-fill);
 }
 .hover\:bg-\[\#E55A00\]:hover,
 .hover\:bg-\[\#e55b00\]:hover,
 .hover\:bg-\[\#E04400\]:hover {
-  background-color: #E04400;
+  background-color: var(--accent-fill-hover);
 }
 .text-\[\#FF6600\],
-.text-\[\#FF4D00\] {
-  color: #FF4D00;
+.text-\[\#FF4D00\],
+.hover\:text-\[\#FF6600\]:hover,
+.hover\:text-\[\#FF4D00\]:hover,
+.text-\[\#C2410C\] {
+  color: var(--accent-label);
 }
 .border-\[\#FF6600\],
-.border-\[\#FF4D00\] {
-  border-color: #FF4D00;
-}
+.border-\[\#FF4D00\],
 .hover\:border-\[\#FF6600\]:hover,
-.hover\:border-\[\#FF4D00\]:hover {
-  border-color: #FF4D00;
+.hover\:border-\[\#FF4D00\]:hover,
+.focus\:border-\[\#FF6600\]:focus,
+.focus\:border-\[\#FF4D00\]:focus {
+  border-color: var(--accent-border);
+}
+.hover\:border-\[\#FF4D00\]\/60:hover {
+  border-color: var(--accent-border);
+}
+.border-\[\#FF6600\]\/40,
+.border-\[\#FFD5B8\],
+.border-\[\#FFD5B8\]\/60,
+.border-orange-200 {
+  border-color: var(--accent-border);
+}
+.ring-\[\#FF4D00\] {
+  --tw-ring-color: var(--accent-primary);
+}
+.bg-\[\#FFF3EB\],
+.bg-\[\#FFF1EB\],
+.bg-\[\#FFF3EB\]\/70,
+.bg-\[\#FFF3EB\]\/50,
+.bg-orange-50 {
+  background-color: var(--accent-tint);
+}
+.hover\:bg-orange-100:hover,
+.hover\:bg-orange-50:hover {
+  background-color: var(--accent-tint-strong);
 }
 
-/* Light Theme Warm Neutral & Jet Black Token Normalization */
-html:not(.dark) .bg-\[\#F8F9FC\],
-html:not(.dark) .bg-\[\#FAFAFA\],
-html:not(.dark) .bg-\[\#F7F7F5\] {
-  background-color: #F7F7F5;
+/* Surfaces */
+.bg-white,
+.bg-\[\#FFFFFF\] {
+  background-color: var(--bg-elevated);
 }
-
-html:not(.dark) .border-\[\#E5E7EB\],
-html:not(.dark) .border-\[\#E4E4E7\],
-html:not(.dark) .border-\[\#EAEAEA\] {
-  border-color: #EAEAEA;
+html.dark .bg-white\/95 {
+  background-color: rgba(22, 22, 24, 0.95);
 }
-
-html:not(.dark) .text-\[\#09090B\],
-html:not(.dark) .text-\[\#111111\] {
-  color: #111111;
+.bg-\[\#F7F7F5\],
+.bg-\[\#F7F7F5\]\/70,
+.bg-\[\#F4F4F1\] {
+  background-color: var(--bg-canvas);
 }
-
-html:not(.dark) .bg-\[\#09090B\],
-html:not(.dark) .bg-\[\#111111\] {
-  background-color: #111111;
+.bg-\[\#F8F9FC\],
+.bg-\[\#FAFAFA\],
+.bg-\[\#F8F9FC\]\/70,
+.bg-\[\#FAFAFA\]\/70,
+.bg-\[\#F1F5F9\],
+.bg-\[\#EFEFEC\],
+.bg-\[\#F3F4F6\] {
+  background-color: var(--bg-secondary);
 }
-
-/* Dark Theme Complete Semantic Surface Hierarchy (#111111 -> #181818 -> #202020) */
-html.dark .bg-\[\#F8F9FC\],
-html.dark .bg-\[\#FAFAFA\],
-html.dark .bg-\[\#F7F7F5\],
-html.dark .bg-\[\#F4F4F1\],
-html.dark .bg-\[\#F8F9FC\]\/70,
-html.dark .bg-\[\#FAFAFA\]\/70,
-html.dark .bg-\[\#F7F7F5\]\/70 {
-  background-color: #111111;
+/* Full-page roots that historically used the subtle fill keep the canvas level */
+.min-h-dvh-safe.bg-\[\#F8F9FC\],
+.min-h-dvh-safe.bg-\[\#FAFAFA\] {
+  background-color: var(--bg-canvas);
 }
-
-html.dark .bg-white .bg-\[\#F8F9FC\],
-html.dark .bg-white .bg-\[\#FAFAFA\],
-html.dark .bg-white .bg-\[\#F7F7F5\],
-html.dark .bg-white .bg-\[\#F8F9FC\]\/70,
-html.dark .bg-white .bg-\[\#F7F7F5\]\/70,
-html.dark .bg-\[\#FFFFFF\] .bg-\[\#F8F9FC\],
-html.dark .bg-\[\#FFFFFF\] .bg-\[\#F7F7F5\],
-html.dark .bg-\[\#F1F5F9\],
-html.dark .bg-\[\#EFEFEC\],
-html.dark .bg-\[\#F3F4F6\],
+.hover\:bg-\[\#F8F9FC\]:hover,
+.hover\:bg-\[\#F7F7F5\]:hover,
+.hover\:bg-\[\#F3F4F6\]:hover,
+.hover\:bg-\[\#F3F4F6\]\/60:hover {
+  background-color: var(--bg-hover);
+}
 html.dark .bg-zinc-50,
 html.dark .bg-zinc-100,
 html.dark .bg-zinc-100\/80,
+html.dark .bg-zinc-100\/90,
 html.dark .bg-zinc-100\/70,
 html.dark .bg-slate-50,
 html.dark .bg-slate-100,
 html.dark .bg-slate-100\/70 {
-  background-color: #202020;
+  background-color: var(--bg-secondary);
 }
-
-html.dark .bg-white,
-html.dark .bg-\[\#FFFFFF\] {
-  background-color: #181818;
-}
-
-html.dark .bg-white\/95 {
-  background-color: rgba(24, 24, 24, 0.95);
-}
-
 html.dark .bg-zinc-200,
 html.dark .bg-zinc-200\/70 {
-  background-color: #2A2A2A;
+  background-color: var(--bg-tertiary);
+}
+html.dark .hover\:bg-zinc-50:hover,
+html.dark .hover\:bg-zinc-100:hover {
+  background-color: var(--bg-hover);
 }
 
-/* Active dark buttons inside dark cards stay distinctly elevated */
+/* Dark-mode explicit dark: variants used across cards */
+html.dark .dark\:bg-\[\#111111\],
+html.dark .dark\:bg-\[\#0B0B0D\],
+html.dark .dark\:bg-\[\#121212\],
+html.dark .dark\:bg-\[\#141414\] {
+  background-color: var(--bg-canvas);
+}
+html.dark .dark\:bg-\[\#181818\],
+html.dark .dark\:bg-\[\#1C1C1C\] {
+  background-color: var(--bg-elevated);
+}
+html.dark .dark\:bg-\[\#202020\],
+html.dark .dark\:bg-\[\#222222\],
+html.dark .dark\:bg-\[\#242424\],
+html.dark .dark\:bg-\[\#252525\],
+html.dark .dark\:hover\:bg-\[\#202020\]:hover {
+  background-color: var(--bg-secondary);
+}
+html.dark .dark\:border-\[\#303030\],
+html.dark .dark\:border-\[\#2E2E2E\],
+html.dark .dark\:border-\[\#2D2D2D\],
+html.dark .dark\:border-\[\#333333\],
+html.dark .dark\:border-\[\#383838\],
+html.dark .dark\:border-\[\#2A2A2A\] {
+  border-color: var(--separator-hairline);
+}
+html.dark .dark\:text-\[\#A3A3A3\] {
+  color: var(--label-secondary);
+}
+
+/* Inverse (dark) fills: surfaces stay deep, interactive pills/buttons lift in Dark Mode */
+.bg-\[\#09090B\],
+.bg-\[\#111111\] {
+  background-color: var(--bg-inverse-surface);
+}
 html.dark button.bg-\[\#09090B\],
 html.dark a.bg-\[\#09090B\],
 html.dark button.bg-\[\#111111\],
 html.dark a.bg-\[\#111111\] {
-  background-color: #262626;
-  box-shadow: inset 0 0 0 1px #3A3A3A;
+  background-color: var(--bg-inverse);
+  box-shadow: var(--highlight-inset);
 }
-html.dark button.bg-\[\#09090B\]:hover,
-html.dark a.bg-\[\#09090B\]:hover,
-html.dark button.bg-\[\#111111\]:hover,
-html.dark a.bg-\[\#111111\]:hover {
-  background-color: #303030;
+button.bg-\[\#09090B\]:hover,
+a.bg-\[\#09090B\]:hover,
+button.bg-\[\#111111\]:hover,
+a.bg-\[\#111111\]:hover {
+  background-color: var(--bg-inverse-hover);
+}
+.border-\[\#09090B\],
+.border-\[\#111111\] {
+  border-color: var(--bg-inverse);
 }
 
-/* Primary & secondary readable ink contrast in Dark Mode */
-html.dark .text-\[\#09090B\],
-html.dark .text-\[\#111111\],
+/* Labels */
+.text-\[\#09090B\],
+.text-\[\#111111\],
+.hover\:text-\[\#09090B\]:hover,
+.hover\:text-\[\#111111\]:hover {
+  color: var(--label-primary);
+}
+.text-\[\#737373\],
+.text-\[\#A3A3A3\] {
+  color: var(--label-secondary);
+}
 html.dark .text-zinc-900,
 html.dark .text-zinc-800,
 html.dark .text-slate-900,
 html.dark .text-slate-800 {
-  color: #FFFFFF;
+  color: var(--label-primary);
 }
-
 html.dark .text-zinc-700,
 html.dark .text-slate-700 {
-  color: #D4D4D4;
+  color: #D1D1D6;
 }
-
 html.dark .text-zinc-600,
 html.dark .text-zinc-500,
-html.dark .text-\[\#737373\],
 html.dark .text-slate-600,
 html.dark .text-slate-500 {
-  color: #A3A3A3;
+  color: var(--label-secondary);
+}
+html:not(.dark) .text-zinc-500,
+html:not(.dark) .text-zinc-600,
+html:not(.dark) .text-slate-500,
+html:not(.dark) .text-slate-600 {
+  color: var(--label-secondary);
 }
 
-/* Borders & table dividers (#303030 in Dark Mode per Section 08) */
-html.dark .border-\[\#E5E7EB\],
-html.dark .border-\[\#E4E4E7\],
-html.dark .border-\[\#E4E4E2\],
-html.dark .border-\[\#E2E4E9\],
-html.dark .border-\[\#EAEAEA\],
-html.dark .border-\[\#E5E7EB\]\/90,
-html.dark .border-\[\#E5E7EB\]\/80,
-html.dark .border-\[\#E4E4E7\]\/80,
-html.dark .border-\[\#EAEAEA\]\/80,
+/* Separators & dividers */
+.border-\[\#E5E7EB\],
+.border-\[\#E4E4E7\],
+.border-\[\#E4E4E2\],
+.border-\[\#E2E4E9\],
+.border-\[\#E2E8F0\],
+.border-\[\#EAEAEA\],
+.border-\[\#E5E7EB\]\/90,
+.border-\[\#E5E7EB\]\/80,
+.border-\[\#E4E4E7\]\/80,
+.border-\[\#EAEAEA\]\/80,
+.border-\[\#303030\],
+.border-\[\#262626\] {
+  border-color: var(--separator-hairline);
+}
 html.dark .border-zinc-200,
 html.dark .border-slate-200 {
-  border-color: #303030;
+  border-color: var(--separator-hairline);
 }
-
-html.dark .divide-\[\#E5E7EB\] > :not([hidden]) ~ :not([hidden]),
-html.dark .divide-\[\#EAEAEA\] > :not([hidden]) ~ :not([hidden]),
+.divide-\[\#E5E7EB\] > :not([hidden]) ~ :not([hidden]),
+.divide-\[\#EAEAEA\] > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--separator-hairline);
+}
 html.dark .divide-zinc-200 > :not([hidden]) ~ :not([hidden]) {
-  border-color: #303030;
-}
-
-/* Hover states */
-html.dark .hover\:bg-\[\#F8F9FC\]:hover,
-html.dark .hover\:bg-\[\#F7F7F5\]:hover,
-html.dark .hover\:bg-\[\#F3F4F6\]:hover,
-html.dark .hover\:bg-\[\#F3F4F6\]\/60:hover,
-html.dark .hover\:bg-zinc-50:hover,
-html.dark .hover\:bg-zinc-100:hover {
-  background-color: #242424;
-}
-
-html.dark .hover\:text-\[\#09090B\]:hover,
-html.dark .hover\:text-\[\#111111\]:hover {
-  color: #FFFFFF;
+  border-color: var(--separator-hairline);
 }
 
 /* Form controls in Dark Mode */
 html.dark input:not([type="checkbox"]):not([type="radio"]):not(.bg-transparent),
 html.dark select:not(.bg-transparent),
 html.dark textarea:not(.bg-transparent) {
-  background-color: #202020;
-  color: #FFFFFF;
-  border-color: #303030;
+  background-color: var(--bg-secondary);
+  color: var(--label-primary);
+  border-color: var(--separator-hairline);
 }
 
 html.dark select option {
-  background-color: #181818;
-  color: #FFFFFF;
+  background-color: var(--bg-elevated);
+  color: var(--label-primary);
 }
 
-/* Semantic Status Tints & High-Contrast Text in Dark Mode */
-html.dark .bg-\[\#FFF3EB\],
-html.dark .bg-\[\#FFF1EB\],
-html.dark .bg-\[\#FFF3EB\]\/70,
-html.dark .bg-\[\#FFF3EB\]\/50,
-html.dark .bg-orange-50 {
-  background-color: rgba(255, 77, 0, 0.15);
-}
-html.dark .border-\[\#FFD5B8\],
-html.dark .border-orange-200 {
-  border-color: rgba(255, 77, 0, 0.38);
-}
-html.dark .text-\[\#C2410C\] {
-  color: #FF7A40;
-}
-html.dark .hover\:bg-orange-100:hover,
-html.dark .hover\:bg-orange-50:hover {
-  background-color: rgba(255, 77, 0, 0.24);
-}
-
-html.dark .bg-\[\#DCFCE7\],
-html.dark .bg-\[\#DCFCE7\]\/70,
-html.dark .bg-emerald-50 {
-  background-color: rgba(22, 163, 106, 0.17);
+/* Semantic status tints & high-contrast labels (both themes) */
+.bg-\[\#DCFCE7\],
+.bg-\[\#DCFCE7\]\/70,
+.bg-\[\#DCFCE7\]\/60,
+.bg-emerald-50 {
+  background-color: var(--status-success-tint);
 }
 html.dark .border-emerald-200 {
   border-color: rgba(22, 163, 106, 0.38);
 }
-html.dark .text-\[\#15803D\],
-html.dark .text-\[\#16A36A\],
-html.dark .text-emerald-800,
-html.dark .text-emerald-700 {
-  color: #34D399;
+.text-\[\#15803D\],
+.text-\[\#16A36A\],
+.text-emerald-800,
+.text-emerald-700 {
+  color: var(--status-success);
 }
 
-html.dark .bg-\[\#E0F2FE\],
-html.dark .bg-sky-50 {
-  background-color: rgba(14, 165, 233, 0.16);
+.bg-\[\#E0F2FE\],
+.bg-sky-50 {
+  background-color: var(--status-info-tint);
 }
 html.dark .border-sky-200 {
   border-color: rgba(14, 165, 233, 0.36);
 }
-html.dark .text-\[\#0369A1\],
-html.dark .text-sky-800 {
-  color: #38BDF8;
+.text-\[\#0369A1\],
+.text-sky-800 {
+  color: var(--status-info);
 }
 
-html.dark .bg-\[\#FEF3C7\],
-html.dark .bg-amber-50 {
-  background-color: rgba(242, 169, 0, 0.16);
+.bg-\[\#FEF3C7\],
+.bg-amber-50 {
+  background-color: var(--status-warning-tint);
 }
 html.dark .border-amber-200 {
   border-color: rgba(242, 169, 0, 0.36);
 }
-html.dark .text-\[\#92400E\],
-html.dark .text-amber-900,
-html.dark .text-amber-800 {
-  color: #FCD34D;
+.text-\[\#92400E\],
+.text-amber-900,
+.text-amber-800 {
+  color: var(--status-warning);
 }
 
-html.dark .bg-\[\#FEE2E2\],
-html.dark .bg-rose-50 {
-  background-color: rgba(229, 72, 77, 0.16);
+.bg-\[\#FEE2E2\],
+.bg-rose-50 {
+  background-color: var(--status-error-tint);
 }
 html.dark .border-rose-200,
 html.dark .border-rose-300 {
   border-color: rgba(229, 72, 77, 0.38);
 }
-html.dark .text-\[\#B91C1C\],
-html.dark .text-rose-900,
-html.dark .text-rose-800,
-html.dark .text-rose-700 {
-  color: #FCA5A5;
+.text-\[\#B91C1C\],
+.text-rose-900,
+.text-rose-800,
+.text-rose-700 {
+  color: var(--status-error);
+}
+
+/* Data-viz status dots (non-text, keep vivid) */
+.bg-\[\#22C55E\],
+.bg-\[\#16A36A\] {
+  background-color: var(--status-success-dot);
+}
+.bg-\[\#F59E0B\] {
+  background-color: var(--status-warning-dot);
+}
+.bg-\[\#0EA5E9\] {
+  background-color: var(--status-info-dot);
+}
+.bg-\[\#EF4444\] {
+  background-color: var(--status-error-dot);
+}
+
+/* =========================================================================
+   Motion Utilities (Apple easing, 150–280ms, transform/opacity only)
+   ========================================================================= */
+@keyframes apple-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes apple-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+@keyframes apple-sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes apple-slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes apple-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.anim-fade-in {
+  animation: apple-fade-in var(--dur-base) var(--ease-apple) both;
+}
+.anim-scale-in {
+  animation: apple-scale-in var(--dur-slow) var(--ease-apple) both;
+}
+.anim-sheet-up {
+  animation: apple-sheet-up var(--dur-slow) var(--ease-apple) both;
+}
+.anim-slide-in-right {
+  animation: apple-slide-in-right var(--dur-slow) var(--ease-apple) both;
+}
+.anim-pop-in {
+  animation: apple-pop-in var(--dur-base) var(--ease-apple) both;
+}
+@media (min-width: 640px) {
+  .sm\:anim-scale-in {
+    animation: apple-scale-in var(--dur-slow) var(--ease-apple) both;
+  }
+  .sm\:anim-slide-in-right {
+    animation: apple-slide-in-right var(--dur-slow) var(--ease-apple) both;
+  }
 }
 
 /* Dynamic viewport height (100dvh) with 100vh fallback */
@@ -490,7 +937,7 @@ html.dark .text-rose-700 {
 
 @media (min-width: 1024px) {
   .pb-safe-main {
-    padding-bottom: 1.5rem;
+    padding-bottom: 2rem;
   }
 }
 
@@ -499,20 +946,28 @@ html.dark .text-rose-700 {
   max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1rem);
 }
 
-button,
+/* Eliminate 300ms double-tap delay & apply Apple easing to every control */
 a,
+button,
 input,
 select,
 textarea,
 label,
 [role="button"] {
   touch-action: manipulation;
-  transition-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition-timing-function: var(--ease-apple);
 }
 
-button:active:not(:disabled),
+/* Tactile press feedback via the independent `scale` property (composes with Tailwind transforms) */
+button:not(:disabled):active {
+  scale: 0.97;
+}
 a[href]:active {
-  opacity: 0.92;
+  opacity: 0.85;
+}
+button {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform, scale;
+  transition-duration: var(--dur-fast);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -539,17 +994,20 @@ a[href]:active {
   }
 }
 
+/* Crisp, consistent keyboard focus ring */
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 select:focus-visible,
-textarea:focus-visible {
-  outline: 2px solid var(--bt-orange);
+textarea:focus-visible,
+[role="tab"]:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+::selection {
+  background-color: var(--accent-tint-strong);
 }
 
 @media print {

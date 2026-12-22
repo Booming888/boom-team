@@ -179,11 +179,11 @@ export const EmployeeQuickPeekDrawer = React.memo(function EmployeeQuickPeekDraw
       aria-label={`${member.displayName} Quick Monitor`}
       data-testid="employee-quick-peek-drawer"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-end sm:items-stretch sm:justify-end bg-black/55 backdrop-blur-[2px] no-print"
+      className="fixed inset-0 z-50 flex items-end sm:items-stretch sm:justify-end bg-scrim backdrop-blur-[2px] no-print anim-fade-in"
     >
       <section
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[490px] max-h-[90dvh] sm:max-h-none sm:h-dvh bg-white dark:bg-[#181818] text-[#111111] dark:text-white rounded-t-2xl sm:rounded-none border-t sm:border-t-0 sm:border-l border-[#EAEAEA] dark:border-[#303030] shadow-2xl flex flex-col overflow-hidden"
+        className="w-full sm:max-w-[490px] max-h-[90dvh] sm:max-h-none sm:h-dvh bg-elevated text-label rounded-t-sheet sm:rounded-none border-t sm:border-t-0 sm:border-l border-separator shadow-elev-3 flex flex-col overflow-hidden anim-sheet-up sm:anim-slide-in-right"
       >
         {/* Top Instant-Switch Header */}
         <header className="px-4 sm:px-5 py-3.5 bg-[#111111] text-white border-b border-[#262626] flex items-center justify-between gap-2 shrink-0">

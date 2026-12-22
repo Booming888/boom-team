@@ -16,6 +16,7 @@ import {
   parseLocalDateBounds,
   StoredInterval,
 } from "@/lib/db";
+import { chartTokens, chartTooltipCss } from "@/lib/designTokens";
 import { useTheme } from "@/lib/theme";
 
 echarts.use([
@@ -139,9 +140,10 @@ export const ActivityTimelineChart = React.memo(function ActivityTimelineChart({
     if (!el || !chart) return;
 
     const compact = el.clientWidth < 480;
-    const primaryAxisInk = isDark ? "#FFFFFF" : "#111111";
-    const mutedAxisInk = isDark ? "#A3A3A3" : "#737373";
-    const splitColor = isDark ? "#303030" : "#EAEAEA";
+    const tk = chartTokens(isDark);
+    const primaryAxisInk = tk.labelPrimary;
+    const mutedAxisInk = tk.labelSecondary;
+    const splitColor = tk.gridline;
     const fmtHm = (ms: number) => formatHm(Math.floor(ms / 1000), timeZone);
 
     chart.setOption(
@@ -150,9 +152,11 @@ export const ActivityTimelineChart = React.memo(function ActivityTimelineChart({
         tooltip: {
           trigger: "item",
           confine: true,
-          backgroundColor: isDark ? "rgba(24, 24, 24, 0.96)" : "rgba(255, 255, 255, 0.98)",
-          borderColor: isDark ? "#303030" : "#EAEAEA",
-          textStyle: { color: primaryAxisInk },
+          backgroundColor: tk.tooltipBg,
+          borderColor: tk.tooltipBorder,
+          borderWidth: 0.5,
+          extraCssText: chartTooltipCss(isDark),
+          textStyle: { color: primaryAxisInk, fontFamily: tk.fontFamily },
           formatter: (params: unknown) => {
             const p = params as {
               value: [number, number, number, string, string, string, string, string, number];
@@ -214,7 +218,7 @@ export const ActivityTimelineChart = React.memo(function ActivityTimelineChart({
                   y: start[1] - h / 2,
                   width: Math.max(2, end[0] - start[0]),
                   height: h,
-                  r: 2,
+                  r: 4,
                 },
                 style: api.style(),
               };
@@ -225,9 +229,9 @@ export const ActivityTimelineChart = React.memo(function ActivityTimelineChart({
               ? {
                   symbol: ["none", "none"],
                   silent: true,
-                  lineStyle: { color: "#FF4D00", type: "dashed", width: 1.2, opacity: 0.7 },
+                  lineStyle: { color: tk.accent, type: "dashed", width: 1.2, opacity: 0.7 },
                   label: {
-                    color: "#FF4D00",
+                    color: tk.accentLabel,
                     fontSize: 10,
                     fontWeight: 700,
                     formatter: (p: { value?: number }) =>

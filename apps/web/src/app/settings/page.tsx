@@ -618,7 +618,7 @@ export default function SettingsPage() {
           </div>
 
           {/* Modular 4-Section Settings Navigation Hub */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5" role="tablist">
+          <div className="segmented grid grid-cols-2 lg:grid-cols-4 gap-0.5 w-full" role="tablist">
             {hubTabs.map((t) => {
               const Icon = t.icon;
               const active = activeTab === t.id;
@@ -630,20 +630,16 @@ export default function SettingsPage() {
                   aria-selected={active}
                   data-testid={`settings-tab-${t.id}`}
                   onClick={() => setActiveTab(t.id)}
-                  className={`min-h-[48px] flex items-center justify-between gap-2 px-3.5 sm:px-4 py-3 rounded-xl border text-left transition-all ${
-                    active
-                      ? "bg-[#09090B] text-white border-[#09090B] shadow-sm"
-                      : "bg-white text-zinc-700 border-[#E5E7EB] hover:border-[#FF6600]"
-                  }`}
+                  className="segmented-item min-h-[44px] justify-between gap-2 px-3.5 sm:px-4 py-2.5 text-left text-[13px]"
                 >
-                  <span className="flex items-center gap-2 text-xs font-bold min-w-0">
-                    <Icon className={`w-4 h-4 shrink-0 ${active ? "text-[#FF6600]" : "text-zinc-500"}`} />
+                  <span className="flex items-center gap-2 text-xs font-semibold min-w-0">
+                    <Icon className={`w-4 h-4 shrink-0 [stroke-width:1.75] ${active ? "text-accent" : "text-label-3"}`} />
                     <span className="truncate">{t.label}</span>
                   </span>
                   {t.badge && (
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 ${
-                        active ? "bg-[#FF6600] text-white" : "bg-[#FFF3EB] text-[#FF6600]"
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold tabular-nums shrink-0 ${
+                        active ? "bg-accent-fill text-label-on-accent" : "bg-accent-tint text-accent-label"
                       }`}
                     >
                       {t.badge}

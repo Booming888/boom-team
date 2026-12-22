@@ -107,9 +107,9 @@ export function ThemeToggle({ darkSurface = false }: { darkSurface?: boolean }) 
     ? tx("Light Mode", "切换亮色模式", "切換淺色模式")
     : tx("Dark Mode", "切换暗黑模式", "切換深色模式");
 
-  const surfaceCls = darkSurface
-    ? "bg-white/10 hover:bg-white/15 border-white/15 text-zinc-100"
-    : "glass-control hover:border-[#FF4D00]/60";
+  // `darkSurface` is kept for API compatibility; the adaptive tokens now handle both themes.
+  void darkSurface;
+  const surfaceCls = "bg-fill hover:bg-fill-2 text-label";
 
   return (
     <button
@@ -119,12 +119,12 @@ export function ThemeToggle({ darkSurface = false }: { darkSurface?: boolean }) 
       aria-label={label}
       aria-pressed={isDark}
       title={label}
-      className={`inline-flex items-center justify-center w-11 h-11 sm:w-9 sm:h-9 rounded-xl sm:rounded-lg border backdrop-blur-xl transition-all shadow-xs shrink-0 ${surfaceCls}`}
+      className={`inline-flex items-center justify-center w-11 h-11 sm:w-9 sm:h-9 rounded-control transition-colors duration-fast ease-apple shrink-0 ${surfaceCls}`}
     >
       {isDark ? (
-        <Sun className="w-4 h-4 text-[#FF4D00]" />
+        <Sun className="w-4 h-4 text-accent [stroke-width:1.75]" />
       ) : (
-        <Moon className="w-4 h-4 text-[#737373] dark:text-[#A3A3A3]" />
+        <Moon className="w-4 h-4 text-label-2 [stroke-width:1.75]" />
       )}
     </button>
   );
@@ -160,10 +160,10 @@ export function SetupThemeSelector() {
             aria-checked={active}
             data-testid={`setup-theme-${opt.id}`}
             onClick={() => setTheme(opt.id)}
-            className={`min-h-[42px] px-3.5 py-2 rounded-[10px] border text-xs font-bold inline-flex items-center gap-2 transition-all ${
+            className={`min-h-[42px] px-3.5 py-2 rounded-control text-xs font-semibold inline-flex items-center gap-2 transition-all duration-fast ease-apple ${
               active
-                ? "bg-[#FF4D00] text-white border-[#FF4D00] shadow-xs"
-                : "glass-control hover:border-[#FF4D00]/60"
+                ? "btn-primary"
+                : "bg-fill text-label hover:bg-fill-2"
             }`}
           >
             <Icon className="w-3.5 h-3.5 shrink-0" />

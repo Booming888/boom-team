@@ -122,11 +122,11 @@ export function ScreenshotLightbox({
       role="dialog"
       aria-modal="true"
       aria-label={screenshot.activeApp || "Screenshot preview"}
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-scrim backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4 anim-fade-in"
       onClick={onClose}
     >
       <div
-        className="bg-white dark:bg-[#181818] rounded-t-2xl sm:rounded-2xl border border-[#E2E8F0] dark:border-[#303030] max-w-4xl w-full max-h-modal-safe overflow-y-auto overscroll-contain pb-safe sm:pb-0 shadow-2xl"
+        className="bg-elevated text-label rounded-t-sheet sm:rounded-sheet border border-separator max-w-4xl w-full max-h-modal-safe overflow-y-auto overscroll-contain pb-safe sm:pb-0 shadow-elev-3 anim-sheet-up sm:anim-scale-in"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-4 sm:px-5 py-3 border-b border-[#E2E8F0] dark:border-[#2A2A2A] flex items-center justify-between gap-3">

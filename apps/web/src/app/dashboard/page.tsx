@@ -764,7 +764,7 @@ export default function DashboardPage() {
           {/* Automated Time-Interval Productivity Notifications Bar */}
           <div
             data-testid="dashboard-ai-summary-strip"
-            className="bg-white border border-[#E5E7EB] rounded-xl p-3.5 sm:px-5 flex items-center justify-between gap-3 flex-wrap shadow-sm"
+            className="surface-card p-3.5 sm:px-5 flex items-center justify-between gap-3 flex-wrap shadow-sm"
           >
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-[#FFF3EB] border border-[#FFD5B8] text-[#FF6600] grid place-items-center shrink-0">
@@ -844,7 +844,7 @@ export default function DashboardPage() {
           {layoutOpen && (
             <div
               data-testid="layout-customizer-panel"
-              className="bg-white border-2 border-[#FF6600]/40 rounded-xl p-5 space-y-3"
+              className="surface-card !border-accent-border p-5 space-y-3"
             >
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div className="text-xs font-bold text-[#09090B]">
@@ -916,57 +916,57 @@ export default function DashboardPage() {
 
               if (w.id === "kpis") {
                 return (
-                  <section key="kpis" data-widget="kpis" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                    <div className="bg-white border border-[#E5E7EB] rounded-xl p-5">
-                      <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500">
+                  <section key="kpis" data-widget="kpis" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-6">
+                    <div className="surface-card p-5 sm:p-6 flex flex-col">
+                      <div className="flex items-center justify-between kpi-caption">
                         <span className="inline-flex items-center gap-1">
                           {tx("ACTIVE NOW", "正在工作", "正在工作")}
                           <HelpTip entryId="active_now" />
                         </span>
-                        <Users className="w-4 h-4 text-[#22C55E] shrink-0" />
+                        <Users className="w-4 h-4 text-label-3 shrink-0 [stroke-width:1.75]" />
                       </div>
-                      <div className="text-2xl font-black text-[#09090B] mt-2 tabular-nums">{activeNow}</div>
-                      <div className="text-[11px] text-zinc-500 mt-1 tabular-nums">
+                      <div className="kpi-figure mt-3">{activeNow}</div>
+                      <div className="text-xs text-label-2 mt-1.5 tabular-nums">
                         {tx(`of ${visibleMembers.length} tracked seats`, `共 ${visibleMembers.length} 名成员`, `共 ${visibleMembers.length} 位成員`)}
                       </div>
                     </div>
 
-                    <div className="bg-white border border-[#E5E7EB] rounded-xl p-5">
-                      <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500">
+                    <div className="surface-card p-5 sm:p-6 flex flex-col">
+                      <div className="flex items-center justify-between kpi-caption">
                         <span className="inline-flex items-center gap-1">
                           {tx("IN MEETING", "会议中", "會議中")}
                           <HelpTip entryId="in_meeting" />
                         </span>
-                        <Video className="w-4 h-4 text-[#0EA5E9] shrink-0" />
+                        <Video className="w-4 h-4 text-label-3 shrink-0 [stroke-width:1.75]" />
                       </div>
-                      <div className="text-2xl font-black text-[#0EA5E9] mt-2 tabular-nums">{inMeeting}</div>
-                      <div className="text-[11px] text-zinc-500 mt-1">
+                      <div className="kpi-figure mt-3">{inMeeting}</div>
+                      <div className="text-xs text-label-2 mt-1.5">
                         {tx("Audio/Call protected", "通话不计为空闲", "通話不計為閒置")}
                       </div>
                     </div>
 
-                    <div className="bg-white border border-[#E5E7EB] rounded-xl p-5">
-                      <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500">
+                    <div className="surface-card p-5 sm:p-6 flex flex-col">
+                      <div className="flex items-center justify-between kpi-caption">
                         <span className="inline-flex items-center gap-1">
                           {tx("TOTAL TRACKED", "累计工时", "累計工時")}
                           <HelpTip entryId="idle" align="right" />
                         </span>
-                        <PauseCircle className="w-4 h-4 text-[#F59E0B] shrink-0" />
+                        <PauseCircle className="w-4 h-4 text-label-3 shrink-0 [stroke-width:1.75]" />
                       </div>
-                      <div className="text-2xl font-black text-[#09090B] mt-2 font-mono tabular-nums">
+                      <div className="kpi-figure mt-3">
                         {formatHms(totalSec)}
                       </div>
-                      <div className="flex items-center gap-2 mt-1 text-[11px] text-zinc-500 tabular-nums flex-wrap">
+                      <div className="flex items-center gap-2 mt-1.5 text-xs text-label-2 tabular-nums flex-wrap">
                         <span>{idleNow} {tx("idle now", "当前空闲", "目前閒置")}</span>
                         {totalTrackedDelta && (
                           <span
                             data-testid="kpi-tracked-delta"
-                            className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${
+                            className={`delta-pill ${
                               totalTrackedDelta.direction === "up"
-                                ? "bg-[#DCFCE7] text-emerald-800"
+                                ? "bg-success-tint text-success"
                                 : totalTrackedDelta.direction === "down"
-                                  ? "bg-[#FEE2E2] text-rose-800"
-                                  : "bg-zinc-100 text-zinc-600"
+                                  ? "bg-error-tint text-error"
+                                  : "bg-fill text-label-2"
                             }`}
                           >
                             {totalTrackedDelta.delta >= 0 ? "+" : "-"}
@@ -976,28 +976,28 @@ export default function DashboardPage() {
                       </div>
                     </div>
 
-                    <div className="bg-white border border-[#E5E7EB] rounded-xl p-5">
-                      <div className="flex items-center justify-between text-[11px] font-bold text-zinc-500">
+                    <div className="surface-card p-5 sm:p-6 flex flex-col">
+                      <div className="flex items-center justify-between kpi-caption">
                         <span className="inline-flex items-center gap-1">
                           {tx("PRODUCTIVE %", "团队高效比", "團隊高效比")}
                           <HelpTip entryId="productive_pct" align="right" />
                         </span>
-                        <TrendingUp className="w-4 h-4 text-[#FF6600] shrink-0" />
+                        <TrendingUp className="w-4 h-4 text-label-3 shrink-0 [stroke-width:1.75]" />
                       </div>
-                      <div className="text-2xl font-black text-[#FF6600] mt-2 tabular-nums">
+                      <div className="kpi-figure mt-3 !text-accent-label">
                         {teamProductivePct}%
                       </div>
-                      <div className="flex items-center gap-2 mt-1 text-[11px] text-zinc-500 tabular-nums flex-wrap">
+                      <div className="flex items-center gap-2 mt-1.5 text-xs text-label-2 tabular-nums flex-wrap">
                         <span>{tx("Work + Meeting share", "高效+会议总占比", "高效+會議總佔比")}</span>
                         {prodPctDelta && (
                           <span
                             data-testid="kpi-prod-delta"
-                            className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${
+                            className={`delta-pill ${
                               prodPctDelta.direction === "up"
-                                ? "bg-[#DCFCE7] text-emerald-800"
+                                ? "bg-success-tint text-success"
                                 : prodPctDelta.direction === "down"
-                                  ? "bg-[#FEE2E2] text-rose-800"
-                                  : "bg-zinc-100 text-zinc-600"
+                                  ? "bg-error-tint text-error"
+                                  : "bg-fill text-label-2"
                             }`}
                           >
                             {prodPctDelta.delta >= 0 ? "+" : ""}
@@ -1016,7 +1016,7 @@ export default function DashboardPage() {
                     key="alerts"
                     data-widget="alerts"
                     data-testid="procrastination-alerts-card"
-                    className="bg-white border border-[#E5E7EB] rounded-xl p-5 sm:p-6 space-y-3"
+                    className="surface-card p-5 sm:p-6 space-y-3"
                   >
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center gap-2">
@@ -1101,7 +1101,7 @@ export default function DashboardPage() {
                   <section
                     key="breakdown"
                     data-widget="breakdown"
-                    className="bg-white border border-[#E5E7EB] rounded-xl p-5 sm:p-6 space-y-4"
+                    className="surface-card p-5 sm:p-6 space-y-4"
                   >
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center gap-2">
@@ -1168,7 +1168,7 @@ export default function DashboardPage() {
                 <section
                   key="roster"
                   data-widget="roster"
-                  className="bg-white border border-[#E5E7EB] rounded-xl overflow-hidden"
+                  className="surface-card overflow-hidden"
                 >
                   <div className="px-5 py-4 border-b border-[#E5E7EB] space-y-3">
                     <div className="flex items-center justify-between flex-wrap gap-3">
@@ -1470,35 +1470,35 @@ export default function DashboardPage() {
                     <>
                       {/* Responsive Data Table View (Secondary Toggle) */}
                       <div data-testid="roster-table-view" className="overflow-x-auto">
-                        <table className="w-full text-left text-sm min-w-[760px]">
-                          <thead className="bg-[#F8F9FC] text-[11px] uppercase tracking-wider text-zinc-500 border-b border-[#E5E7EB]">
+                        <table className="table-apple w-full text-left text-sm min-w-[760px]">
+                          <thead>
                             <tr>
-                              <th className="px-5 py-3 font-semibold">
-                                <button type="button" onClick={() => toggleSort("name")} className="inline-flex items-center gap-1 hover:text-[#09090B]">
+                              <th className="px-5 py-0 font-semibold text-left">
+                                <button type="button" onClick={() => toggleSort("name")} className="inline-flex items-center gap-1 hover:text-label">
                                   {tx("Employee", "员工", "員工")} <ArrowUpDown className="w-3 h-3" />
                                 </button>
                               </th>
-                              <th className="px-5 py-3 font-semibold">
-                                <button type="button" onClick={() => toggleSort("state")} className="inline-flex items-center gap-1 hover:text-[#09090B]">
+                              <th className="px-5 py-0 font-semibold text-left">
+                                <button type="button" onClick={() => toggleSort("state")} className="inline-flex items-center gap-1 hover:text-label">
                                   {tx("State", "状态", "狀態")} <ArrowUpDown className="w-3 h-3" />
                                 </button>
                               </th>
-                              <th className="px-5 py-3 font-semibold">{tx("Current App & Website", "当前软件与网站", "目前軟件與網站")}</th>
-                              <th className="px-5 py-3 font-semibold">{tx("Project", "项目", "專案")}</th>
-                              <th className="px-5 py-3 font-semibold">
-                                <button type="button" onClick={() => toggleSort("tracked")} className="inline-flex items-center gap-1 hover:text-[#09090B]">
+                              <th className="px-5 py-0 font-semibold text-left">{tx("Current App & Website", "当前软件与网站", "目前軟件與網站")}</th>
+                              <th className="px-5 py-0 font-semibold text-left">{tx("Project", "项目", "專案")}</th>
+                              <th className="num px-5 py-0 font-semibold">
+                                <button type="button" onClick={() => toggleSort("tracked")} className="inline-flex items-center gap-1 hover:text-label">
                                   {tx("Tracked Time", "记录工时", "記錄工時")} <ArrowUpDown className="w-3 h-3" />
                                 </button>
                               </th>
-                              <th className="px-5 py-3 font-semibold">
-                                <button type="button" onClick={() => toggleSort("productivePct")} className="inline-flex items-center gap-1 hover:text-[#09090B]">
+                              <th className="num px-5 py-0 font-semibold">
+                                <button type="button" onClick={() => toggleSort("productivePct")} className="inline-flex items-center gap-1 hover:text-label">
                                   {tx("Focus %", "高效比", "高效比")} <ArrowUpDown className="w-3 h-3" />
                                 </button>
                               </th>
-                              <th className="px-5 py-3 font-semibold">{tx("Sync", "同步状态", "同步狀態")}</th>
+                              <th className="px-5 py-0 font-semibold text-left">{tx("Sync", "同步状态", "同步狀態")}</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-[#E5E7EB]">
+                          <tbody>
                             {rosterRows.map(({ member: m, peer: p, wm, isPendingSetup, state, empSec, productivityPct }) => {
                               const dotCls =
                                 state === "active"
@@ -1534,9 +1534,9 @@ export default function DashboardPage() {
                                     if (target?.closest("a, button")) return;
                                     handleQuickPeek(m.id);
                                   }}
-                                  className="cursor-pointer hover:bg-[#F3F4F6]/60 transition-colors"
+                                  className="cursor-pointer"
                                 >
-                                  <td className="px-5 py-3.5">
+                                  <td className="px-5 py-2">
                                     <div className="flex items-center justify-between gap-2">
                                       <Link
                                         href={`/employee?id=${encodeURIComponent(m.id)}`}
@@ -1569,7 +1569,7 @@ export default function DashboardPage() {
                                       </button>
                                     </div>
                                   </td>
-                                  <td className="px-5 py-3.5">
+                                  <td className="px-5 py-2">
                                     <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold ${badgeCls}`}>
                                       <span className={`w-1.5 h-1.5 rounded-full ${dotCls}`} />
                                       {state === "pending_setup" ? tx("Pending Setup", "待绑定", "待綁定") : state}
@@ -1580,7 +1580,7 @@ export default function DashboardPage() {
                                       </div>
                                     )}
                                   </td>
-                                  <td className="px-5 py-3.5 max-w-[260px]">
+                                  <td className="px-5 py-2 max-w-[260px]">
                                     <div className="flex items-center gap-2 text-xs">
                                       <Laptop className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                                       <span className="font-medium text-zinc-800 shrink-0">{p?.currentApp || "--"}</span>
@@ -1597,13 +1597,13 @@ export default function DashboardPage() {
                                       </div>
                                     )}
                                   </td>
-                                  <td className="px-5 py-3.5 text-xs text-zinc-600">
+                                  <td className="px-5 py-2 text-xs text-label-2">
                                     {p?.projectId ? projectNames.get(p.projectId) || p.projectId : "--"}
                                   </td>
-                                  <td className="px-5 py-3.5 font-mono text-xs font-semibold text-[#09090B] tabular-nums">
+                                  <td className="num px-5 py-2 text-xs font-semibold text-label">
                                     {formatHms(empSec)}
                                   </td>
-                                  <td className="px-5 py-3.5">
+                                  <td className="num px-5 py-2">
                                     <span
                                       className={`inline-block px-2 py-0.5 rounded-full font-mono text-xs font-bold tabular-nums ${
                                         productivityPct >= 75
@@ -1616,7 +1616,7 @@ export default function DashboardPage() {
                                       {productivityPct}%
                                     </span>
                                   </td>
-                                  <td className="px-5 py-3.5">
+                                  <td className="px-5 py-2">
                                     {isPendingSetup && pairLink ? (
                                       <button
                                         type="button"
