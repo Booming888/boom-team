@@ -468,6 +468,7 @@ time,
   /* Data table rhythm */
   .table-apple thead th {
     height: 40px;
+    white-space: nowrap;
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.04em;
@@ -479,6 +480,10 @@ time,
   .table-apple tbody tr {
     height: 52px;
     transition: background-color var(--dur-fast) var(--ease-apple);
+  }
+  .table-apple td .font-mono,
+  .table-apple td.num {
+    white-space: nowrap;
   }
   .table-apple tbody tr + tr {
     border-top: 1px solid var(--separator-hairline);
