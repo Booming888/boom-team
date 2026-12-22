@@ -98,14 +98,14 @@ export const TopFilterBar = React.memo(function TopFilterBar() {
 
   const statusBadge =
     syncStatus === "connected"
-      ? { label: tx("Live Sync", "实时已连接", "即時已連線"), cls: "bg-[#DCFCE7] text-emerald-800 border-emerald-200" }
+      ? { label: tx("Live Sync", "实时已连接", "即時已連線"), cls: "bg-success-tint text-success" }
       : syncStatus === "simulator"
-        ? { label: tx("Sample Demo", "隔离演示", "隔離展示"), cls: "bg-[#FFF3EB] text-[#FF6600] border-[#FFD5B8]" }
+        ? { label: tx("Sample Demo", "隔离演示", "隔離展示"), cls: "bg-accent-tint text-accent-label" }
         : syncStatus === "connecting"
-          ? { label: tx("Connecting...", "连接中...", "連線中..."), cls: "bg-[#FEF3C7] text-[#92400E] border-amber-200" }
+          ? { label: tx("Connecting...", "连接中...", "連線中..."), cls: "bg-warning-tint text-warning" }
           : session && !analyticsUnlocked
-            ? { label: tx("Setup In Progress", "引导设置中", "設定進行中"), cls: "bg-[#FFF3EB] text-[#FF6600] border-[#FFD5B8]" }
-            : { label: tx("Ready", "就绪", "就緒"), cls: "bg-zinc-100 text-zinc-600 border-[#E5E7EB]" };
+            ? { label: tx("Setup In Progress", "引导设置中", "設定進行中"), cls: "bg-accent-tint text-accent-label" }
+            : { label: tx("Ready", "就绪", "就緒"), cls: "bg-fill text-label-2" };
 
   async function handleExitDemo() {
     await exitDemoMode();
@@ -124,7 +124,7 @@ export const TopFilterBar = React.memo(function TopFilterBar() {
     compareEnabled || (!onEmployeePage && selectedEmployeeId !== "ALL");
 
   return (
-    <header className="min-h-16 py-2.5 bg-white border-b border-[#E5E7EB] px-3 sm:px-6 lg:sticky lg:top-0 z-20 no-print space-y-2">
+    <header className="min-h-14 py-2 glass-bar border-b px-3 sm:px-6 lg:sticky lg:top-0 z-20 no-print space-y-2">
       {/* Primary Row: Compact Single-Line Mobile Ergonomics + Full Desktop Toolbar */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2 flex-wrap">
@@ -133,7 +133,7 @@ export const TopFilterBar = React.memo(function TopFilterBar() {
               <div
                 role="group"
                 aria-label={tx("Date Range Presets", "快捷日期区间", "快捷日期區間")}
-                className="inline-flex items-center gap-1.5 sm:gap-1 bg-[#F8F9FC] border border-[#E5E7EB] rounded-xl p-1 text-xs sm:text-[11px] font-bold"
+                className="segmented text-xs sm:text-[11px]"
               >
                 {presets.map((pr) => (
                   <button
@@ -142,11 +142,7 @@ export const TopFilterBar = React.memo(function TopFilterBar() {
                     data-testid={`range-${pr.id}`}
                     aria-pressed={datePreset === pr.id}
                     onClick={() => setDatePreset(pr.id)}
-                    className={`min-h-[44px] min-w-[48px] sm:min-h-[32px] sm:min-w-0 px-2.5 py-1 rounded-lg transition-colors whitespace-nowrap ${
-                      datePreset === pr.id
-                        ? "bg-[#09090B] text-white"
-                        : "text-zinc-700 hover:text-[#09090B]"
-                    }`}
+                    className="segmented-item min-h-[44px] min-w-[48px] sm:min-h-[30px] sm:min-w-0 px-3"
                   >
                     {pr.label}
                   </button>
@@ -160,23 +156,23 @@ export const TopFilterBar = React.memo(function TopFilterBar() {
                 aria-expanded={mobileFiltersOpen}
                 aria-label={tx("Toggle date and employee filters", "展开日期与员工筛选", "展開日期與員工篩選")}
                 onClick={() => setMobileFiltersOpen((v) => !v)}
-                className={`md:hidden relative inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors ${
+                className={`md:hidden relative inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 py-1.5 rounded-control text-xs font-semibold transition-colors duration-fast ease-apple ${
                   mobileFiltersOpen || hasCustomMobileFilter
-                    ? "bg-[#FFF3EB] border-[#FF6600] text-[#FF6600]"
-                    : "bg-[#F8F9FC] border-[#E5E7EB] text-zinc-700"
+                    ? "bg-accent-tint text-accent-label"
+                    : "bg-fill text-label-2"
                 }`}
               >
-                <SlidersHorizontal className="w-4 h-4 shrink-0" />
+                <SlidersHorizontal className="w-4 h-4 shrink-0 [stroke-width:1.75]" />
                 <span>{tx("Filters", "筛选", "篩選")}</span>
                 {hasCustomMobileFilter && (
-                  <span className="w-2 h-2 rounded-full bg-[#FF6600]" />
+                  <span className="w-2 h-2 rounded-full bg-accent" />
                 )}
               </button>
 
               {/* Desktop Inline Date Range / Compare / Employee Filter (md+) */}
               <div className="hidden md:flex items-center gap-2 flex-wrap">
-                <div className="flex items-center gap-1.5 bg-[#F8F9FC] border border-[#E5E7EB] rounded-lg px-2.5 py-1 min-h-[36px]">
-                  <Calendar className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                <div className="flex items-center gap-1.5 bg-fill rounded-control px-2.5 py-1 min-h-[36px]">
+                  <Calendar className="w-3.5 h-3.5 text-label-3 shrink-0 [stroke-width:1.75]" />
                   <span className="text-[10px] font-bold uppercase text-zinc-600">
                     {tx("From", "从", "從")}
                   </span>
@@ -220,13 +216,13 @@ export const TopFilterBar = React.memo(function TopFilterBar() {
                         )
                       : undefined
                   }
-                  className={`inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors ${
+                  className={`inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1 rounded-control text-xs font-semibold transition-colors duration-fast ease-apple ${
                     compareEnabled
-                      ? "bg-[#FFF3EB] border-[#FF6600] text-[#FF6600]"
-                      : "bg-[#F8F9FC] border-[#E5E7EB] text-zinc-700 hover:text-[#09090B]"
+                      ? "bg-accent-tint text-accent-label"
+                      : "bg-fill text-label-2 hover:text-label"
                   }`}
                 >
-                  <GitCompare className="w-3.5 h-3.5 shrink-0" />
+                  <GitCompare className="w-3.5 h-3.5 shrink-0 [stroke-width:1.75]" />
                   <span>{tx("Compare", "环比", "環比")}</span>
                 </button>
 
@@ -250,13 +246,13 @@ export const TopFilterBar = React.memo(function TopFilterBar() {
                           `目前按全天 24 小時計算（${effectiveTimeZone}）。點擊可切換為僅按工作時段（${workSchedule.workStart}–${workSchedule.workEnd}）計算。`
                         )
                   }
-                  className={`inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1 rounded-lg border text-xs font-mono font-bold tabular-nums transition-colors ${
+                  className={`inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1 rounded-control text-xs font-semibold tabular-nums transition-colors duration-fast ease-apple ${
                     calcScope === "working_hours"
-                      ? "bg-[#FFF3EB] border-[#FF4D00] text-[#FF4D00]"
-                      : "bg-[#F8F9FC] border-[#E5E7EB] text-zinc-700 hover:text-[#09090B]"
+                      ? "bg-accent-tint text-accent-label"
+                      : "bg-fill text-label-2 hover:text-label"
                   }`}
                 >
-                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  <Clock className="w-3.5 h-3.5 shrink-0 [stroke-width:1.75]" />
                   <span>
                     {calcScope === "working_hours"
                       ? `${workSchedule.workStart}–${workSchedule.workEnd}`
@@ -265,8 +261,8 @@ export const TopFilterBar = React.memo(function TopFilterBar() {
                 </button>
 
                 {!onEmployeePage && (
-                  <div className="flex items-center gap-1.5 bg-[#F8F9FC] border border-[#E5E7EB] rounded-lg px-2.5 py-1.5 min-h-[36px]">
-                    <Users className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                  <div className="flex items-center gap-1.5 bg-fill rounded-control px-2.5 py-1.5 min-h-[36px]">
+                    <Users className="w-3.5 h-3.5 text-label-3 shrink-0 [stroke-width:1.75]" />
                     <select
                       aria-label="Employee Filter"
                       value={selectedEmployeeId}
@@ -289,9 +285,9 @@ export const TopFilterBar = React.memo(function TopFilterBar() {
           ) : session ? (
             <Link
               href="/onboarding"
-              className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl bg-[#FFF3EB] border border-[#FFD5B8] text-xs font-bold text-[#FF6600] hover:bg-orange-100"
+              className="btn btn-secondary min-h-[44px] sm:min-h-[36px] text-xs !text-accent-label"
             >
-              <Rocket className="w-4 h-4 shrink-0" />
+              <Rocket className="w-4 h-4 shrink-0 [stroke-width:1.75]" />
               {tx("Finish Setup to Unlock Analytics", "完成设置解锁监控看板", "完成設定解鎖監控看板")}
             </Link>
           ) : null}
@@ -307,7 +303,7 @@ export const TopFilterBar = React.memo(function TopFilterBar() {
                 ? tx("Isolated Demo Sandbox", "隔离演示模式", "隔離展示模式")
                 : tx("Click to sync latest updates immediately", "点击立即拉取最新员工数据", "點擊立即拉取最新員工資料")
             }
-            className={`inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[32px] px-3 sm:px-2.5 py-1 rounded-full text-xs sm:text-[11px] font-semibold border transition-opacity hover:opacity-85 ${statusBadge.cls}`}
+            className={`inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-[32px] px-3 sm:px-2.5 py-1 rounded-full text-xs sm:text-[11px] font-semibold transition-opacity hover:opacity-85 ${statusBadge.cls}`}
           >
             <Radio className="w-3.5 h-3.5 shrink-0" />
             <span>{statusBadge.label}</span>

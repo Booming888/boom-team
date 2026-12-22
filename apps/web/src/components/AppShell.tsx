@@ -131,22 +131,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           title={sidebarCollapsed ? item.label : undefined}
           aria-current={active ? "page" : undefined}
           onClick={() => setMobileOpen(false)}
-          className={`relative flex items-center min-h-[44px] lg:min-h-[38px] ${
-            sidebarCollapsed ? "lg:justify-center lg:px-2" : "px-3.5"
-          } gap-3 py-2 rounded-[8px] text-[13px] font-medium transition-colors ${
+          className={`group relative flex items-center min-h-[44px] lg:min-h-[36px] ${
+            sidebarCollapsed ? "lg:justify-center lg:px-2" : "px-3"
+          } gap-2.5 py-1.5 rounded-control text-[13px] font-medium tracking-[-0.005em] transition-colors duration-fast ease-apple ${
             active
-              ? "bg-[#202020] text-white font-semibold"
-              : "text-[#A3A3A3] hover:bg-[#181818] hover:text-white"
+              ? "bg-fill text-label"
+              : "text-label-2 hover:bg-fill-hover hover:text-label"
           }`}
         >
-          {active && (
-            <span
-              aria-hidden="true"
-              className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[#FF4D00]"
-            />
-          )}
-          <Icon className={`w-4 h-4 shrink-0 ${active ? "text-[#FF4D00]" : ""}`} />
-          <span className={`truncate ${sidebarCollapsed ? "lg:hidden" : ""}`}>{item.label}</span>
+          <Icon className={`w-[18px] h-[18px] shrink-0 [stroke-width:1.75] ${active ? "text-accent" : "text-label-3 group-hover:text-label-2"}`} />
+          <span className={`truncate ${active ? "font-semibold" : ""} ${sidebarCollapsed ? "lg:hidden" : ""}`}>{item.label}</span>
         </Link>
       );
     });
@@ -156,15 +150,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const hideUtilityTopBar = pathname === "/login" && !session && !simulatorActive;
 
   return (
-    <div className="min-h-dvh-safe flex flex-col bg-[#F7F7F5] dark:bg-[#111111] text-[#111111] dark:text-white">
+    <div className="min-h-dvh-safe flex flex-col bg-canvas text-label">
       {/* Isolated Sales Demo Mode Indicator Bar (Subscription reminders moved to twice-daily closeable popup) */}
       {showTopBanner && (
         <div
           data-testid="top-status-banner"
-          className="pt-safe min-h-[38px] px-4 py-1.5 text-xs font-medium flex items-center justify-between gap-2.5 flex-wrap no-print bg-[#181818] text-zinc-200 border-b border-[#262626]"
+          className="pt-safe min-h-[38px] px-4 py-1.5 text-xs font-medium flex items-center justify-between gap-2.5 flex-wrap no-print bg-inverse-surface text-label-on-accent border-b border-separator"
         >
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <Sparkles className="w-3.5 h-3.5 shrink-0 text-[#FF4D00]" />
+            <Sparkles className="w-3.5 h-3.5 shrink-0 text-accent" />
             <span className="line-clamp-2 sm:truncate">
               {realSession
                 ? tx(
@@ -188,7 +182,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   if (!realSession) router.push("/login?mode=create");
                 })
               }
-              className="min-h-[36px] sm:min-h-[28px] inline-flex items-center px-3 py-1 rounded-lg bg-[#FF4D00] text-white text-xs sm:text-[11px] font-bold hover:bg-[#E04400] transition-colors"
+              className="btn btn-primary min-h-[36px] sm:min-h-[28px] lg:min-h-[28px] px-3 rounded-full text-xs sm:text-[11px]"
             >
               {realSession
                 ? tx("Return to Real Workspace", "返回真实公司看板", "返回真實公司看板")
@@ -203,22 +197,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <header
           className={`lg:hidden sticky top-0 z-30 ${
             showTopBanner ? "" : "pt-safe"
-          } min-h-[56px] px-3.5 sm:px-4 py-1.5 bg-[#111111] text-white border-b border-[#262626] flex items-center justify-between gap-2 no-print`}
+          } min-h-[52px] px-3.5 sm:px-4 py-1 glass-bar border-b text-label flex items-center justify-between gap-2 no-print`}
         >
           <Link href="/" className="min-h-[44px] inline-flex items-center gap-2 min-w-0 pr-1">
-            <BrandLogo iconSize={28} compact tone="dark-bg" />
+            <BrandLogo iconSize={26} compact tone="adaptive" />
           </Link>
           <div className="flex items-center gap-1.5 shrink-0">
-            <ThemeToggle darkSurface />
-            <LanguageSwitcher dark />
+            <ThemeToggle />
+            <LanguageSwitcher />
             <button
               type="button"
               onClick={() => setMobileOpen(!mobileOpen)}
-              className="w-11 h-11 rounded-[10px] bg-[#181818] border border-[#303030] grid place-items-center text-white shrink-0"
+              className="w-11 h-11 rounded-control grid place-items-center text-label hover:bg-fill-hover shrink-0"
               aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
               aria-expanded={mobileOpen}
             >
-              {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+              {mobileOpen ? <X className="w-5 h-5 [stroke-width:1.75]" /> : <Menu className="w-5 h-5 [stroke-width:1.75]" />}
             </button>
           </div>
         </header>
@@ -226,7 +220,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Mobile Drawer Backdrop */}
         {mobileOpen && (
           <div
-            className="lg:hidden fixed inset-0 z-40 bg-black/60 backdrop-blur-[1px]"
+            className="lg:hidden fixed inset-0 z-40 bg-scrim backdrop-blur-[2px] anim-fade-in"
             onClick={() => setMobileOpen(false)}
           />
         )}
@@ -236,12 +230,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           data-testid="app-sidebar"
           className={`${
             sidebarCollapsed ? "lg:w-[72px]" : "lg:w-[244px]"
-          } w-[272px] max-w-[84vw] shrink-0 bg-[#111111] text-white border-r border-[#262626] flex flex-col justify-between fixed lg:sticky top-0 h-dvh-safe pt-safe pb-safe z-50 lg:z-30 transition-transform duration-200 overflow-y-auto overscroll-contain no-print ${
-            mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
+          } w-[272px] max-w-[84vw] shrink-0 bg-elevated lg:bg-chrome lg:backdrop-blur-xl lg:backdrop-saturate-150 text-label border-r border-separator flex flex-col justify-between fixed lg:sticky top-0 h-dvh-safe pt-safe pb-safe z-50 lg:z-30 transition-[transform,width] duration-slow ease-apple overflow-y-auto overscroll-contain no-print ${
+            mobileOpen ? "translate-x-0 shadow-elev-3 lg:shadow-none" : "-translate-x-full lg:translate-x-0"
           }`}
         >
           <div>
-            <div className="min-h-[64px] px-4 flex items-center justify-between gap-2 border-b border-[#262626]">
+            <div className="min-h-[60px] px-4 flex items-center justify-between gap-2">
               <Link
                 href="/"
                 onClick={() => setMobileOpen(false)}
@@ -254,22 +248,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   showWordmark={!sidebarCollapsed}
                   showSubtitle={!sidebarCollapsed}
                   subtitle="Make Every Hour Count."
-                  tone="dark-bg"
+                  tone="adaptive"
                 />
               </Link>
               <button
                 type="button"
                 onClick={() => setMobileOpen(false)}
                 aria-label="Close navigation drawer"
-                className="lg:hidden w-11 h-11 rounded-xl bg-zinc-900 border border-zinc-800 grid place-items-center text-zinc-300 hover:text-white shrink-0"
+                className="lg:hidden w-11 h-11 rounded-control bg-fill grid place-items-center text-label-2 hover:text-label shrink-0"
               >
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5 [stroke-width:1.75]" />
               </button>
               <button
                 type="button"
                 data-testid="sidebar-collapse-btn"
                 onClick={toggleSidebarCollapsed}
-                className="hidden lg:grid w-9 h-9 rounded-lg bg-zinc-900 border border-zinc-800 place-items-center text-zinc-300 hover:text-white hover:border-zinc-700 shrink-0"
+                className="hidden lg:grid w-8 h-8 rounded-control place-items-center text-label-3 hover:text-label hover:bg-fill-hover shrink-0"
                 title={sidebarCollapsed ? tx("Expand sidebar", "展开侧边栏", "展開側邊欄") : tx("Collapse sidebar", "折叠侧边栏", "摺疊側邊欄")}
                 aria-label="Toggle Sidebar Width"
               >
@@ -277,10 +271,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
 
-            <nav className="p-3 space-y-4">
+            <nav className="px-3 pb-3 pt-1 space-y-4">
               {!session && !simulatorActive ? (
-                <div className="space-y-2">
-                  <div className={`px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400 ${sidebarCollapsed ? "lg:hidden" : ""}`}>
+                <div className="space-y-0.5">
+                  <div className={`px-3 pt-2 pb-1.5 kpi-caption ${sidebarCollapsed ? "lg:hidden" : ""}`}>
                     {tx("Get Started", "开始使用", "開始使用")}
                   </div>
                   {renderLinks([
@@ -296,11 +290,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       void enterDemoMode().then(() => router.push("/dashboard"));
                     }}
                     title={sidebarCollapsed ? tx("View Sample Demo", "查看演示示例", "檢視範例展示") : undefined}
-                    className={`w-full min-h-[44px] lg:min-h-[40px] flex items-center ${
-                      sidebarCollapsed ? "lg:justify-center lg:px-2" : "px-3.5"
-                    } gap-3 py-2.5 rounded-xl text-[13px] font-semibold text-[#FF6600] hover:bg-zinc-900 transition-colors`}
+                    className={`w-full min-h-[44px] lg:min-h-[36px] flex items-center ${
+                      sidebarCollapsed ? "lg:justify-center lg:px-2" : "px-3"
+                    } gap-2.5 py-1.5 rounded-control text-[13px] font-semibold text-accent-label hover:bg-accent-tint transition-colors duration-fast ease-apple`}
                   >
-                    <Play className="w-4 h-4 shrink-0" />
+                    <Play className="w-[18px] h-[18px] shrink-0 [stroke-width:1.75]" />
                     <span className={`truncate ${sidebarCollapsed ? "lg:hidden" : ""}`}>
                       {tx("View Sample Demo", "查看演示示例", "檢視範例展示")}
                     </span>
@@ -308,8 +302,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </div>
               ) : !analyticsUnlocked ? (
                 <>
-                  <div className="space-y-2">
-                    <div className={`px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#FF6600] ${sidebarCollapsed ? "lg:hidden" : ""}`}>
+                  <div className="space-y-0.5">
+                    <div className={`px-3 pt-2 pb-1.5 kpi-caption !text-accent-label ${sidebarCollapsed ? "lg:hidden" : ""}`}>
                       {tx("Quick Setup", "快速引导设置", "快速引導設定")}
                     </div>
                     {renderLinks(setupItems)}
@@ -319,12 +313,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </div>
 
                   {!sidebarCollapsed && (
-                    <div className="px-3.5 py-3 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-1.5">
-                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-zinc-200">
-                        <Lock className="w-3.5 h-3.5 text-[#FF6600]" />
+                    <div className="px-3.5 py-3 rounded-lg bg-fill space-y-1.5">
+                      <div className="flex items-center gap-1.5 text-[12px] font-semibold text-label">
+                        <Lock className="w-3.5 h-3.5 text-accent" />
                         {tx("Analytics Locked", "看板数据暂未开启", "看板資料暫未開啟")}
                       </div>
-                      <p className="text-[11px] text-zinc-400 leading-relaxed">
+                      <p className="text-[11px] text-label-2 leading-relaxed">
                         {tx(
                           "Finish setup steps above to unlock real-time dashboards, timelines, and reports.",
                           "请先完成上方设置步骤，完成后即可解锁实时看板、时间轴和报表。",
@@ -335,13 +329,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   )}
                 </>
               ) : (
-                <div className="space-y-2">
-                  <div className={`px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400 ${sidebarCollapsed ? "lg:hidden" : ""}`}>
+                <div className="space-y-0.5">
+                  <div className={`px-3 pt-2 pb-1.5 kpi-caption ${sidebarCollapsed ? "lg:hidden" : ""}`}>
                     {tx("Workspace", "管理工作台", "管理工作台")}
                   </div>
                   {renderLinks(coreItems)}
 
-                  <div className="pt-3 mt-3 border-t border-zinc-800/80 space-y-2">
+                  <div className="pt-3 mt-3 border-t border-separator space-y-0.5">
                     {renderLinks([
                       { href: "/glossary", label: tx("Glossary & Help", "名词与帮助文档", "名詞與幫助文件"), icon: BookOpen },
                       ...(session?.currentUser?.isSuperAdmin
@@ -357,11 +351,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           setMobileOpen(false);
                           void enterDemoMode().then(() => router.push("/dashboard"));
                         }}
-                        className={`w-full min-h-[44px] lg:min-h-[40px] flex items-center ${
-                          sidebarCollapsed ? "lg:justify-center lg:px-2" : "px-3.5"
-                        } gap-3 py-2 rounded-xl text-[12px] font-semibold text-amber-300 hover:bg-zinc-900 transition-colors`}
+                        className={`w-full min-h-[44px] lg:min-h-[36px] flex items-center ${
+                          sidebarCollapsed ? "lg:justify-center lg:px-2" : "px-3"
+                        } gap-2.5 py-1.5 rounded-control text-[13px] font-medium text-warning hover:bg-warning-tint transition-colors duration-fast ease-apple`}
                       >
-                        <Play className="w-4 h-4 shrink-0" />
+                        <Play className="w-[18px] h-[18px] shrink-0 [stroke-width:1.75]" />
                         <span className={`truncate ${sidebarCollapsed ? "lg:hidden" : ""}`}>
                           {tx("Live Sales Demo", "安全体验演示数据", "安全體驗展示資料")}
                         </span>
@@ -373,17 +367,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </nav>
           </div>
 
-          <div className="border-t border-zinc-800/80">
+          <div className="border-t border-separator">
             {session && !sidebarCollapsed && (
               <Link
                 href="/billing"
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center min-h-[44px] px-4 py-2.5 text-[11px] font-bold border-b border-zinc-800/80 tabular-nums ${
+                className={`flex items-center min-h-[44px] mx-3 mt-3 px-3 py-2 rounded-lg text-[11px] font-semibold tabular-nums transition-colors duration-fast ease-apple ${
                   trial.trialExpired
-                    ? "bg-rose-950/70 text-rose-300"
+                    ? "bg-error-tint text-error"
                     : trial.isPaid
-                      ? "bg-emerald-950/50 text-emerald-300"
-                      : "bg-zinc-900/90 text-[#FF6600]"
+                      ? "bg-success-tint text-success"
+                      : "bg-accent-tint text-accent-label"
                 }`}
               >
                 {trial.isPaid
@@ -397,15 +391,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       )}
               </Link>
             )}
-            <div className={`p-3.5 text-xs text-zinc-400 space-y-2.5 ${sidebarCollapsed ? "lg:flex lg:flex-col lg:items-center" : ""}`}>
+            <div className={`p-3 text-xs text-label-2 space-y-2 ${sidebarCollapsed ? "lg:flex lg:flex-col lg:items-center" : ""}`}>
               <Link
                 href={session ? "/team" : "/login"}
                 onClick={() => setMobileOpen(false)}
                 title={session ? `${session.currentUser.displayName} (${session.orgName})` : "Sign In"}
-                className="flex flex-col justify-center min-h-[44px] hover:text-white min-w-0"
+                className="flex flex-col justify-center min-h-[44px] px-1 rounded-control hover:text-label min-w-0"
               >
-                <div className={`flex items-center gap-1.5 font-semibold text-white mb-0.5 ${sidebarCollapsed ? "lg:justify-center" : ""}`}>
-                  <Shield className="w-3.5 h-3.5 text-[#FF6600] shrink-0" />
+                <div className={`flex items-center gap-1.5 font-semibold text-label mb-0.5 ${sidebarCollapsed ? "lg:justify-center" : ""}`}>
+                  <Shield className="w-3.5 h-3.5 text-accent shrink-0 [stroke-width:1.75]" />
                   <span className={`truncate ${sidebarCollapsed ? "lg:hidden" : ""}`}>
                     {session ? session.currentUser.displayName : tx("Not Signed In", "未登录", "未登入")}
                   </span>
@@ -426,9 +420,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     });
                   }}
                   title={tx("Exit Demo", "退出演示", "退出展示")}
-                  className="w-full min-h-[44px] lg:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-amber-500/40 text-xs font-semibold text-amber-200 hover:border-[#FF6600] hover:text-white transition-colors"
+                  className="btn btn-secondary w-full lg:min-h-[36px] text-xs text-warning"
                 >
-                  <LogOut className="w-4 h-4 text-[#FF6600] shrink-0" />
+                  <LogOut className="w-4 h-4 shrink-0 [stroke-width:1.75]" />
                   <span className={sidebarCollapsed ? "lg:hidden" : ""}>
                     {realSession ? tx("Exit Demo", "返回真实工作区", "返回真實工作區") : tx("Exit Demo", "退出演示", "退出展示")}
                   </span>
@@ -441,9 +435,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     void signOutWorkspace().then(() => router.push("/login?mode=login"));
                   }}
                   title={tx("Sign Out", "退出登录", "登出")}
-                  className="w-full min-h-[44px] lg:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-semibold text-zinc-200 hover:border-[#FF6600] hover:text-white transition-colors"
+                  className="btn btn-secondary w-full lg:min-h-[36px] text-xs"
                 >
-                  <LogOut className="w-4 h-4 text-[#FF6600] shrink-0" />
+                  <LogOut className="w-4 h-4 text-label-2 shrink-0 [stroke-width:1.75]" />
                   <span className={sidebarCollapsed ? "lg:hidden" : ""}>{tx("Sign Out", "退出登录", "登出")}</span>
                 </button>
               ) : (
@@ -451,9 +445,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   href="/login?mode=login"
                   onClick={() => setMobileOpen(false)}
                   title={tx("Sign In", "登录账号", "登入帳號")}
-                  className="w-full min-h-[44px] lg:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#FF6600] text-white text-xs font-bold hover:bg-[#e55b00]"
+                  className="btn btn-primary w-full lg:min-h-[36px] text-xs"
                 >
-                  <LogIn className="w-4 h-4 shrink-0" />
+                  <LogIn className="w-4 h-4 shrink-0 [stroke-width:1.75]" />
                   <span className={sidebarCollapsed ? "lg:hidden" : ""}>{tx("Sign In", "登录账号", "登入帳號")}</span>
                 </Link>
               )}
@@ -464,7 +458,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Main Content Area */}
         <div className="flex-1 min-w-0 flex flex-col">
           {!hideUtilityTopBar && <TopFilterBar />}
-          <main className="flex-1 p-3.5 sm:p-6 pb-safe-main max-w-[1440px] w-full mx-auto min-w-0">
+          <main className="flex-1 px-3.5 pt-4 sm:px-6 sm:pt-6 lg:px-8 pb-safe-main max-w-[1440px] w-full mx-auto min-w-0">
             {children}
           </main>
         </div>
@@ -473,9 +467,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {(session || simulatorActive) && (
           <nav
             aria-label="Mobile Primary Navigation"
-            className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#E5E7EB] pb-safe no-print"
+            className="lg:hidden fixed bottom-0 inset-x-0 z-30 glass-bar border-t pb-safe no-print"
           >
-            <div className="grid grid-cols-5 gap-1 min-h-[60px] px-1.5 py-1">
+            <div className="grid grid-cols-5 gap-0.5 min-h-[56px] px-1.5 pt-1">
               {[
                 { href: "/dashboard", label: tx("Overview", "总览", "總覽"), icon: Activity, matches: ["/dashboard", "/employee"] },
                 { href: "/timeline", label: tx("Reports", "报表", "報表"), icon: Clock, matches: ["/timeline", "/timesheets", "/screenshots"] },
@@ -490,11 +484,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     key={item.href}
                     href={item.href}
                     aria-current={active ? "page" : undefined}
-                    className={`min-h-[48px] min-w-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors ${
-                      active ? "text-[#FF6600] bg-[#FFF3EB]/70" : "text-zinc-600 hover:text-[#09090B]"
+                    className={`min-h-[50px] min-w-[44px] rounded-control flex flex-col items-center justify-center gap-[3px] text-[10.5px] font-medium tracking-[-0.005em] transition-colors duration-fast ease-apple ${
+                      active ? "text-accent-label" : "text-label-2 hover:text-label"
                     }`}
                   >
-                    <Icon className="w-5 h-5 shrink-0" />
+                    <Icon className={`w-[22px] h-[22px] shrink-0 ${active ? "[stroke-width:2]" : "[stroke-width:1.6]"}`} />
                     <span className="truncate max-w-full px-0.5">{item.label}</span>
                   </Link>
                 );

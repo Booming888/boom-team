@@ -137,9 +137,9 @@ export function LanguageSwitcher({
     };
   }, [open]);
 
-  const triggerTone = dark
-    ? "bg-white/10 hover:bg-white/15 border-white/15 text-zinc-100 shadow-black/20"
-    : "glass-control hover:border-[#FF6600]/60";
+  // `dark` is kept for API compatibility; the adaptive tokens now handle both themes.
+  void dark;
+  const triggerTone = "bg-fill hover:bg-fill-2 text-label";
 
   return (
     <div ref={wrapRef} className="relative inline-flex">
@@ -151,9 +151,9 @@ export function LanguageSwitcher({
         aria-label={tx("Select Language", "切换显示语言", "切換顯示語言")}
         title={`${currentLangMeta.nativeName} (${currentLangMeta.englishName})`}
         onClick={() => setOpen((v) => !v)}
-        className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-2.5 py-1 rounded-xl sm:rounded-lg border text-xs font-bold transition-colors shadow-xs select-none ${triggerTone}`}
+        className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[36px] px-2.5 py-1 rounded-control text-xs font-semibold transition-colors duration-fast ease-apple select-none ${triggerTone}`}
       >
-        <Globe className="w-3.5 h-3.5 text-[#FF4D00] shrink-0" />
+        <Globe className="w-3.5 h-3.5 text-accent shrink-0 [stroke-width:1.75]" />
         <span className="tracking-tight whitespace-nowrap">
           {currentLangMeta.shortLabel}
         </span>
@@ -169,7 +169,7 @@ export function LanguageSwitcher({
           role="listbox"
           aria-label={tx("Select Language", "选择语言", "選擇語言")}
           data-testid="lang-switcher-menu"
-          className={`absolute top-full mt-1.5 z-50 w-52 rounded-2xl p-1.5 border shadow-2xl backdrop-blur-2xl glass-popover ${
+          className={`absolute top-full mt-1.5 z-50 w-52 rounded-card p-1.5 border glass-popover anim-pop-in ${
             align === "right" ? "right-0" : "left-0"
           }`}
         >
@@ -195,10 +195,10 @@ export function LanguageSwitcher({
                     setLang(opt.id);
                     setOpen(false);
                   }}
-                  className={`w-full min-h-[38px] sm:min-h-[34px] px-2.5 py-1.5 rounded-[10px] flex items-center justify-between gap-2 text-left text-xs transition-colors ${
+                  className={`w-full min-h-[40px] sm:min-h-[34px] px-2.5 py-1.5 rounded-control flex items-center justify-between gap-2 text-left text-xs transition-colors duration-fast ease-apple ${
                     active
-                      ? "bg-[#FF4D00] text-white font-bold shadow-xs"
-                      : "hover:bg-black/5 dark:hover:bg-white/10 font-semibold"
+                      ? "bg-accent-fill text-label-on-accent font-semibold"
+                      : "hover:bg-fill-hover font-medium"
                   }`}
                 >
                   <span className="flex items-center gap-2 min-w-0">
