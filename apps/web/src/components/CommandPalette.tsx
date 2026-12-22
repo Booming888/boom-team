@@ -228,7 +228,7 @@ function CommandPaletteDialog() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#09090B]/60 backdrop-blur-[2px] flex items-start justify-center pt-4 sm:pt-[12vh] px-3 sm:px-4 no-print"
+      className="fixed inset-0 z-50 bg-scrim backdrop-blur-[2px] flex items-start justify-center pt-4 sm:pt-[12vh] px-3 sm:px-4 no-print anim-fade-in"
       onClick={() => setCommandPaletteOpen(false)}
       data-testid="command-palette-backdrop"
     >
@@ -239,7 +239,7 @@ function CommandPaletteDialog() {
         data-testid="command-palette-modal"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={onKeyDown}
-        className="w-full max-w-lg max-h-modal-safe flex flex-col bg-white border border-[#E5E7EB] rounded-2xl shadow-2xl overflow-hidden"
+        className="w-full max-w-lg max-h-modal-safe flex flex-col glass-popover border rounded-sheet overflow-hidden anim-pop-in"
       >
         <div className="flex items-center gap-2.5 pl-4 pr-2 py-2 border-b border-[#E5E7EB]">
           <Search className="w-4 h-4 text-[#FF6600] shrink-0" />

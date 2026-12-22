@@ -214,11 +214,11 @@ export function SubscriptionReminderPopup() {
       aria-labelledby="sub-reminder-title"
       data-testid="subscription-reminder-popup"
       onClick={handleClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[2px] no-print animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim backdrop-blur-[2px] no-print anim-fade-in"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-[420px] rounded-2xl bg-white dark:bg-[#181818] text-[#111111] dark:text-white border border-[#EAEAEA] dark:border-[#303030] shadow-2xl overflow-hidden"
+        className="relative w-full max-w-[420px] rounded-sheet bg-elevated text-label border border-separator shadow-elev-3 overflow-hidden anim-scale-in"
       >
         {/* Top Brand Accent Line */}
         <div
@@ -355,7 +355,7 @@ export function SubscriptionReminderPopup() {
                 rel="noopener noreferrer"
                 onClick={handleClose}
                 data-testid="sub-popup-upgrade-cta"
-                className="min-h-[40px] inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-[#FF4D00] text-white text-xs font-bold hover:bg-[#E04400] transition-colors shadow-sm"
+                className="btn btn-primary min-h-[40px] text-xs"
               >
                 <span>
                   {tx(

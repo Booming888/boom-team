@@ -894,6 +894,9 @@ html.dark .border-rose-300 {
   .sm\:anim-scale-in {
     animation: apple-scale-in var(--dur-slow) var(--ease-apple) both;
   }
+  .sm\:anim-slide-in-right {
+    animation: apple-slide-in-right var(--dur-slow) var(--ease-apple) both;
+  }
 }
 
 /* Dynamic viewport height (100dvh) with 100vh fallback */

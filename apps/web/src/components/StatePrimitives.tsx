@@ -93,18 +93,18 @@ export function EmptyStateCard({
 }: EmptyStateProps) {
   return (
     <div className="surface-card p-8 sm:p-10 text-center space-y-3">
-      <div className="w-11 h-11 rounded-xl bg-[#FFF3EB] text-[#FF6600] grid place-items-center mx-auto">
+      <div className="w-11 h-11 rounded-lg bg-accent-tint text-accent-label grid place-items-center mx-auto">
         <Icon className="w-5 h-5" />
       </div>
       <div className="space-y-1 max-w-md mx-auto">
-        <h3 className="text-sm font-bold text-[#09090B]">{title}</h3>
-        <p className="text-xs text-zinc-500 leading-relaxed">{description}</p>
+        <h3 className="text-sm font-semibold text-label">{title}</h3>
+        <p className="text-xs text-label-2 leading-relaxed">{description}</p>
       </div>
       {actionLabel && actionHref && (
         <div className="pt-1">
           <Link
             href={actionHref}
-            className="inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+            className="btn btn-primary"
           >
             {actionLabel}
           </Link>
@@ -115,7 +115,7 @@ export function EmptyStateCard({
           <button
             type="button"
             onClick={onAction}
-            className="inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-lg bg-[#FF6600] text-white text-xs font-bold hover:bg-[#E55A00]"
+            className="btn btn-primary"
           >
             {actionLabel}
           </button>

@@ -146,12 +146,12 @@ export function AddEmployeeModal({
       role="dialog"
       aria-modal="true"
       aria-label={tx("Add Employee to Company", "添加员工至公司", "新增員工至公司")}
-      className="fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-scrim backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4 anim-fade-in"
       onClick={resetAndClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-t-2xl sm:rounded-2xl border border-[#E4E4E7] max-w-lg w-full max-h-modal-safe overflow-y-auto overscroll-contain p-5 sm:p-6 pb-safe-sheet sm:pb-6 space-y-4 shadow-2xl"
+        className="bg-elevated text-label rounded-t-sheet sm:rounded-sheet border border-separator max-w-lg w-full max-h-modal-safe overflow-y-auto overscroll-contain p-5 sm:p-6 pb-safe-sheet sm:pb-6 space-y-4 shadow-elev-3 anim-sheet-up sm:anim-scale-in"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">

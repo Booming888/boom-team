@@ -78,13 +78,13 @@ export function ManualTimeModal({ open, employeeId, projects, onClose, onSaved }
       role="dialog"
       aria-modal="true"
       aria-label={tx("Add Offline / Manual Time", "补录离线 / 手动工时", "補錄離線 / 手動工時")}
-      className="fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-scrim backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4 anim-fade-in"
       onClick={onClose}
     >
       <form
         onSubmit={(e) => void handleSubmit(e)}
         onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-t-2xl sm:rounded-2xl border border-[#E2E8F0] max-w-md w-full max-h-modal-safe overflow-y-auto overscroll-contain p-5 pb-safe-sheet sm:pb-5 space-y-4 shadow-2xl"
+        className="bg-elevated text-label rounded-t-sheet sm:rounded-sheet border border-separator max-w-md w-full max-h-modal-safe overflow-y-auto overscroll-contain p-5 pb-safe-sheet sm:pb-5 space-y-4 shadow-elev-3 anim-sheet-up sm:anim-scale-in"
       >
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-semibold text-base text-slate-900">
